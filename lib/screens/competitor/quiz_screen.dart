@@ -44,8 +44,10 @@ class _QuizScreenState extends State<QuizScreen> {
       'contestant_quiz_instructions_viewed';
   static const String _contestantQuizNextReadyKey =
       'contestant_quiz_next_ready';
-  static const String _contestantLastProceededLevelKey =
-      'contestant_last_proceeded_level';
+  String get _contestantLastProceededLevelKey =>
+      'contestant_last_proceeded_level_${widget.quizCode}';
+  String get _contestantNextInstructionsLevelKey =>
+      'contestant_next_instructions_level_${widget.quizCode}';
 
   int? _lastProceededDecisionLevel;
   bool _hasExitedToDashboard = false;
@@ -205,10 +207,6 @@ class _QuizScreenState extends State<QuizScreen> {
           return;
         }
         final decision = data?['contestantDecision']?.toString();
-        final rawReadyForLevel = data?['readyForLevel'];
-        final readyForLevel = rawReadyForLevel is num
-            ? rawReadyForLevel.toInt()
-            : int.tryParse(rawReadyForLevel?.toString() ?? '');
 
         final decisionLevel = int.tryParse(
           data?['decisionLevel']?.toString() ?? '',
@@ -239,16 +237,13 @@ class _QuizScreenState extends State<QuizScreen> {
             currentSessionLevel > decisionLevel &&
             (isActive || isCountdown);
 
-        // Kung ang contestant nakapadayon na para ani nga decision level,
+        // Kung ang contestant nakapadayon na para ani nga decision level sa kasamtangang run,
         // ayaw na sila ibalik sa decision screen o i-reset ang instructions.
         final bool alreadyProceededForLevel =
             decisionLevel != null &&
-            ((_lastProceededDecisionLevel != null &&
-                    _lastProceededDecisionLevel! >= decisionLevel) ||
-                (_nextLevelInstructionsLevel != null &&
-                    _nextLevelInstructionsLevel! > decisionLevel) ||
-                (readyForLevel != null && readyForLevel > decisionLevel) ||
-                targetLevelIsActivelyPlaying);
+            _lastProceededDecisionLevel != null &&
+            _lastProceededDecisionLevel! >= decisionLevel &&
+            _showNextLevelInstructions;
 
         if (decision != 'proceeding' && decision != 'eliminated') {
           return;
@@ -617,7 +612,7 @@ class _QuizScreenState extends State<QuizScreen> {
                                   currentDecisionLevel,
                                 );
                                 await prefs.setInt(
-                                  'contestant_next_instructions_level',
+                                  _contestantNextInstructionsLevelKey,
                                   nextLevel,
                                 );
                               }
@@ -691,7 +686,7 @@ class _QuizScreenState extends State<QuizScreen> {
         (savedConfirmedQuestion == currentQuestion);
     final savedProceededLevel = prefs.getInt(_contestantLastProceededLevelKey);
     final savedInstructionsLevel = prefs.getInt(
-      'contestant_next_instructions_level',
+      _contestantNextInstructionsLevelKey,
     );
 
     if (!mounted) return;
@@ -718,6 +713,8 @@ class _QuizScreenState extends State<QuizScreen> {
     await prefs.remove(_contestantQuizNextReadyKey);
     await prefs.remove('contestant_quiz_confirmed_question');
     await prefs.remove(_contestantLastProceededLevelKey);
+    await prefs.remove(_contestantNextInstructionsLevelKey);
+    await prefs.remove('contestant_last_proceeded_level');
     await prefs.remove('contestant_next_instructions_level');
     await prefs.setString(_contestantLastPageKey, 'dashboard');
   }
@@ -9817,14 +9814,9 @@ class _QuizScreenState extends State<QuizScreen> {
 
           final bool alreadyProceededForLevel =
               _contestantDecisionLevel != null &&
-              ((_lastProceededDecisionLevel != null &&
-                      _lastProceededDecisionLevel! >=
-                          _contestantDecisionLevel!) ||
-                  (_nextLevelInstructionsLevel != null &&
-                      _nextLevelInstructionsLevel! >
-                          _contestantDecisionLevel!) ||
-                  (_showNextLevelInstructions &&
-                      effectiveContestantLevel > _contestantDecisionLevel!));
+              _lastProceededDecisionLevel != null &&
+              _lastProceededDecisionLevel! >= _contestantDecisionLevel! &&
+              _showNextLevelInstructions;
 
           if (_contestantDecision == 'proceeding' &&
               _contestantDecisionLevel != null &&

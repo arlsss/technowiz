@@ -457,6 +457,13 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
 
               if (data['ready'] != true) return false;
 
+              // If the contestant has not yet tapped PROCEED for this level, they are NOT ready yet!
+              final decision = (data['contestantDecision'] ?? '')
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+              if (decision == 'proceeding') return false;
+
               final rawReadyForLevel = data['readyForLevel'];
               final readyForLevel = rawReadyForLevel is num
                   ? rawReadyForLevel.toInt()

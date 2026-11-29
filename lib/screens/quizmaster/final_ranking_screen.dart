@@ -427,19 +427,21 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
         if (shouldProceed) {
           hasUpdates = true;
-          final rData = r.data();
-          final rawReadyForLevel = rData['readyForLevel'];
-          final readyForLevel = rawReadyForLevel is num
-              ? rawReadyForLevel.toInt()
-              : int.tryParse(rawReadyForLevel?.toString() ?? '');
-          final bool alreadyProceeded =
-              readyForLevel != null && readyForLevel >= level + 1;
-
           final updateData = <String, dynamic>{
             'status': 'approved',
             'eliminated': false,
             'isEliminated': false,
             'eliminationConfirmed': false,
+            // Reset readiness so all qualifying contestants start synchronized
+            'ready': false,
+            'readyResponded': false,
+            'readyForLevel': level,
+            'contestantDecision': 'proceeding',
+            'decisionLevel': level,
+            'nextLevel': level + 1,
+            'decisionMessage':
+                'Congratulations! You will be proceeding to Level ${level + 1}!',
+            'decisionAt': FieldValue.serverTimestamp(),
           };
 
           if (assignedRank != null) {
@@ -447,18 +449,6 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             updateData['levelRank'] = assignedRank;
             updateData['currentRank'] = assignedRank;
             updateData['rankLevel'] = level;
-          }
-
-          // Kung ang contestant WALA pa naka-click og PROCEED, i-publish ang decision
-          // aron makita nila ang decision screen. Kung NAKA-CLICK na og PROCEED,
-          // AYAW na i-overwrite og 'contestantDecision' aron dili sila mobalik sa proceed screen.
-          if (!alreadyProceeded) {
-            updateData['contestantDecision'] = 'proceeding';
-            updateData['decisionLevel'] = level;
-            updateData['nextLevel'] = level + 1;
-            updateData['decisionMessage'] =
-                'Congratulations! You will be proceeding to Level ${level + 1}!';
-            updateData['decisionAt'] = FieldValue.serverTimestamp();
           }
 
           batch.set(r.reference, updateData, SetOptions(merge: true));
