@@ -2694,17 +2694,16 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   // =========================================================
 
   Future<void> updateJoinRequest(String uid, String status) async {
+    // Show notification immediately on-time so it is never delayed
+    _showTopNotification(
+      status == 'approved' ? 'Contestant approved.' : 'Contestant declined.',
+    );
+
     try {
       await quizRef.collection('join_requests').doc(uid).update({
         'status': status,
         'respondedAt': FieldValue.serverTimestamp(),
       });
-
-      if (!mounted) return;
-
-      _showTopNotification(
-        status == 'approved' ? 'Contestant approved.' : 'Contestant declined.',
-      );
     } catch (e) {
       if (!mounted) return;
 
@@ -2716,6 +2715,9 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   // Delete all event-specific records so the Waiting Room can detect removal
   // immediately through its Firestore listeners.
   Future<void> removeJoinRequest(String uid) async {
+    // Show notification immediately on-time
+    _showTopNotification('Contestant removed from this quiz event.');
+
     try {
       final firestore = FirebaseFirestore.instance;
       final batch = firestore.batch();
@@ -2725,9 +2727,6 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
       batch.delete(quizRef.collection('scores').doc(uid));
 
       await batch.commit();
-
-      if (!mounted) return;
-      _showTopNotification('Contestant removed from this quiz event.');
     } catch (e) {
       if (!mounted) return;
       _showTopNotification('Failed to remove contestant: $e', error: true);
