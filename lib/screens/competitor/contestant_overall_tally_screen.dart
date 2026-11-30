@@ -4,7 +4,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'technowiz_theme.dart';
 import 'quiz_screen.dart';
-import '../../widgets/celebration_party_poppers.dart';
 
 class ContestantOverallTallyScreen extends StatefulWidget {
   final String quizCode;
@@ -339,14 +338,12 @@ class _ContestantOverallTallyScreenState
                         }
                       }
 
-                      return Stack(
-                        children: [
-                          SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 18,
-                            ),
-                            child: Center(
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 18,
+                        ),
+                        child: Center(
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(maxWidth: 540),
                                 child: Column(
@@ -519,13 +516,7 @@ class _ContestantOverallTallyScreenState
                             ),
                           ),
                         ),
-                      ),
-                      if (publishedWinners)
-                        const Positioned.fill(
-                          child: CelebrationPartyPoppers(),
-                        ),
-                    ],
-                  );
+                      );
                     },
                   );
                 },

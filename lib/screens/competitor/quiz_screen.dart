@@ -11470,7 +11470,7 @@ class _QuizScreenState extends State<QuizScreen> {
                                     constraints: BoxConstraints(
                                       maxWidth:
                                           _finishedCongratulationsTabIndex == 1
-                                          ? 500
+                                          ? 620
                                           : 440,
                                     ),
                                     child: Column(
@@ -12214,9 +12214,10 @@ class _QuizScreenState extends State<QuizScreen> {
                               ),
                             ),
                           ),
-                          const Positioned.fill(
-                            child: CelebrationPartyPoppers(),
-                          ),
+                          if (_finishedCongratulationsTabIndex == 0)
+                            const Positioned.fill(
+                              child: CelebrationPartyPoppers(),
+                            ),
                         ],
                       );
                       },
@@ -12350,19 +12351,9 @@ class _QuizScreenState extends State<QuizScreen> {
               ),
             )
           else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: tallyList.length,
-              separatorBuilder: (context, index) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final item = tallyList[index];
-                return _buildFinishedTallyRow(
-                  item,
-                  sortedLevels,
-                  showTrophies: false,
-                );
-              },
+            _buildFinishedTallyTable(
+              tallyList: tallyList,
+              sortedLevels: sortedLevels,
             ),
 
           const SizedBox(height: 22),
@@ -12408,6 +12399,401 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // Table for Overall Tally (Breakdown of Each Level and Tie Breaker Points)
+  Widget _buildFinishedTallyTable({
+    required List<_FinishedTallyRowData> tallyList,
+    required List<int> sortedLevels,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: DataTable(
+            horizontalMargin: 14,
+            columnSpacing: 16,
+            headingRowHeight: 44,
+            dataRowMinHeight: 52,
+            dataRowMaxHeight: 62,
+            headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+            border: const TableBorder(
+              horizontalInside: BorderSide(
+                color: Color(0xFFE2E8F0),
+                width: 1,
+              ),
+            ),
+            columns: [
+              const DataColumn(
+                label: Text(
+                  'RANK',
+                  style: TextStyle(
+                    color: Color(0xFF475569),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 11,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              const DataColumn(
+                label: Text(
+                  'CONTESTANT',
+                  style: TextStyle(
+                    color: Color(0xFF475569),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 11,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              for (final lvl in sortedLevels)
+                DataColumn(
+                  label: Center(
+                    child: Text(
+                      'LEVEL $lvl',
+                      style: const TextStyle(
+                        color: Color(0xFF475569),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ),
+              const DataColumn(
+                label: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.balance_rounded,
+                        size: 13,
+                        color: Color(0xFFD97706),
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'TIE BREAKER',
+                        style: TextStyle(
+                          color: Color(0xFFB45309),
+                          fontWeight: FontWeight.w900,
+                          fontSize: 11,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const DataColumn(
+                label: Center(
+                  child: Text(
+                    'TOTAL',
+                    style: TextStyle(
+                      color: Color(0xFF0F172A),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 11.5,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            rows: List<DataRow>.generate(tallyList.length, (index) {
+              final item = tallyList[index];
+
+              // Rank Badge
+              Color rankBg;
+              Color rankBorder;
+              Color rankText;
+              if (item.rank == 1) {
+                rankBg = const Color(0xFFFEF3C7);
+                rankBorder = const Color(0xFFF59E0B);
+                rankText = const Color(0xFFB45309);
+              } else if (item.rank == 2) {
+                rankBg = const Color(0xFFF1F5F9);
+                rankBorder = const Color(0xFF94A3B8);
+                rankText = const Color(0xFF475569);
+              } else if (item.rank == 3) {
+                rankBg = const Color(0xFFFFEDD5);
+                rankBorder = const Color(0xFFD97706);
+                rankText = const Color(0xFF9A3412);
+              } else {
+                rankBg = const Color(0xFFF8FAFC);
+                rankBorder = const Color(0xFFCBD5E1);
+                rankText = const Color(0xFF64748B);
+              }
+
+              final Widget rankWidget = Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: rankBg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: rankBorder, width: 1.4),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '${item.rank}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: rankText,
+                  ),
+                ),
+              );
+
+              return DataRow(
+                color: WidgetStateProperty.resolveWith<Color?>((states) {
+                  if (item.isMe) {
+                    return const Color(0xFFF0FDF4);
+                  }
+                  if (index % 2 == 1) {
+                    return const Color(0xFFF8FAFC);
+                  }
+                  return Colors.white;
+                }),
+                cells: [
+                  // 1. Rank
+                  DataCell(rankWidget),
+
+                  // 2. Contestant Name & Details
+                  DataCell(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                item.isTeam
+                                    ? Icons.groups_rounded
+                                    : Icons.person_rounded,
+                                size: 14,
+                                color: item.isMe
+                                    ? primaryGreen
+                                    : const Color(0xFF64748B),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  item.name,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: item.isMe
+                                        ? primaryGreen
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (item.isMe) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFDCFCE7),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    "YOU",
+                                    style: TextStyle(
+                                      fontSize: 8,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF16A34A),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (item.isTeam) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEDE9FE),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    "TEAM",
+                                    style: TextStyle(
+                                      fontSize: 7.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF6D28D9),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (item.isTeam && item.teamMembers.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                "Members: ${item.teamMembers.join(', ')}",
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // 3. Level columns
+                  for (final lvl in sortedLevels)
+                    DataCell(
+                      Center(
+                        child: Builder(
+                          builder: (context) {
+                            final score = item.levelScores[lvl] ?? 0;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: score > 0
+                                    ? (item.isMe
+                                        ? const Color(0xFFE8F5E9)
+                                        : const Color(0xFFF1F5F9))
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: score > 0
+                                      ? (item.isMe
+                                          ? const Color(0xFFA5D6A7)
+                                          : const Color(0xFFCBD5E1))
+                                      : const Color(0xFFE2E8F0),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                "$score ${score == 1 ? 'pt' : 'pts'}",
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: score > 0
+                                      ? (item.isMe
+                                          ? const Color(0xFF1B5E20)
+                                          : const Color(0xFF334155))
+                                      : const Color(0xFF94A3B8),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+
+                  // 4. Tie Breaker column
+                  DataCell(
+                    Center(
+                      child: item.tieBreakerScore > 0
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF3C7),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: const Color(0xFFFDE68A),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                "+${item.tieBreakerScore} ${item.tieBreakerScore == 1 ? 'pt' : 'pts'}",
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFFB45309),
+                                ),
+                              ),
+                            )
+                          : const Text(
+                              "-",
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
+                    ),
+                  ),
+
+                  // 5. Total Score column
+                  DataCell(
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: item.isMe
+                              ? primaryGreen
+                              : const Color(0xFF0F172A),
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: item.isMe
+                              ? [
+                                  BoxShadow(
+                                    color: primaryGreen
+                                        .withValues(alpha: 0.3),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Text(
+                          "${item.totalScore} ${item.totalScore == 1 ? 'PT' : 'PTS'}",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 11.5,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
       ),
     );
   }
