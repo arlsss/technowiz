@@ -11436,13 +11436,6 @@ class _QuizScreenState extends State<QuizScreen> {
                             computedRank = tallyList[myTallyIdx].rank;
                             finalScore = tallyList[myTallyIdx].totalScore;
                           }
-                          final int myTieBreakerScore = myTallyIdx >= 0
-                              ? tallyList[myTallyIdx].tieBreakerScore
-                              : (int.tryParse(
-                                      (jData['tieBreakerScore'] ?? '')
-                                          .toString(),
-                                    ) ??
-                                    0);
                           final rawRank = jData['finalRank'] ?? jData['rank'];
                           final int finalRank = (rawRank is num && rawRank > 0)
                               ? rawRank.toInt()
