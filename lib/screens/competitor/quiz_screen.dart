@@ -12296,49 +12296,6 @@ class _QuizScreenState extends State<QuizScreen> {
               tallyList: tallyList,
               sortedLevels: sortedLevels,
             ),
-
-          const SizedBox(height: 22),
-
-          // Return to Dashboard Button
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: () async {
-                await _clearQuizScreenPersistence();
-                if (!context.mounted) return;
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(
-                    builder: (_) => const CompetitorDashboard(),
-                  ),
-                  (route) => false,
-                );
-              },
-              icon: const Icon(
-                Icons.dashboard_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-              label: const Text(
-                "RETURN TO DASHBOARD",
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14.5,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primaryGreen,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(25),
-                ),
-                elevation: 4,
-                shadowColor: primaryGreen.withValues(alpha: 0.4),
-              ),
-            ),
-          ),
         ],
       ),
     );
