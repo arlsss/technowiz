@@ -208,6 +208,91 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     }
   }
 
+  void _confirmEndTieBreaker({bool isLastQuestionOrLevelDone = false}) {
+    final bool isTimerActive = _isRunning ||
+        _status == 'countdown' ||
+        (_secondsLeft > 0 &&
+            (_status == 'active' ||
+                _status == 'paused' ||
+                _status == 'tie_breaker_active'));
+    if (isTimerActive) {
+      _showMessage(
+        'Cannot end tie breaker while the question timer is running.',
+        isError: true,
+      );
+      return;
+    }
+
+    final bool isFinishedTieBreaker =
+        _tieBreakerBroken || isLastQuestionOrLevelDone;
+
+    // Kung nahuman na jud ang tie breaker (naay winner o nahuman ang mga pangutana):
+    // Diretso na motapos sa Final Tally nga walay dialog nga mogawas.
+    if (isFinishedTieBreaker) {
+      _endTieBreakerAndOpenFinalTally();
+      return;
+    }
+
+    // Samtang ongoing pa ang tie breaker ug wala pay winner:
+    // Magpakita og confirmation dialog aron malikayan ang aksidente nga pag-undang.
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: const [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.orange,
+                size: 26,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'End Tie Breaker Early?',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: darkBlue,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: const Text(
+            'The tie breaker is still ongoing and no winner has been decided yet.\n\n'
+            'Are you sure you want to end the tie breaker now and proceed to Final Tally?',
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.black87,
+              height: 1.4,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('CANCEL'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _endTieBreakerAndOpenFinalTally();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('END TIE BREAKER'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _endTieBreakerAndOpenFinalTally() async {
     final bool isTimerActive = _isRunning ||
         _status == 'countdown' ||
@@ -5490,6 +5575,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   }
 
   void _confirmFinishQuiz() {
+    if (_isTieBreakerActive) {
+      _confirmEndTieBreaker();
+      return;
+    }
+
     final bool isTimerActive =
         _status == 'countdown' ||
         (_secondsLeft > 0 &&
@@ -7838,7 +7928,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                         !_contestReviewActive &&
                                         !(_isRunning && _secondsLeft > 0),
                                     onTap: _isTieBreakerActive
-                                        ? _endTieBreakerAndOpenFinalTally
+                                        ? () => _confirmEndTieBreaker(
+                                              isLastQuestionOrLevelDone:
+                                                  isLastQuestionOrLevelDone,
+                                            )
                                         : _confirmFinishQuiz,
                                   ),
                                 ),
