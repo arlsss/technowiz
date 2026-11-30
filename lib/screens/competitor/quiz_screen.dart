@@ -1861,6 +1861,13 @@ class _QuizScreenState extends State<QuizScreen> {
     try {
       await _joinRequestRef(user.uid).set({
         'resultConfirmed': confirmed,
+        'nextQuestionReady': confirmed,
+        'resultConfirmedQuestion': previousQuestion,
+        'resultConfirmedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      await _sessionRef.collection('scores').doc(user.uid).set({
+        'resultConfirmed': confirmed,
+        'nextQuestionReady': confirmed,
         'resultConfirmedQuestion': previousQuestion,
         'resultConfirmedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -5693,6 +5700,15 @@ class _QuizScreenState extends State<QuizScreen> {
                         if (isTieBreakerActive && myUid.isNotEmpty) {
                           _sessionRef
                               .collection('join_requests')
+                              .doc(myUid)
+                              .set({
+                                'tieBreakerReady': true,
+                                'resultConfirmed': true,
+                                'resultConfirmedQuestion': currentQuestion,
+                                'nextQuestionReady': true,
+                              }, SetOptions(merge: true));
+                          _sessionRef
+                              .collection('scores')
                               .doc(myUid)
                               .set({
                                 'tieBreakerReady': true,

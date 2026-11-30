@@ -1015,6 +1015,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           'readyResponded': false,
           'readyAt': null,
           'readyCheckId': readyCheckId,
+          'resultConfirmed': false,
+          'nextQuestionReady': false,
         });
       }
 
@@ -4358,11 +4360,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     }
 
     final confirmedQ = _asInt(data['resultConfirmedQuestion']);
-    final isResultConfirmed = data['resultConfirmed'] == true;
-    if (isResultConfirmed && (confirmedQ == _currentQuestion || confirmedQ == (_currentQuestion - 1))) {
-      return true;
-    }
-    if (_isTieBreakerActive && (data['tieBreakerReady'] == true || isResultConfirmed)) {
+    final isResultConfirmed =
+        data['resultConfirmed'] == true || data['nextQuestionReady'] == true;
+    if (isResultConfirmed && confirmedQ == _currentQuestion) {
       return true;
     }
     return false;
@@ -4835,10 +4835,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
                 final score =
                     _getContestantEffectiveScore(sc, jData: req, uid: uid);
-                final isReady = req['tieBreakerReady'] == true ||
-                    sc['tieBreakerReady'] == true ||
-                    _isConfirmed(req) ||
-                    _isConfirmed(sc);
+                final isReady = _isConfirmed(req) || _isConfirmed(sc);
                 tiedData.add({
                   'uid': uid,
                   'name': displayName,
