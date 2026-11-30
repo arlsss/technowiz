@@ -2147,7 +2147,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       ],
     );
 
-    if (!hasEntries || nonNullTier == null) return personWidget;
+    if (tier == null || !hasEntries) return personWidget;
 
     return Tooltip(
       message: 'Tap to view contestant profile',
@@ -2156,7 +2156,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         child: InkWell(
           onTap: () => _showContestantProfileDialog(
             context: context,
-            entries: nonNullTier.entries,
+            entries: tier.entries,
             rank: rank,
             score: score,
           ),
@@ -2373,9 +2373,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           ),
         ],
       ),
-    ),
-  ),
-);
+    );
   }
 
   void _showContestantProfileDialog({
