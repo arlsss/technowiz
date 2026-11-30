@@ -2693,9 +2693,12 @@ class _QuizScreenState extends State<QuizScreen> {
                 } else if (!isCurrentlyCorrect && shouldBeCorrect) {
                   // Complete answer (e.g. "DNS(Domain Name System)"): Mark CORRECT
                   isCurrentlyCorrect = true;
-                  final scoreKey =
-                      '${isTieBreakerActive ? "tb_" : "lvl_"}${sessionLevel}_q$questionNumber';
-                  final altKey = 'q_$questionNumber';
+                  final scoreKey = isTieBreakerActive
+                      ? 'tb_q$questionNumber'
+                      : 'lvl_${sessionLevel}_q$questionNumber';
+                  final altKey = isTieBreakerActive
+                      ? 'tb_idx_$questionIndex'
+                      : 'q_$questionNumber';
                   if (!_scoredQuestionKeys.contains(scoreKey) &&
                       !_scoredQuestionKeys.contains(altKey)) {
                     _scoredQuestionKeys.add(scoreKey);
@@ -2842,9 +2845,12 @@ class _QuizScreenState extends State<QuizScreen> {
       });
 
       if (correct) {
-        final scoreKey =
-            '${isTieBreakerActive ? "tb_" : "lvl_"}${sessionLevel}_q$questionNumber';
-        final altKey = 'q_$questionNumber';
+        final scoreKey = isTieBreakerActive
+            ? 'tb_q$questionNumber'
+            : 'lvl_${sessionLevel}_q$questionNumber';
+        final altKey = isTieBreakerActive
+            ? 'tb_idx_$questionIndex'
+            : 'q_$questionNumber';
         if (!_scoredQuestionKeys.contains(scoreKey) &&
             !_scoredQuestionKeys.contains(altKey)) {
           _scoredQuestionKeys.add(scoreKey);

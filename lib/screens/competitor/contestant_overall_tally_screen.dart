@@ -285,8 +285,12 @@ class _ContestantOverallTallyScreenState
                             sData['tieScore'] ??
                             jData['tieBreakerScore'] ??
                             jData['tie_breaker_score']);
-                        final storedScore = _extractNumber(sData['score'] ?? sData['totalScore']);
-                        if (tiePts == 0 && storedScore > levelSum) {
+                        final storedScore = _extractNumber(sData['score'] ??
+                            sData['totalScore'] ??
+                            jData['score'] ??
+                            jData['finalScore']);
+                        if (storedScore > levelSum &&
+                            (storedScore - levelSum) > tiePts) {
                           tiePts = storedScore - levelSum;
                         }
                         int totalScore = levelSum + tiePts;
@@ -439,14 +443,48 @@ class _ContestantOverallTallyScreenState
                                         }
                                       }
 
+                                      final int actualTbFromResponses =
+                                          tbPointsFromResponses > 0
+                                              ? tbPointsFromResponses
+                                              : (tbCorrect > 0
+                                                  ? tbCorrect
+                                                  : 0);
                                       final int effectiveTbPoints =
-                                          (myParticipant!.tieBreakerPoints > 0)
-                                              ? myParticipant.tieBreakerPoints
-                                              : (tbPointsFromResponses > 0
-                                                  ? tbPointsFromResponses
-                                                  : (tbCorrect > 0
-                                                      ? tbCorrect
-                                                      : 0));
+                                          actualTbFromResponses >
+                                                  myParticipant!.tieBreakerPoints
+                                              ? actualTbFromResponses
+                                              : (myParticipant.tieBreakerPoints > 0
+                                                  ? myParticipant.tieBreakerPoints
+                                                  : actualTbFromResponses);
+
+                                      if (effectiveTbPoints >
+                                          myParticipant.tieBreakerPoints) {
+                                        myParticipant.tieBreakerPoints =
+                                            effectiveTbPoints;
+                                        int myLevelSum = 0;
+                                        for (final p
+                                            in myParticipant.levelPoints.values) {
+                                          myLevelSum += p;
+                                        }
+                                        myParticipant.totalScore =
+                                            myLevelSum + effectiveTbPoints;
+                                        if (_currentUid.isNotEmpty) {
+                                          sessionRef
+                                              .collection('scores')
+                                              .doc(_currentUid)
+                                              .set({
+                                                'tieBreakerScore':
+                                                    effectiveTbPoints,
+                                                'tie_breaker_score':
+                                                    effectiveTbPoints,
+                                                'score': myLevelSum +
+                                                    effectiveTbPoints,
+                                                'totalScore': myLevelSum +
+                                                    effectiveTbPoints,
+                                              }, SetOptions(merge: true))
+                                              .catchError((_) {});
+                                        }
+                                      }
 
                                       return _buildMyTallyCard(
                                         me: myParticipant,
@@ -1158,8 +1196,8 @@ class _TallyParticipant {
   final String teamName;
   final List<String> teamMembers;
   final Map<int, int> levelPoints;
-  final int tieBreakerPoints;
-  final int totalScore;
+  int tieBreakerPoints;
+  int totalScore;
   final bool isMe;
   int rank = 1;
 
