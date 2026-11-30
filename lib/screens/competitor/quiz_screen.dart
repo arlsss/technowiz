@@ -53,6 +53,7 @@ class _QuizScreenState extends State<QuizScreen> {
   bool _hasExitedToDashboard = false;
   bool _quizFinishedForContestant = false;
   int _finishedCongratulationsTabIndex = 0; // 0: My Result, 1: Overall Tally
+  bool _hasCelebrationPopperPlayed = false;
   int _tieBreakerSpectatorTabIndex = 0; // 0: Live Showdown, 1: Standings
   bool _showTieBreakerOverallTally = false;
   bool _tieBreakerNextQuestionConfirmed = false;
@@ -12257,9 +12258,22 @@ class _QuizScreenState extends State<QuizScreen> {
                               ),
                             ),
                           ),
-                          if (_finishedCongratulationsTabIndex == 0)
-                            const Positioned.fill(
-                              child: CelebrationPartyPoppers(),
+                          if (!_hasCelebrationPopperPlayed)
+                            Positioned.fill(
+                              child: Visibility(
+                                visible: _finishedCongratulationsTabIndex == 0,
+                                maintainState: true,
+                                child: CelebrationPartyPoppers(
+                                  loop: false,
+                                  onFinished: () {
+                                    if (mounted) {
+                                      setState(() {
+                                        _hasCelebrationPopperPlayed = true;
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
                             ),
                         ],
                       );

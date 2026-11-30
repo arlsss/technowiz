@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 class CelebrationPartyPoppers extends StatefulWidget {
   final Duration duration;
   final bool loop;
+  final VoidCallback? onFinished;
 
   const CelebrationPartyPoppers({
     super.key,
     this.duration = const Duration(milliseconds: 4500),
-    this.loop = true,
+    this.loop = false,
+    this.onFinished,
   });
 
   @override
@@ -22,6 +24,7 @@ class _CelebrationPartyPoppersState extends State<CelebrationPartyPoppers>
   late final AnimationController _controller;
   final List<_ConfettiParticle> _particles = [];
   final math.Random _random = math.Random();
+  bool _isFinished = false;
 
   @override
   void initState() {
@@ -33,10 +36,36 @@ class _CelebrationPartyPoppersState extends State<CelebrationPartyPoppers>
 
     _initParticles();
 
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        if (!widget.loop) {
+          if (mounted) {
+            setState(() {
+              _isFinished = true;
+            });
+          }
+          widget.onFinished?.call();
+        }
+      }
+    });
+
     if (widget.loop) {
       _controller.repeat();
     } else {
       _controller.forward();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant CelebrationPartyPoppers oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.loop != widget.loop) {
+      if (widget.loop) {
+        _isFinished = false;
+        _controller.repeat();
+      } else if (!_controller.isAnimating && !_controller.isCompleted) {
+        _controller.forward();
+      }
     }
   }
 
@@ -56,10 +85,14 @@ class _CelebrationPartyPoppersState extends State<CelebrationPartyPoppers>
 
   @override
   Widget build(BuildContext context) {
+    if (_isFinished) {
+      return const SizedBox.shrink();
+    }
     return IgnorePointer(
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, child) {
+          if (_isFinished) return const SizedBox.shrink();
           return CustomPaint(
             size: Size.infinite,
             painter: _PartyPopperPainter(
