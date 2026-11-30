@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'technowiz_theme.dart';
 import 'quiz_screen.dart';
+import 'competitor_dashboard.dart';
 
 class ContestantOverallTallyScreen extends StatefulWidget {
   final String quizCode;
@@ -32,6 +33,61 @@ class _ContestantOverallTallyScreenState
   static const Color textDark = Color(0xFF172033);
 
   String get _currentUid => FirebaseAuth.instance.currentUser?.uid ?? '';
+  bool _isCurrentTieParticipant = false;
+
+  void _navigateToDashboard(BuildContext context, bool isCurrentTieParticipant) {
+    if (isCurrentTieParticipant) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706)),
+              SizedBox(width: 8),
+              Text(
+                'Leave Quiz?',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+              ),
+            ],
+          ),
+          content: const Text(
+            'A tie-breaker is active and you are selected as a participant. Returning to the dashboard may forfeit your tie-breaker standing. Do you want to leave?',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Stay'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute(builder: (_) => const CompetitorDashboard()),
+                  (route) => false,
+                );
+              },
+              child: const Text('Leave to Dashboard'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const CompetitorDashboard()),
+      (route) => false,
+    );
+  }
 
   int _extractNumber(dynamic val) {
     if (val is num) return val.toInt();
@@ -85,7 +141,25 @@ class _ContestantOverallTallyScreenState
                 ),
               ],
             ),
-        ),
+            actions: [
+              TextButton.icon(
+                icon: const Icon(Icons.dashboard_rounded, size: 18, color: primaryGreen),
+                label: const Text(
+                  'Dashboard',
+                  style: TextStyle(
+                    color: primaryGreen,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+                onPressed: () => _navigateToDashboard(
+                  context,
+                  _isCurrentTieParticipant,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
         body: SafeArea(
           child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
             stream: sessionRef.snapshots(),
@@ -111,6 +185,7 @@ class _ContestantOverallTallyScreenState
                   : <String>[];
               final bool isTiedContestant =
                   tieBreakerContestantUids.contains(_currentUid);
+              _isCurrentTieParticipant = isTiedContestant && isTieBreakerActive;
 
               final bool isTieBreakerInProgress =
                   isTieBreakerActive && !isTieBreakerEnded && !isTiedContestant;
@@ -342,6 +417,29 @@ class _ContestantOverallTallyScreenState
                         }
                       }
 
+                      // Find contestants tied with current user
+                      final List<_TallyParticipant> tiedWithMe = myParticipant != null
+                          ? participants
+                              .where((p) =>
+                                  !p.isMe &&
+                                  p.totalScore == myParticipant!.totalScore &&
+                                  p.tieBreakerPoints == myParticipant.tieBreakerPoints)
+                              .toList()
+                          : <_TallyParticipant>[];
+                      final bool isTiedWithMe =
+                          tiedWithMe.isNotEmpty || isTiedContestant;
+
+                      // Find other ties in tournament
+                      final Map<int, List<_TallyParticipant>> rankGroups = {};
+                      for (final p in participants) {
+                        rankGroups.putIfAbsent(p.rank, () => []).add(p);
+                      }
+                      final otherTiedGroups = rankGroups.entries
+                          .where((entry) =>
+                              entry.value.length > 1 &&
+                              !entry.value.any((p) => p.isMe))
+                          .toList();
+
                       return SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -488,6 +586,11 @@ class _ContestantOverallTallyScreenState
 
                                       return _buildMyTallyCard(
                                         me: myParticipant,
+                                        totalParticipants: participants.length,
+                                        tiedWithMe: tiedWithMe,
+                                        isTiedWithMe: isTiedWithMe,
+                                        isTiedContestant: isTiedContestant,
+                                        otherTiedGroups: otherTiedGroups,
                                         sortedLevels: sortedLevels,
                                         correctByLevel: correctByLevel,
                                         wrongByLevel: wrongByLevel,
@@ -501,6 +604,10 @@ class _ContestantOverallTallyScreenState
                                             isTieBreakerInProgress,
                                         tieBreakerRankText: tieBreakerRankText,
                                         tieBreakerNames: tieBreakerNames,
+                                        onBackToDashboard: () => _navigateToDashboard(
+                                          context,
+                                          isTiedContestant && isTieBreakerActive,
+                                        ),
                                       );
                                     },
                                   )
@@ -545,6 +652,30 @@ class _ContestantOverallTallyScreenState
                                             height: 1.35,
                                           ),
                                         ),
+                                        const SizedBox(height: 20),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          height: 48,
+                                          child: ElevatedButton.icon(
+                                            icon: const Icon(Icons.dashboard_rounded, size: 20),
+                                            label: const Text(
+                                              "BACK TO DASHBOARD",
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.6,
+                                              ),
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: primaryGreen,
+                                              foregroundColor: Colors.white,
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(14),
+                                              ),
+                                            ),
+                                            onPressed: () => _navigateToDashboard(context, false),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -572,6 +703,11 @@ class _ContestantOverallTallyScreenState
   // ==========================================================
   Widget _buildMyTallyCard({
     required _TallyParticipant me,
+    required int totalParticipants,
+    required List<_TallyParticipant> tiedWithMe,
+    required bool isTiedWithMe,
+    required bool isTiedContestant,
+    required List<MapEntry<int, List<_TallyParticipant>>> otherTiedGroups,
     required List<int> sortedLevels,
     required Map<int, int> correctByLevel,
     required Map<int, int> wrongByLevel,
@@ -579,6 +715,7 @@ class _ContestantOverallTallyScreenState
     required int tbCorrect,
     required int tbWrong,
     required int tbContest,
+    required VoidCallback onBackToDashboard,
     int effectiveTbPoints = 0,
     bool publishedWinners = false,
     bool isTieBreakerInProgress = false,
@@ -714,6 +851,75 @@ class _ContestantOverallTallyScreenState
                               ),
                             ),
                           ),
+                        if (isTiedWithMe)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFF59E0B),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.balance_rounded,
+                                    size: 11, color: Color(0xFFB45309)),
+                                SizedBox(width: 3),
+                                Text(
+                                  "TIED",
+                                  style: TextStyle(
+                                    color: Color(0xFFB45309),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            color: me.rank == 1
+                                ? const Color(0xFFFEF3C7)
+                                : (me.rank <= 3
+                                    ? const Color(0xFFF1F5F9)
+                                    : (me.rank <= 10
+                                        ? const Color(0xFFDCFCE7)
+                                        : const Color(0xFFF1F5F9))),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: me.rank == 1
+                                  ? const Color(0xFFF59E0B)
+                                  : (me.rank <= 3
+                                      ? const Color(0xFF94A3B8)
+                                      : (me.rank <= 10
+                                          ? const Color(0xFF86EFAC)
+                                          : const Color(0xFFCBD5E1))),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            "RANK #${me.rank}",
+                            style: TextStyle(
+                              color: me.rank == 1
+                                  ? const Color(0xFFB45309)
+                                  : (me.rank <= 3
+                                      ? const Color(0xFF334155)
+                                      : (me.rank <= 10
+                                          ? const Color(0xFF15803D)
+                                          : const Color(0xFF475569))),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     if (me.isTeam && me.teamMembers.isNotEmpty) ...[
@@ -782,63 +988,74 @@ class _ContestantOverallTallyScreenState
 
           const SizedBox(height: 14),
 
-          // Status Announcement Banner (Tie Breaker in progress / Winners / Quiz Concluded)
+          // ==========================================
+          // CONTESTANT STANDING CARD (Highlight if Rank > 10 or Top 10)
+          // ==========================================
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: isTieBreakerInProgress
-                    ? [const Color(0xFFFFF7ED), const Color(0xFFFFEDD5)]
-                    : (publishedWinners
-                        ? [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)]
-                        : [const Color(0xFFFFFBEB), const Color(0xFFFEF3C7)]),
+                colors: me.rank > 10
+                    ? const [Color(0xFFF8FAFC), Color(0xFFF1F5F9)]
+                    : (me.rank <= 3
+                        ? (me.rank == 1
+                            ? const [Color(0xFFFFFBEB), Color(0xFFFEF3C7)]
+                            : const [Color(0xFFF8FAFC), Color(0xFFF1F5F9)])
+                        : const [Color(0xFFF0FDF4), Color(0xFFDCFCE7)]),
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isTieBreakerInProgress
-                    ? const Color(0xFFFDBA74)
-                    : (publishedWinners
-                        ? const Color(0xFF86EFAC)
-                        : const Color(0xFFFDE68A)),
+                color: me.rank > 10
+                    ? const Color(0xFFCBD5E1)
+                    : (me.rank == 1
+                        ? const Color(0xFFFCD34D)
+                        : (me.rank <= 3
+                            ? const Color(0xFFCBD5E1)
+                            : const Color(0xFF86EFAC))),
                 width: 1.2,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: isTieBreakerInProgress
-                      ? const Color(0xFFEA580C).withValues(alpha: 0.12)
-                      : (publishedWinners
-                          ? primaryGreen.withValues(alpha: 0.08)
-                          : const Color(0xFFF59E0B).withValues(alpha: 0.12)),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
+                  color: (me.rank > 10
+                          ? const Color(0xFF64748B)
+                          : (me.rank == 1
+                              ? const Color(0xFFF59E0B)
+                              : primaryGreen))
+                      .withValues(alpha: 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
-                    color: isTieBreakerInProgress
-                        ? const Color(0xFFF97316).withValues(alpha: 0.22)
-                        : (publishedWinners
-                            ? const Color(0xFF86EFAC).withValues(alpha: 0.35)
-                            : const Color(0xFFF59E0B).withValues(alpha: 0.22)),
+                    color: me.rank > 10
+                        ? const Color(0xFFE2E8F0)
+                        : (me.rank == 1
+                            ? const Color(0xFFFDE68A)
+                            : (me.rank <= 3
+                                ? const Color(0xFFE2E8F0)
+                                : const Color(0xFFBBF7D0))),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    isTieBreakerInProgress
-                        ? Icons.balance_rounded
-                        : (publishedWinners
+                    me.rank > 10
+                        ? Icons.military_tech_outlined
+                        : (me.rank <= 3
                             ? Icons.emoji_events_rounded
-                            : Icons.campaign_rounded),
-                    color: isTieBreakerInProgress
-                        ? const Color(0xFFC2410C)
-                        : (publishedWinners
-                            ? darkGreen
-                            : const Color(0xFFB45309)),
+                            : Icons.star_rounded),
+                    color: me.rank > 10
+                        ? const Color(0xFF475569)
+                        : (me.rank == 1
+                            ? const Color(0xFFB45309)
+                            : (me.rank <= 3
+                                ? const Color(0xFF334155)
+                                : primaryGreen)),
                     size: 22,
                   ),
                 ),
@@ -847,61 +1064,375 @@ class _ContestantOverallTallyScreenState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        children: [
+                          Text(
+                            me.rank > 10
+                                ? "FINAL STANDING"
+                                : (me.rank <= 3
+                                    ? "PODIUM STANDING"
+                                    : "TOP 10 STANDING"),
+                            style: TextStyle(
+                              color: me.rank > 10
+                                  ? const Color(0xFF64748B)
+                                  : (me.rank == 1
+                                      ? const Color(0xFF92400E)
+                                      : (me.rank <= 3
+                                          ? const Color(0xFF475569)
+                                          : const Color(0xFF166534))),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          if (isTiedWithMe) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                "TIED",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
                       Text(
-                        isTieBreakerInProgress
-                            ? (tieBreakerRankText.isNotEmpty
-                                ? "TIE BREAKER IN PROGRESS • $tieBreakerRankText"
-                                : "TIE BREAKER IN PROGRESS")
-                            : (publishedWinners
-                                ? "WINNERS ANNOUNCED"
-                                : "QUIZ CONCLUDED"),
+                        "You're Rank #${me.rank}${totalParticipants > 0 ? ' of $totalParticipants' : ''}",
                         style: TextStyle(
-                          color: isTieBreakerInProgress
-                              ? const Color(0xFF9A3412)
-                              : (publishedWinners
-                                  ? darkGreen
-                                  : const Color(0xFF92400E)),
-                          fontSize: 10.5,
+                          color: me.rank > 10
+                              ? const Color(0xFF1E293B)
+                              : (me.rank == 1
+                                  ? const Color(0xFF78350F)
+                                  : (me.rank <= 3
+                                      ? const Color(0xFF1E293B)
+                                      : const Color(0xFF14532D))),
+                          fontSize: 15,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 0.5,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        isTieBreakerInProgress
-                            ? "Please wait, there's a tie breaker currently in progress."
-                            : (publishedWinners
-                                ? "The Quiz Master has officially announced the winners!"
-                                : "Please wait for the quizmaster to announce the winners."),
+                        me.rank > 10
+                            ? "You finished outside the Top 10, but gave a fantastic effort! Thank you for participating."
+                            : (me.rank <= 3
+                                ? "Outstanding performance! You placed on the tournament podium."
+                                : "Great performance! You secured a spot in the Top 10."),
                         style: TextStyle(
-                          color: isTieBreakerInProgress
-                              ? const Color(0xFF7C2D12)
-                              : (publishedWinners
-                                  ? const Color(0xFF14532D)
-                                  : const Color(0xFF78350F)),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          height: 1.3,
+                          color: me.rank > 10
+                              ? const Color(0xFF64748B)
+                              : (me.rank == 1
+                                  ? const Color(0xFF92400E)
+                                  : (me.rank <= 3
+                                      ? const Color(0xFF64748B)
+                                      : const Color(0xFF15803D))),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.25,
                         ),
                       ),
-                      if (isTieBreakerInProgress &&
-                          tieBreakerNames.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          "Showdown: ${tieBreakerNames.join(' vs ')}",
-                          style: const TextStyle(
-                            color: Color(0xFFC2410C),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
                     ],
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: me.rank > 10
+                          ? const Color(0xFFCBD5E1)
+                          : (me.rank == 1
+                              ? const Color(0xFFF59E0B)
+                              : (me.rank <= 3
+                                  ? const Color(0xFF94A3B8)
+                                  : const Color(0xFF4ADE80))),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Text(
+                    "#${me.rank}",
+                    style: TextStyle(
+                      color: me.rank > 10
+                          ? const Color(0xFF334155)
+                          : (me.rank == 1
+                              ? const Color(0xFFB45309)
+                              : (me.rank <= 3
+                                  ? const Color(0xFF334155)
+                                  : primaryGreen)),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
+
+          const SizedBox(height: 14),
+
+          // ==========================================
+          // STATUS & TIE ANNOUNCEMENT BANNERS
+          // ==========================================
+          if (isTiedWithMe)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFF59E0B), width: 1.4),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFDE68A),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.balance_rounded,
+                      color: Color(0xFFB45309),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Text(
+                              "TIE DETECTED • TIE-BREAKER READY",
+                              style: TextStyle(
+                                color: Color(0xFF92400E),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          tiedWithMe.isNotEmpty
+                              ? "You are tied with ${tiedWithMe.map((e) => e.name).join(', ')} with $displayedTotal pts!"
+                              : "You are tied with other contestant(s) with $displayedTotal pts!",
+                          style: const TextStyle(
+                            color: Color(0xFF78350F),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          "Please stay on this screen! A tie-breaker round will decide the final winner for this rank.",
+                          style: TextStyle(
+                            color: Color(0xFF92400E),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (isTieBreakerInProgress || otherTiedGroups.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFFF7ED), Color(0xFFFFEDD5)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFFDBA74), width: 1.2),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFEA580C).withValues(alpha: 0.12),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF97316).withValues(alpha: 0.22),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.balance_rounded,
+                      color: Color(0xFFC2410C),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isTieBreakerInProgress
+                              ? (tieBreakerRankText.isNotEmpty
+                                  ? "TIE-BREAKER IN PROGRESS • $tieBreakerRankText"
+                                  : "TIE-BREAKER IN PROGRESS")
+                              : "TIE-BREAKER NOTICE",
+                          style: const TextStyle(
+                            color: Color(0xFF9A3412),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          isTieBreakerInProgress
+                              ? (tieBreakerNames.isNotEmpty
+                                  ? "A tie-breaker is currently in progress between: ${tieBreakerNames.join(' vs ')}."
+                                  : "A tie-breaker is currently in progress between tied contestants.")
+                              : "A tie-breaker will be conducted for Rank #${otherTiedGroups.first.key} between tied contestants (${otherTiedGroups.first.value.map((e) => e.name).join(', ')}).",
+                          style: const TextStyle(
+                            color: Color(0xFF7C2D12),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          "You are not part of this tie-breaker. Please stand by while the tied contestants compete.",
+                          style: TextStyle(
+                            color: Color(0xFF9A3412),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: publishedWinners
+                      ? [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)]
+                      : [const Color(0xFFFFFBEB), const Color(0xFFFEF3C7)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: publishedWinners
+                      ? const Color(0xFF86EFAC)
+                      : const Color(0xFFFDE68A),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: publishedWinners
+                        ? primaryGreen.withValues(alpha: 0.08)
+                        : const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: publishedWinners
+                          ? const Color(0xFF86EFAC).withValues(alpha: 0.35)
+                          : const Color(0xFFF59E0B).withValues(alpha: 0.22),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      publishedWinners
+                          ? Icons.emoji_events_rounded
+                          : Icons.campaign_rounded,
+                      color: publishedWinners
+                          ? darkGreen
+                          : const Color(0xFFB45309),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          publishedWinners
+                              ? "WINNERS ANNOUNCED"
+                              : "QUIZ CONCLUDED",
+                          style: TextStyle(
+                            color: publishedWinners
+                                ? darkGreen
+                                : const Color(0xFF92400E),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          publishedWinners
+                              ? "The Quiz Master has officially announced the winners!"
+                              : "Please wait for the quizmaster to announce the winners.",
+                          style: TextStyle(
+                            color: publishedWinners
+                                ? const Color(0xFF14532D)
+                                : const Color(0xFF78350F),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           const SizedBox(height: 18),
 
@@ -1004,6 +1535,35 @@ class _ContestantOverallTallyScreenState
                   ),
                 ),
               ],
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          // Back to Dashboard Button
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.dashboard_rounded, size: 20),
+              label: const Text(
+                "BACK TO DASHBOARD",
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryGreen,
+                foregroundColor: Colors.white,
+                elevation: 3,
+                shadowColor: primaryGreen.withValues(alpha: 0.35),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: onBackToDashboard,
             ),
           ),
         ],
