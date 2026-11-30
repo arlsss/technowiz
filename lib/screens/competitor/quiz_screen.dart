@@ -2479,7 +2479,7 @@ class _QuizScreenState extends State<QuizScreen> {
                 currentUser.uid,
                 -existingPoints,
                 questionIndex + 1,
-                level: sessionLevel,
+                level: isTB ? 0 : sessionLevel,
               ).catchError((e) {
                 debugPrint("DEDUCT INCOMPLETE SCORE ERROR: $e");
               });
@@ -2492,7 +2492,7 @@ class _QuizScreenState extends State<QuizScreen> {
           // self-heal and award points.
           isCurrentlyCorrect = true;
           final scoreKey = '${isTB ? "tb_" : "lvl_"}${sessionLevel}_q${questionIndex + 1}';
-          final altKey = 'q_${questionIndex + 1}';
+          final altKey = isTB ? 'tb_idx_$questionIndex' : 'q_${questionIndex + 1}';
           if (!_scoredQuestionKeys.contains(scoreKey) && !_scoredQuestionKeys.contains(altKey)) {
             _scoredQuestionKeys.add(scoreKey);
             _scoredQuestionKeys.add(altKey);
@@ -2509,6 +2509,8 @@ class _QuizScreenState extends State<QuizScreen> {
                     'isCorrect': true,
                     'answerStatus': 'correct',
                     'points': earnedPoints,
+                    'isTieBreaker': isTB,
+                    'level': isTB ? 0 : sessionLevel,
                     'autoCorrected': true,
                     'updatedAt': FieldValue.serverTimestamp(),
                   })
@@ -2519,7 +2521,7 @@ class _QuizScreenState extends State<QuizScreen> {
                 currentUser.uid,
                 earnedPoints,
                 questionIndex + 1,
-                level: sessionLevel,
+                level: isTB ? 0 : sessionLevel,
               ).catchError((e) {
                 debugPrint("AUTO-CORRECT UPDATE SCORE ERROR: $e");
               });
@@ -2687,7 +2689,7 @@ class _QuizScreenState extends State<QuizScreen> {
                       uid,
                       -existingPoints,
                       questionNumber,
-                      level: sessionLevel,
+                      level: isTieBreakerActive ? 0 : sessionLevel,
                     ).catchError((e) {
                       debugPrint("DEDUCT INCOMPLETE SCORE ERROR: $e");
                     });
@@ -2717,6 +2719,8 @@ class _QuizScreenState extends State<QuizScreen> {
                           'isCorrect': true,
                           'answerStatus': 'correct',
                           'points': earnedPoints,
+                          'isTieBreaker': isTieBreakerActive,
+                          'level': isTieBreakerActive ? 0 : sessionLevel,
                           'autoCorrected': true,
                           'updatedAt': FieldValue.serverTimestamp(),
                         })
@@ -2727,7 +2731,7 @@ class _QuizScreenState extends State<QuizScreen> {
                       uid,
                       earnedPoints,
                       questionNumber,
-                      level: sessionLevel,
+                      level: isTieBreakerActive ? 0 : sessionLevel,
                     ).catchError((e) {
                       debugPrint("AUTO-CORRECT UPDATE SCORE ERROR: $e");
                     });
@@ -2830,7 +2834,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
       await responseRef.set({
         'questionNumber': questionNumber,
-        'level': sessionLevel,
+        'level': isTieBreakerActive ? 0 : sessionLevel,
         'questionType': questionType,
         'selectedAnswer': effectiveAnswer,
         'correctAnswer': correctAnswer,
@@ -2861,7 +2865,7 @@ class _QuizScreenState extends State<QuizScreen> {
             uid,
             earnedPoints,
             questionNumber,
-            level: sessionLevel,
+            level: isTieBreakerActive ? 0 : sessionLevel,
           );
         }
       }
@@ -3559,7 +3563,30 @@ class _QuizScreenState extends State<QuizScreen> {
                     }
 
                     final Map<int, int> cLevelScores = {};
+
+                    // If scoredQuestions map is available, use exact scored points per level (strictly excluding tie-breaker tb_ questions)
+                    final Map<int, int> scoredByLevel = {};
+                    if (sData['scoredQuestions'] is Map) {
+                      (sData['scoredQuestions'] as Map).forEach((k, v) {
+                        final keyStr = k.toString();
+                        final m = RegExp(r'^lvl_(\d+)_').firstMatch(keyStr);
+                        if (m != null) {
+                          final lvl = int.tryParse(m.group(1)!);
+                          final pts = int.tryParse(v.toString()) ?? 0;
+                          if (lvl != null && lvl > 0 && pts > 0) {
+                            scoredByLevel[lvl] =
+                                (scoredByLevel[lvl] ?? 0) + pts;
+                          }
+                        }
+                      });
+                    }
+
                     for (int l = 1; l <= 20; l++) {
+                      if (scoredByLevel.containsKey(l)) {
+                        cLevelScores[l] = scoredByLevel[l]!;
+                        allQuizLevels.add(l);
+                        continue;
+                      }
                       final dynamic val =
                           sData['level${l}Score'] ??
                           sData['level_$l'] ??
@@ -3582,11 +3609,6 @@ class _QuizScreenState extends State<QuizScreen> {
                       }
                     }
 
-                    int sumOfLevelCells = 0;
-                    for (final pts in cLevelScores.values) {
-                      sumOfLevelCells += pts;
-                    }
-
                     final int tbPts =
                         int.tryParse(
                           (sData['tieBreakerScore'] ??
@@ -3595,6 +3617,25 @@ class _QuizScreenState extends State<QuizScreen> {
                               .toString(),
                         ) ??
                         0;
+
+                    if (tbPts > 0 && cLevelScores.containsKey(1) && scoredByLevel.isEmpty) {
+                      final storedScore = int.tryParse(
+                        (sData['score'] ?? sData['totalScore'] ?? cData['finalScore'] ?? cData['score'])?.toString() ?? '',
+                      ) ?? 0;
+                      int currentSum = 0;
+                      for (final p in cLevelScores.values) { currentSum += p; }
+                      if (currentSum > 0 && (currentSum + tbPts) > storedScore && (currentSum == storedScore || (currentSum - tbPts) <= storedScore)) {
+                        final rawL1 = cLevelScores[1] ?? 0;
+                        if (rawL1 >= tbPts) {
+                          cLevelScores[1] = rawL1 - tbPts;
+                        }
+                      }
+                    }
+
+                    int sumOfLevelCells = 0;
+                    for (final pts in cLevelScores.values) {
+                      sumOfLevelCells += pts;
+                    }
 
                     int totalPoints = sumOfLevelCells + tbPts;
                     if (totalPoints == 0 && cLevelScores.isEmpty) {
@@ -4808,8 +4849,9 @@ class _QuizScreenState extends State<QuizScreen> {
               _isCurrentlyInTieBreaker();
           final targetQIdx =
               previousQuestion >= 0 ? previousQuestion : currentQuestion;
-          final targetLevel =
-              _currentQuestionLevel > 0 ? _currentQuestionLevel : 1;
+          final targetLevel = isTB
+              ? 0
+              : (_currentQuestionLevel > 0 ? _currentQuestionLevel : 1);
           final scoreKey = isTB
               ? 'tb_q${targetQIdx + 1}'
               : 'lvl_${targetLevel}_q${targetQIdx + 1}';
@@ -4834,6 +4876,8 @@ class _QuizScreenState extends State<QuizScreen> {
                 'isCorrect': true,
                 'answerStatus': 'correct',
                 'points': points,
+                'isTieBreaker': isTB,
+                'level': isTB ? 0 : targetLevel,
                 'autoCorrected': true,
                 'updatedAt': FieldValue.serverTimestamp(),
               })
@@ -4843,7 +4887,7 @@ class _QuizScreenState extends State<QuizScreen> {
             uid,
             points,
             targetQIdx + 1,
-            level: targetLevel,
+            level: isTB ? 0 : targetLevel,
           ).catchError((_) {});
         }
       });
@@ -6311,7 +6355,12 @@ class _QuizScreenState extends State<QuizScreen> {
       });
 
       if (shouldAwardPoints) {
-        await updateScore(uid, points, questionNumber, level: contestLevel);
+        await updateScore(
+          uid,
+          points,
+          questionNumber,
+          level: isTieBreakerActive ? 0 : contestLevel,
+        );
       }
 
       // Ensure local currentScore is immediately synced from the scores collection
@@ -6674,8 +6723,9 @@ class _QuizScreenState extends State<QuizScreen> {
     final int targetLevel =
         (level != null && level > 0) ? level : getLevelFromQuestionNumber(questionNumber);
     final String levelKey = 'level${targetLevel}Score';
-    final String questionScoreKey =
-        '${isTieBreakerActive ? "tb_" : "lvl_"}${targetLevel}_q$questionNumber';
+    final String questionScoreKey = isTieBreakerActive
+        ? 'tb_q$questionNumber'
+        : 'lvl_${targetLevel}_q$questionNumber';
     int calculatedEffectiveScore = 0;
 
     await FirebaseFirestore.instance.runTransaction((transaction) async {
@@ -6783,7 +6833,7 @@ class _QuizScreenState extends State<QuizScreen> {
         'totalScore': effectiveScore,
         'tieBreakerScore': newTieBreaker,
         'tie_breaker_score': newTieBreaker,
-        'currentLevel': targetLevel,
+        'currentLevel': isTieBreakerActive ? 0 : targetLevel,
         'lastQuestion': questionNumber,
         'lastPoints': points,
         'scoredQuestions': scoredQuestions,
@@ -11037,7 +11087,14 @@ class _QuizScreenState extends State<QuizScreen> {
                           int responsesTotal = 0;
                           for (final r in responseDocs) {
                             final rData = r.data();
-                            final lvl = (rData['level'] as num?)?.toInt() ?? 1;
+                            final bool isTb = rData['isTieBreaker'] == true ||
+                                r.id.startsWith('tb_') ||
+                                (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
+                                (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
+                                (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
+                            if (isTb) continue;
+                            final lvl = (rData['level'] as num?)?.toInt();
+                            if (lvl == null || lvl <= 0) continue;
                             final pts = (rData['points'] as num?)?.toInt() ?? 0;
                             myLevelScores[lvl] =
                                 (myLevelScores[lvl] ?? 0) + pts;
@@ -11228,7 +11285,30 @@ class _QuizScreenState extends State<QuizScreen> {
                                         rawTeam.toLowerCase());
 
                             final Map<int, int> cLevelScores = {};
+
+                            // If scoredQuestions map is available, use exact scored points per level (strictly excluding tie-breaker tb_ questions)
+                            final Map<int, int> scoredByLevel = {};
+                            if (sData['scoredQuestions'] is Map) {
+                              (sData['scoredQuestions'] as Map).forEach((k, v) {
+                                final keyStr = k.toString();
+                                final m = RegExp(r'^lvl_(\d+)_').firstMatch(keyStr);
+                                if (m != null) {
+                                  final lvl = int.tryParse(m.group(1)!);
+                                  final pts = int.tryParse(v.toString()) ?? 0;
+                                  if (lvl != null && lvl > 0 && pts > 0) {
+                                    scoredByLevel[lvl] =
+                                        (scoredByLevel[lvl] ?? 0) + pts;
+                                  }
+                                }
+                              });
+                            }
+
                             for (int l = 1; l <= 20; l++) {
+                              if (scoredByLevel.containsKey(l)) {
+                                cLevelScores[l] = scoredByLevel[l]!;
+                                allQuizLevels.add(l);
+                                continue;
+                              }
                               final v =
                                   sData['level${l}Score'] ??
                                   sData['level_$l'] ??
@@ -11243,7 +11323,7 @@ class _QuizScreenState extends State<QuizScreen> {
                               }
                             }
 
-                            if (sData['levelScores'] is Map) {
+                            if (scoredByLevel.isEmpty && sData['levelScores'] is Map) {
                               for (final entry
                                   in (sData['levelScores'] as Map).entries) {
                                 final key = entry.key.toString();
@@ -11266,7 +11346,7 @@ class _QuizScreenState extends State<QuizScreen> {
                               }
                             }
 
-                            if (cData['levelScores'] is Map) {
+                            if (scoredByLevel.isEmpty && cData['levelScores'] is Map) {
                               for (final entry
                                   in (cData['levelScores'] as Map).entries) {
                                 final key = entry.key.toString();
@@ -11289,21 +11369,6 @@ class _QuizScreenState extends State<QuizScreen> {
                               }
                             }
 
-                            if (isMe && myLevelScores.isNotEmpty) {
-                              for (final entry in myLevelScores.entries) {
-                                if ((cLevelScores[entry.key] ?? 0) <
-                                    entry.value) {
-                                  cLevelScores[entry.key] = entry.value;
-                                }
-                                allQuizLevels.add(entry.key);
-                              }
-                            }
-
-                            int calculatedSum = 0;
-                            for (final pts in cLevelScores.values) {
-                              calculatedSum += pts;
-                            }
-
                             final tiePts =
                                 int.tryParse(
                                   (sData['tieBreakerScore'] ??
@@ -11312,6 +11377,31 @@ class _QuizScreenState extends State<QuizScreen> {
                                       '',
                                 ) ??
                                 0;
+
+                            if (isMe && myLevelScores.isNotEmpty) {
+                              for (final entry in myLevelScores.entries) {
+                                cLevelScores[entry.key] = entry.value;
+                                allQuizLevels.add(entry.key);
+                              }
+                            } else if (tiePts > 0 && cLevelScores.containsKey(1) && scoredByLevel.isEmpty) {
+                              // If Level 1 was accidentally polluted with tie-breaker points
+                              final storedScore = int.tryParse(
+                                (sData['score'] ?? sData['totalScore'] ?? cData['finalScore'] ?? cData['score'])?.toString() ?? '',
+                              ) ?? 0;
+                              int currentSum = 0;
+                              for (final p in cLevelScores.values) { currentSum += p; }
+                              if (currentSum > 0 && (currentSum + tiePts) > storedScore && (currentSum == storedScore || (currentSum - tiePts) <= storedScore)) {
+                                final rawL1 = cLevelScores[1] ?? 0;
+                                if (rawL1 >= tiePts) {
+                                  cLevelScores[1] = rawL1 - tiePts;
+                                }
+                              }
+                            }
+
+                            int calculatedSum = 0;
+                            for (final pts in cLevelScores.values) {
+                              calculatedSum += pts;
+                            }
 
                             final storedScore =
                                 int.tryParse(
@@ -11346,14 +11436,19 @@ class _QuizScreenState extends State<QuizScreen> {
                             // Auto-heal stale/corrupt scores in Firestore asynchronously
                             final scoreDocSnap = scoreDocById[cUid];
                             final requestDocSnap = requestDocById[cUid];
+                            final l1Val = cLevelScores[1] ?? 0;
+                            final currentDbL1 = int.tryParse((sData['level1Score'] ?? sData['level_1'])?.toString() ?? '') ?? 0;
                             if (scoreDocSnap != null &&
-                                storedScore != scoreVal &&
-                                scoreVal > 0) {
+                                ((storedScore != scoreVal && scoreVal > 0) || (currentDbL1 > 0 && l1Val > 0 && currentDbL1 != l1Val))) {
+                              final healMap = <String, dynamic>{
+                                if (scoreVal > 0) 'score': scoreVal,
+                                if (scoreVal > 0) 'totalScore': scoreVal,
+                                if (l1Val > 0) 'level1Score': l1Val,
+                                if (l1Val > 0) 'level_1': l1Val,
+                                if (l1Val > 0) 'levelScores.Level 1': l1Val,
+                              };
                               scoreDocSnap.reference
-                                  .update({
-                                    'score': scoreVal,
-                                    'totalScore': scoreVal,
-                                  })
+                                  .update(healMap)
                                   .catchError((_) {});
                             }
                             if (requestDocSnap != null &&

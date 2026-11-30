@@ -1815,11 +1815,20 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         final Map<int, int> userLevelScores = {};
         for (final r in responsesSnap.docs) {
           final rData = r.data();
-          final lvl = (rData['level'] as num?)?.toInt() ?? 1;
+          final bool isTB = rData['isTieBreaker'] == true ||
+              r.id.startsWith('tb_') ||
+              (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
+              (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
+              (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
+          if (isTB) continue; // STRICTLY DO NOT add tie breaker to regular levels!
+          final lvl = (rData['level'] as num?)?.toInt();
+          if (lvl == null || lvl <= 0) continue;
           final pts = (rData['points'] as num?)?.toInt() ?? 0;
           final isCorrect = rData['isCorrect'] == true ||
               (rData['answerStatus'] ?? '').toString().toLowerCase() ==
-                  'correct';
+                  'correct' ||
+              (rData['contestStatus'] ?? '').toString().toLowerCase() ==
+                  'approved';
           if (pts > 0 && isCorrect) {
             userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
           }

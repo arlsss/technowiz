@@ -3427,21 +3427,14 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
           if (!mounted) return;
           final Map<int, int> userLevelScores = {};
           int totalRespPoints = 0;
+          int tbPointsFromResponses = 0;
           for (final r in responsesSnap.docs) {
             final rData = r.data();
-            int lvl = 1;
-            final rawLvl = rData['level'] ?? rData['sessionLevel'];
-            if (rawLvl is num && rawLvl > 0) {
-              lvl = rawLvl.toInt();
-            } else if (rawLvl != null) {
-              final m = RegExp(r'(\d+)').firstMatch(rawLvl.toString());
-              if (m != null) {
-                final p = int.tryParse(m.group(1)!);
-                if (p != null && p > 0) lvl = p;
-              }
-            } else {
-              lvl = _resolveResponseQuestionLevel(r.id, rData, quizData);
-            }
+            final bool isTB = rData['isTieBreaker'] == true ||
+                r.id.startsWith('tb_') ||
+                (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
+                (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
+                (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
 
             final isCorrect = rData['isCorrect'] == true ||
                 (rData['answerStatus'] ?? '').toString().toLowerCase() ==
@@ -3449,15 +3442,31 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                 (rData['contestStatus'] ?? '').toString().toLowerCase() ==
                     'approved';
             if (isCorrect) {
-              int pts = 0;
-              final bool isTB = rData['isTieBreaker'] == true ||
-                  lvl == 0 ||
-                  r.id.startsWith('tb_');
               if (isTB) {
-                pts = 1;
+                // TIE BREAKER: STRICTLY DO NOT ADD TO REGULAR LEVEL SCORES!
+                final rawPts = rData['points'];
+                final int p = (rawPts is num && rawPts > 0)
+                    ? rawPts.toInt()
+                    : (int.tryParse(rawPts?.toString() ?? '') ?? 1);
+                tbPointsFromResponses += (p > 0 ? p : 1);
               } else {
+                int lvl = 1;
+                final rawLvl = rData['level'] ?? rData['sessionLevel'];
+                if (rawLvl is num && rawLvl > 0) {
+                  lvl = rawLvl.toInt();
+                } else if (rawLvl != null) {
+                  final m = RegExp(r'(\d+)').firstMatch(rawLvl.toString());
+                  if (m != null) {
+                    final p = int.tryParse(m.group(1)!);
+                    if (p != null && p > 0) lvl = p;
+                  }
+                } else {
+                  lvl = _resolveResponseQuestionLevel(r.id, rData, quizData);
+                }
+
                 final adminPts = _getAdminPointsForLevel(lvl, quizData);
                 final rawPts = rData['points'];
+                int pts = 0;
                 if (adminPts > 0) {
                   pts = adminPts;
                 } else if (rawPts is num && rawPts > 0) {
@@ -3469,13 +3478,13 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                 } else {
                   pts = 1;
                 }
+                userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
+                totalRespPoints += pts;
               }
-              userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
-              totalRespPoints += pts;
             }
           }
 
-          if (userLevelScores.isNotEmpty) {
+          if (userLevelScores.isNotEmpty || tbPointsFromResponses > 0) {
             setState(() {
               _levelScoresCache[uid] = userLevelScores;
             });
@@ -3489,12 +3498,15 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
               for (final entry in userLevelScores.entries)
                 'Level ${entry.key}': entry.value,
             };
-            final int tiePts = _toInt(data['tieBreakerScore']);
+            final int docTb = _toInt(data['tieBreakerScore']);
+            final int tiePts = tbPointsFromResponses > 0 ? tbPointsFromResponses : docTb;
             final int realTotal = totalRespPoints + tiePts;
-            final int existingDocScore = _toInt(data['score'] ?? data['totalScore']);
-            final int bestTotal = realTotal >= existingDocScore ? realTotal : existingDocScore;
-            updateData['score'] = bestTotal;
-            updateData['totalScore'] = bestTotal;
+            updateData['score'] = realTotal;
+            updateData['totalScore'] = realTotal;
+            if (tiePts > 0) {
+              updateData['tieBreakerScore'] = tiePts;
+              updateData['tie_breaker_score'] = tiePts;
+            }
             doc.reference
                 .set(updateData, SetOptions(merge: true))
                 .catchError((_) {});

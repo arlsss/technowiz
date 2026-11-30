@@ -341,8 +341,27 @@ class _ContestantOverallTallyScreenState
 
                         // Extract score breakdown for each level
                         final Map<int, int> levelPoints = {};
+                        final Map<int, int> scoredByLvl = {};
+                        if (sData['scoredQuestions'] is Map) {
+                          (sData['scoredQuestions'] as Map).forEach((k, v) {
+                            final m = RegExp(r'^lvl_(\d+)_').firstMatch(k.toString());
+                            if (m != null) {
+                              final lvl = int.tryParse(m.group(1)!);
+                              final val = _extractNumber(v);
+                              if (lvl != null && lvl > 0 && val > 0) {
+                                scoredByLvl[lvl] = (scoredByLvl[lvl] ?? 0) + val;
+                              }
+                            }
+                          });
+                        }
+
                         int levelSum = 0;
                         for (int l = 1; l <= 20; l++) {
+                          if (scoredByLvl.containsKey(l)) {
+                            levelPoints[l] = scoredByLvl[l]!;
+                            levelSum += scoredByLvl[l]!;
+                            continue;
+                          }
                           final dynamic v = sData['level${l}Score'] ??
                               sData['level_$l'] ??
                               (sData['levelScores'] is Map
@@ -364,6 +383,14 @@ class _ContestantOverallTallyScreenState
                             sData['totalScore'] ??
                             jData['score'] ??
                             jData['finalScore']);
+
+                        if (scoredByLvl.isEmpty && tiePts > 0 && (levelPoints[1] ?? 0) >= tiePts) {
+                          if (levelSum > 0 && (levelSum + tiePts) > storedScore && (levelSum == storedScore || (levelSum - tiePts) <= storedScore)) {
+                            levelPoints[1] = (levelPoints[1] ?? 0) - tiePts;
+                            levelSum -= tiePts;
+                          }
+                        }
+
                         if (storedScore > levelSum &&
                             (storedScore - levelSum) > tiePts) {
                           tiePts = storedScore - levelSum;

@@ -1232,8 +1232,27 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             final sData = scoreByUid[uid] ?? {};
                             final Map<int, int> levelPoints = {};
 
-                            // 1. Read level scores from authoritative score doc (scores/{uid})
+                            // 1. Check scoredQuestions map first (strictly separating lvl_ from tb_)
+                            final Map<int, int> scoredByLvl = {};
+                            if (sData['scoredQuestions'] is Map) {
+                              (sData['scoredQuestions'] as Map).forEach((k, v) {
+                                final m = RegExp(r'^lvl_(\d+)_').firstMatch(k.toString());
+                                if (m != null) {
+                                  final lvl = int.tryParse(m.group(1)!);
+                                  final val = int.tryParse(v.toString()) ?? 0;
+                                  if (lvl != null && lvl > 0 && val > 0) {
+                                    scoredByLvl[lvl] = (scoredByLvl[lvl] ?? 0) + val;
+                                  }
+                                }
+                              });
+                            }
+
+                            // 2. Read level scores from authoritative score doc (scores/{uid})
                             for (int l = 1; l <= 20; l++) {
+                              if (scoredByLvl.containsKey(l)) {
+                                levelPoints[l] = scoredByLvl[l]!;
+                                continue;
+                              }
                               final v = sData['level${l}Score'] ??
                                   sData['level_$l'];
                               if (v is num && v > 0) {
@@ -1245,7 +1264,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 }
                               }
                             }
-                            if (sData['levelScores'] is Map) {
+                            if (scoredByLvl.isEmpty && sData['levelScores'] is Map) {
                               for (final entry in (sData['levelScores'] as Map).entries) {
                                 final numStr = entry.key
                                     .toString()
@@ -1262,7 +1281,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                               }
                             }
 
-                            // 2. Validate against cached responses from answers subcollection
+                            // 3. Validate against cached responses from answers subcollection
                             final cachedResp = _contestantResponsesCache[uid];
                             if (cachedResp != null &&
                                 cachedResp['levelPoints'] is Map) {
@@ -1273,11 +1292,13 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                     int.tryParse(entry.value?.toString() ?? '') ??
                                         0;
                                 if (lvl != null && val > 0) {
-                                  if ((levelPoints[lvl] ?? 0) < val) {
-                                    levelPoints[lvl] = val;
-                                  }
+                                  levelPoints[lvl] = val;
                                 }
                               }
+                            }
+
+                            for (final entry in scoredByLvl.entries) {
+                              levelPoints[entry.key] = entry.value;
                             }
 
                             int lvlSum = 0;
@@ -1304,6 +1325,17 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             if (cachedTb > tiePts) {
                               tiePts = cachedTb;
                             }
+
+                            if (scoredByLvl.isEmpty && cachedResp == null && tiePts > 0 && (levelPoints[1] ?? 0) >= tiePts) {
+                              final storedScore = stored;
+                              int currentSum = 0;
+                              for (final p in levelPoints.values) { currentSum += p; }
+                              if (currentSum > 0 && (currentSum + tiePts) > storedScore && (currentSum == storedScore || (currentSum - tiePts) <= storedScore)) {
+                                levelPoints[1] = (levelPoints[1] ?? 0) - tiePts;
+                                lvlSum -= tiePts;
+                              }
+                            }
+
                             if (tiePts == 0 && stored > lvlSum) {
                               tiePts = stored - lvlSum;
                             }

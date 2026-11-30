@@ -2223,15 +2223,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             final fallbackUpdate = <String, dynamic>{
               'score': FieldValue.increment(pointsToAward),
               'totalScore': FieldValue.increment(pointsToAward),
-              'level${qLevel}Score': FieldValue.increment(pointsToAward),
-              'levelScores': {
-                'Level $qLevel': FieldValue.increment(pointsToAward),
-              },
               'scoredQuestions.$questionScoreKey': pointsToAward,
               'updatedAt': FieldValue.serverTimestamp(),
             };
             if (isTb) {
               fallbackUpdate['tieBreakerScore'] = FieldValue.increment(pointsToAward);
+            } else {
+              fallbackUpdate['level${qLevel}Score'] = FieldValue.increment(pointsToAward);
+              fallbackUpdate['levelScores'] = {
+                'Level $qLevel': FieldValue.increment(pointsToAward),
+              };
             }
             await scoreRef.set(fallbackUpdate, SetOptions(merge: true));
           }

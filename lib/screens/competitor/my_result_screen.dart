@@ -30,16 +30,25 @@ class _MyResultScreenState extends State<MyResultScreen> {
     int total = int.tryParse(data['score']?.toString() ?? '') ??
         int.tryParse(data['totalScore']?.toString() ?? '') ?? 0;
     int lvlSum = 0;
-    for (int l = 1; l <= 20; l++) {
-      final v = data['level${l}Score'] ?? data['level_$l'];
-      if (v != null) lvlSum += int.tryParse(v.toString()) ?? 0;
+    if (data['scoredQuestions'] is Map) {
+      (data['scoredQuestions'] as Map).forEach((k, v) {
+        if (k.toString().startsWith('lvl_')) {
+          lvlSum += int.tryParse(v.toString()) ?? 0;
+        }
+      });
     }
-    if (data['levelScores'] is Map) {
-      int mSum = 0;
-      for (final v in (data['levelScores'] as Map).values) {
-        if (v != null) mSum += int.tryParse(v.toString()) ?? 0;
+    if (lvlSum == 0) {
+      for (int l = 1; l <= 20; l++) {
+        final v = data['level${l}Score'] ?? data['level_$l'];
+        if (v != null) lvlSum += int.tryParse(v.toString()) ?? 0;
       }
-      if (mSum > lvlSum) lvlSum = mSum;
+      if (data['levelScores'] is Map) {
+        int mSum = 0;
+        for (final v in (data['levelScores'] as Map).values) {
+          if (v != null) mSum += int.tryParse(v.toString()) ?? 0;
+        }
+        if (mSum > lvlSum) lvlSum = mSum;
+      }
     }
     final tiePts = int.tryParse(data['tieBreakerScore']?.toString() ?? '') ?? 0;
     if (lvlSum > 0) {
