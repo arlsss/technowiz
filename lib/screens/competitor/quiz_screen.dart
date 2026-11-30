@@ -2376,8 +2376,9 @@ class _QuizScreenState extends State<QuizScreen> {
   // ==========================================================
 
   String _getResponseDocId(int questionIndex, {bool isTieBreaker = false}) {
-    final bool isTB =
-        isTieBreaker || _latestQuizData['tieBreakerActive'] == true;
+    final bool isTB = isTieBreaker ||
+        _latestQuizData['tieBreakerActive'] == true ||
+        _isCurrentlyInTieBreaker();
     return isTB
         ? 'tb_question_$questionIndex'
         : 'question_$questionIndex';
@@ -4802,14 +4803,16 @@ class _QuizScreenState extends State<QuizScreen> {
         });
         final uid = FirebaseAuth.instance.currentUser?.uid;
         if (uid != null && uid.isNotEmpty) {
-          final isTB = _latestQuizData['tieBreakerActive'] == true;
+          final isTB = _latestQuizData['tieBreakerActive'] == true ||
+              _isCurrentlyInTieBreaker();
           final targetQIdx =
               previousQuestion >= 0 ? previousQuestion : currentQuestion;
           final targetLevel =
               _currentQuestionLevel > 0 ? _currentQuestionLevel : 1;
-          final scoreKey =
-              '${isTB ? "tb_" : "lvl_"}${targetLevel}_q${targetQIdx + 1}';
-          final altKey = 'q_${targetQIdx + 1}';
+          final scoreKey = isTB
+              ? 'tb_q${targetQIdx + 1}'
+              : 'lvl_${targetLevel}_q${targetQIdx + 1}';
+          final altKey = isTB ? 'tb_idx_$targetQIdx' : 'q_${targetQIdx + 1}';
           if (_scoredQuestionKeys.contains(scoreKey) ||
               _scoredQuestionKeys.contains(altKey)) {
             // Already scored by saveAnswer - avoid double counting
@@ -5504,8 +5507,11 @@ class _QuizScreenState extends State<QuizScreen> {
             );
           }
 
+          final bool isContestPending = contestStatus == "pending";
           final bool isConfirmed =
-              nextReadyConfirmed && (confirmedQuestionIndex == currentQuestion);
+              !isContestPending &&
+              nextReadyConfirmed &&
+              (confirmedQuestionIndex == currentQuestion);
 
           return Container(
             width: double.infinity,
@@ -5514,36 +5520,44 @@ class _QuizScreenState extends State<QuizScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: borderGreen, width: 1.5),
+              border: Border.all(
+                color: isContestPending ? Colors.orange.shade200 : borderGreen,
+                width: 1.5,
+              ),
             ),
             child: Column(
               children: [
                 Icon(
-                  isConfirmed
-                      ? Icons.check_circle_rounded
-                      : Icons.arrow_circle_right_outlined,
-                  color: primaryGreen,
+                  isContestPending
+                      ? Icons.hourglass_top_rounded
+                      : (isConfirmed
+                          ? Icons.check_circle_rounded
+                          : Icons.arrow_circle_right_outlined),
+                  color: isContestPending ? Colors.orange : primaryGreen,
                   size: 44,
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  "NEXT QUESTION",
+                  isContestPending ? "CONTEST UNDER REVIEW" : "NEXT QUESTION",
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: darkGreen,
+                  style: TextStyle(
+                    color: isContestPending ? Colors.orange.shade800 : darkGreen,
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  isConfirmed
-                      ? "Waiting for the Quiz Master to start the next tie breaker question."
-                      : "No winner yet. Review your result above, then tap NEXT when you are ready for another tie breaker question.",
+                  isContestPending
+                      ? "Please wait for the Quiz Master to review your contest (approve or reject) before proceeding."
+                      : (isConfirmed
+                          ? "Waiting for the Quiz Master to start the next tie breaker question."
+                          : "No winner yet. Review your result above, then tap NEXT when you are ready for another tie breaker question."),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.grey,
+                  style: TextStyle(
+                    color: isContestPending ? Colors.orange.shade900 : Colors.grey,
                     fontSize: 15,
+                    fontWeight: isContestPending ? FontWeight.w600 : FontWeight.normal,
                     height: 1.4,
                   ),
                 ),
@@ -5551,7 +5565,7 @@ class _QuizScreenState extends State<QuizScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: isConfirmed
+                    onPressed: (isConfirmed || isContestPending)
                         ? null
                         : () {
                             setNextQuestionReady(true);
@@ -5580,13 +5594,17 @@ class _QuizScreenState extends State<QuizScreen> {
                             }
                           },
                     icon: Icon(
-                      isConfirmed
-                          ? Icons.check_circle_rounded
-                          : Icons.arrow_forward_rounded,
+                      isContestPending
+                          ? Icons.hourglass_top_rounded
+                          : (isConfirmed
+                              ? Icons.check_circle_rounded
+                              : Icons.arrow_forward_rounded),
                       size: 20,
                     ),
                     label: Text(
-                      isConfirmed ? "READY" : "NEXT",
+                      isContestPending
+                          ? "WAITING FOR REVIEW..."
+                          : (isConfirmed ? "READY" : "NEXT"),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -5596,8 +5614,12 @@ class _QuizScreenState extends State<QuizScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: primaryGreen,
                       foregroundColor: Colors.white,
-                      disabledBackgroundColor: const Color(0xFFB7D8C0),
-                      disabledForegroundColor: Colors.white,
+                      disabledBackgroundColor: isContestPending
+                          ? const Color(0xFFFFE0B2)
+                          : const Color(0xFFB7D8C0),
+                      disabledForegroundColor: isContestPending
+                          ? Colors.orange.shade800
+                          : Colors.white,
                       minimumSize: const Size.fromHeight(54),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -5772,8 +5794,7 @@ class _QuizScreenState extends State<QuizScreen> {
         !resultRevealed ||
         lastAnswerCorrect ||
         contestStatus != "none" ||
-        previousQuestion < 0 ||
-        _isCurrentlyInTieBreaker()) {
+        previousQuestion < 0) {
       return;
     }
 
@@ -6022,7 +6043,8 @@ class _QuizScreenState extends State<QuizScreen> {
           : personalName;
 
       final bool isTieBreakerActive =
-          _latestQuizData['tieBreakerActive'] == true;
+          _latestQuizData['tieBreakerActive'] == true ||
+          _isCurrentlyInTieBreaker();
       final responseDocId = _getResponseDocId(
         questionIndex,
         isTieBreaker: isTieBreakerActive,
@@ -6554,8 +6576,7 @@ class _QuizScreenState extends State<QuizScreen> {
     if (!answered ||
         !resultRevealed ||
         lastAnswerCorrect ||
-        contestStatus != "none" ||
-        _isCurrentlyInTieBreaker()) {
+        contestStatus != "none") {
       return const SizedBox.shrink();
     }
 

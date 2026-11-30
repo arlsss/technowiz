@@ -208,7 +208,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     }
   }
 
-  void _confirmEndTieBreaker({bool isLastQuestionOrLevelDone = false}) {
+  Future<void> _confirmEndTieBreaker({bool isLastQuestionOrLevelDone = false}) async {
     final bool isTimerActive = _isRunning ||
         _status == 'countdown' ||
         (_secondsLeft > 0 &&
@@ -223,6 +223,15 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       return;
     }
 
+    final hasPendingContest = await _hasPendingContestRequests(_currentQuestion);
+    if (hasPendingContest) {
+      _showMessage(
+        'Please review pending contest requests before ending the tie breaker.',
+        isError: true,
+      );
+      return;
+    }
+
     final bool isFinishedTieBreaker =
         _tieBreakerBroken || isLastQuestionOrLevelDone;
 
@@ -232,6 +241,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       _endTieBreakerAndOpenFinalTally();
       return;
     }
+
+    if (!mounted) return;
 
     // Samtang ongoing pa ang tie breaker ug wala pay winner:
     // Magpakita og confirmation dialog aron malikayan ang aksidente nga pag-undang.
@@ -307,6 +318,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       );
       return;
     }
+
+    final hasPendingContest = await _hasPendingContestRequests(_currentQuestion);
+    if (hasPendingContest) {
+      _showMessage(
+        'Please review pending contest requests before ending the tie breaker.',
+        isError: true,
+      );
+      return;
+    }
+
     if (_isFinishingQuiz) return;
     _isFinishingQuiz = true;
 
@@ -2067,8 +2088,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               : null);
 
       if (contestantUid != null && qIndex != null && qIndex >= 0) {
+        final bool isTb = reqData?['isTieBreaker'] == true ||
+            _isTieBreakerActive ||
+            (_quizData?['status']?.toString().toLowerCase().startsWith('tie_breaker') == true);
         final respDocId = reqData?['responseDocId']?.toString() ??
-            (_isTieBreakerActive ? 'tb_question_$qIndex' : 'question_$qIndex');
+            (isTb ? 'tb_question_$qIndex' : 'question_$qIndex');
         final respRef = FirebaseFirestore.instance
             .collection('quiz_sessions')
             .doc(widget.quizCode)
@@ -2092,7 +2116,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         if (approve) {
           final qLevel = _getLevel(qIndex);
           final int adminLevelPts = _getAdminPointsForLevel(qLevel, _quizData);
-          final int pointsToAward = _isTieBreakerActive
+          final int pointsToAward = isTb
               ? 1
               : (adminLevelPts > 0 ? adminLevelPts : 1);
 
@@ -2104,8 +2128,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               .collection('scores')
               .doc(contestantUid);
 
-          final String questionScoreKey =
-              '${_isTieBreakerActive ? "tb_" : "lvl_"}${qLevel}_q${qIndex + 1}';
+          final String questionScoreKey = isTb
+              ? 'tb_q${qIndex + 1}'
+              : 'lvl_${qLevel}_q${qIndex + 1}';
 
           try {
             await FirebaseFirestore.instance.runTransaction((transaction) async {
@@ -2138,7 +2163,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 }
               }
 
-              final int newLevelScore = _isTieBreakerActive
+              final int newLevelScore = isTb
                   ? oldLevelScore
                   : (calculatedLevelFromScored > 0
                       ? calculatedLevelFromScored
@@ -2150,13 +2175,13 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                   mergedLevelScores[k.toString()] = v;
                 });
               }
-              if (!_isTieBreakerActive) {
+              if (!isTb) {
                 mergedLevelScores['Level $qLevel'] = newLevelScore;
               }
 
               int sumOfLevels = 0;
               for (int l = 1; l <= 20; l++) {
-                if (!_isTieBreakerActive && l == qLevel) {
+                if (!isTb && l == qLevel) {
                   sumOfLevels += newLevelScore;
                 } else {
                   final dynamic r = scoreData['level${l}Score'] ??
@@ -2171,7 +2196,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
               final int oldTieBreaker =
                   int.tryParse(scoreData['tieBreakerScore']?.toString() ?? '') ?? 0;
-              final int newTieBreaker = _isTieBreakerActive
+              final int newTieBreaker = isTb
                   ? (oldTieBreaker + pointsToAward)
                   : oldTieBreaker;
               final int effectiveScore = sumOfLevels + newTieBreaker;
@@ -2185,7 +2210,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 'scoredQuestions': scoredQuestions,
                 'updatedAt': FieldValue.serverTimestamp(),
               };
-              if (!_isTieBreakerActive) {
+              if (!isTb) {
                 scoreUpdate['level${qLevel}Score'] = newLevelScore;
                 scoreUpdate['levelScores'] = mergedLevelScores;
               }
@@ -2205,7 +2230,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               'scoredQuestions.$questionScoreKey': pointsToAward,
               'updatedAt': FieldValue.serverTimestamp(),
             };
-            if (_isTieBreakerActive) {
+            if (isTb) {
               fallbackUpdate['tieBreakerScore'] = FieldValue.increment(pointsToAward);
             }
             await scoreRef.set(fallbackUpdate, SetOptions(merge: true));
