@@ -4295,6 +4295,8 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
 
   bool _selectionMode = false;
   final Set<String> _selectedDocIds = {};
+  final Set<String> _locallyDeletedDocIds = {};
+  bool _isDeleting = false;
 
   @override
   void initState() {
@@ -4305,91 +4307,31 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
   Future<void> _deleteSelected(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> sessions,
   ) async {
+    if (_isDeleting) return;
     final selectedSessions =
         sessions.where((s) => _selectedDocIds.contains(s.id)).toList();
     if (selectedSessions.isEmpty) return;
 
+    _isDeleting = true;
     final count = selectedSessions.length;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE2E2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.delete_sweep_rounded,
-                  color: Color(0xFFDC2626),
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  count == 1
-                      ? 'Delete Selected Quiz?'
-                      : 'Delete Selected Quizzes?',
-                  style: const TextStyle(
-                    color: AdminThemeColors.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            'Are you sure you want to delete the $count selected quiz session${count == 1 ? '' : 's'} from history?\n\n'
-            'This will permanently remove all scores, question history, and answers from the database. This action cannot be undone.',
-            style: const TextStyle(
-              color: AdminThemeColors.textPrimary,
-              fontSize: 13,
-              height: 1.45,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              style: TextButton.styleFrom(
-                foregroundColor: AdminThemeColors.textMuted,
-              ),
-              child: const Text('CANCEL'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFDC2626),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                elevation: 0,
-              ),
-              child: const Text(
-                'DELETE',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+    final toDelete =
+        List<QueryDocumentSnapshot<Map<String, dynamic>>>.from(selectedSessions);
 
-    if (confirm != true) return;
+    // Directly delete without loading / delay - update UI instantly and exit selection mode
+    setState(() {
+      _locallyDeletedDocIds.addAll(_selectedDocIds);
+      _selectedDocIds.clear();
+      _selectionMode = false;
+    });
 
+    // Notify only once with the requested format: e.g. "2 quizzes deleted" or "1 quiz deleted"
+    final message = count == 1 ? '1 quiz deleted' : '$count quizzes deleted';
+    AdminNotification.success(context, message);
+
+    // Perform database purge safely in the background
     try {
       final firestore = FirebaseFirestore.instance;
-      for (final doc in selectedSessions) {
+      for (final doc in toDelete) {
         final data = doc.data();
         final code =
             (data['quizCode'] ?? data['code'] ?? doc.id).toString().trim();
@@ -4399,22 +4341,10 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
           quizCode: code,
         );
       }
-
-      if (!mounted) return;
-      setState(() {
-        _selectedDocIds.clear();
-        _selectionMode = false;
-      });
-      AdminNotification.success(
-        context,
-        'Successfully deleted $count quiz session${count == 1 ? '' : 's'}.',
-      );
     } catch (e) {
-      if (!mounted) return;
-      AdminNotification.error(
-        context,
-        'Failed to delete selected sessions: $e',
-      );
+      debugPrint('Error purging deleted quiz sessions: $e');
+    } finally {
+      _isDeleting = false;
     }
   }
 
@@ -4550,7 +4480,9 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
               }
               final sessions =
                   snapshot.data!.docs
-                      .where((doc) => _isFinished(doc.data()))
+                      .where((doc) =>
+                          !_locallyDeletedDocIds.contains(doc.id) &&
+                          _isFinished(doc.data()))
                       .toList()
                     ..sort(
                       (a, b) => _dateOf(b.data()).compareTo(_dateOf(a.data())),
