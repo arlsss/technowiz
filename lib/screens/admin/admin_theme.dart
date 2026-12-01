@@ -1083,15 +1083,17 @@ class _LazyPageWrapper extends StatelessWidget {
 class AdminNotification {
   static OverlayEntry? _currentEntry;
   static Timer? _currentTimer;
+  static int _notificationSeq = 0;
 
   static void dismiss() {
     _currentTimer?.cancel();
     _currentTimer = null;
-    if (_currentEntry != null) {
-      if (_currentEntry!.mounted) {
-        _currentEntry!.remove();
-      }
-      _currentEntry = null;
+    final entry = _currentEntry;
+    _currentEntry = null;
+    if (entry != null && entry.mounted) {
+      try {
+        entry.remove();
+      } catch (_) {}
     }
   }
 
@@ -1117,150 +1119,43 @@ class AdminNotification {
 
     if (overlay == null) return;
 
+    final int seq = ++_notificationSeq;
+    final GlobalKey<_AdminNotificationBannerState> bannerKey =
+        GlobalKey<_AdminNotificationBannerState>();
+
     late final OverlayEntry entry;
+
+    void removeThisEntry() {
+      if (_currentEntry == entry) {
+        _currentTimer?.cancel();
+        _currentTimer = null;
+        _currentEntry = null;
+      }
+      if (entry.mounted) {
+        try {
+          entry.remove();
+        } catch (_) {}
+      }
+    }
 
     entry = OverlayEntry(
       builder: (overlayContext) {
         final topInset = MediaQuery.paddingOf(overlayContext).top;
-        final screenWidth = MediaQuery.sizeOf(overlayContext).width;
-        final isMobile = screenWidth < 600;
-
-        // Official TechNoWiz Admin Electric Purple Theme for ALL notifications (unified, no other colors)
-        const Color bgStart = AdminThemeColors.primary;
-        const Color bgEnd = AdminThemeColors.primaryDark;
-        final Color shadowColor =
-            AdminThemeColors.primary.withValues(alpha: 0.38);
-        final IconData defaultIcon = icon ?? Icons.check_circle_rounded;
-
         return Positioned(
           top: topInset + 14,
           left: 16,
           right: 16,
-          child: Material(
-            color: Colors.transparent,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Dismissible(
-                  key: UniqueKey(),
-                  direction: DismissDirection.horizontal,
-                  onDismissed: (_) {
-                    dismiss();
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onPanUpdate: (details) {
-                      // Wipe out / swipe up or fast swipe in any direction
-                      if (details.delta.dy < -2 || details.delta.dx.abs() > 6) {
-                        dismiss();
-                      }
-                    },
-                    onVerticalDragEnd: (details) {
-                      if (details.primaryVelocity != null &&
-                          details.primaryVelocity! <= 0) {
-                        dismiss();
-                      }
-                    },
-                    onHorizontalDragEnd: (_) {
-                      dismiss();
-                    },
-                    onTap: () {
-                      dismiss();
-                    },
-                    child: TweenAnimationBuilder<double>(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      tween: Tween<double>(begin: 0.0, end: 1.0),
-                      builder: (context, value, child) {
-                        return Transform.translate(
-                          offset: Offset(0, -22 * (1.0 - value)),
-                          child: Opacity(
-                            opacity: value.clamp(0.0, 1.0),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [bgStart, bgEnd],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                            width: 1.2,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: shadowColor,
-                              blurRadius: 18,
-                              offset: const Offset(0, 6),
-                            ),
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.08),
-                              blurRadius: 4,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize:
-                              isMobile ? MainAxisSize.max : MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.22),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                icon ?? defaultIcon,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                message,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.1,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () {
-                                dismiss();
-                              },
-                              borderRadius: BorderRadius.circular(16),
-                              child: Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.close_rounded,
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                  size: 18,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          child: _AdminNotificationBanner(
+            key: bannerKey,
+            notificationId: seq,
+            message: message,
+            icon: icon ??
+                (isError
+                    ? Icons.error_outline_rounded
+                    : isWarning
+                        ? Icons.warning_amber_rounded
+                        : Icons.check_circle_rounded),
+            onDismissed: removeThisEntry,
           ),
         );
       },
@@ -1271,9 +1166,12 @@ class AdminNotification {
 
     _currentTimer?.cancel();
     _currentTimer = Timer(duration, () {
-      if (entry.mounted && _currentEntry == entry) {
-        entry.remove();
-        _currentEntry = null;
+      if (_currentEntry != entry || !entry.mounted) return;
+      final state = bannerKey.currentState;
+      if (state != null && state.mounted) {
+        state.dismissAnimated();
+      } else {
+        removeThisEntry();
       }
     });
   }
@@ -1300,6 +1198,185 @@ class AdminNotification {
     Duration duration = const Duration(seconds: 3),
   }) {
     show(context, message, isWarning: true, duration: duration);
+  }
+}
+
+class _AdminNotificationBanner extends StatefulWidget {
+  final int notificationId;
+  final String message;
+  final IconData icon;
+  final VoidCallback onDismissed;
+
+  const _AdminNotificationBanner({
+    super.key,
+    required this.notificationId,
+    required this.message,
+    required this.icon,
+    required this.onDismissed,
+  });
+
+  @override
+  State<_AdminNotificationBanner> createState() =>
+      _AdminNotificationBannerState();
+}
+
+class _AdminNotificationBannerState extends State<_AdminNotificationBanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<Offset> _slideAnimation;
+  late final Animation<double> _fadeAnimation;
+  bool _isDismissing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      reverseDuration: const Duration(milliseconds: 160),
+    );
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, -0.35),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOut,
+      reverseCurve: Curves.easeIn,
+    );
+    _controller.forward();
+  }
+
+  Future<void> dismissAnimated() async {
+    if (_isDismissing) return;
+    _isDismissing = true;
+    try {
+      if (mounted) {
+        await _controller.reverse();
+      }
+    } catch (_) {}
+    widget.onDismissed();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const Color bgStart = AdminThemeColors.primary;
+    const Color bgEnd = AdminThemeColors.primaryDark;
+    final Color shadowColor = AdminThemeColors.primary.withValues(alpha: 0.35);
+
+    return Material(
+      color: Colors.transparent,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: SlideTransition(
+            position: _slideAnimation,
+            child: FadeTransition(
+              opacity: _fadeAnimation,
+              child: Dismissible(
+                key: ValueKey<int>(widget.notificationId),
+                direction: DismissDirection.horizontal,
+                onDismissed: (_) => widget.onDismissed(),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0) < -80) {
+                      dismissAnimated();
+                    }
+                  },
+                  onTap: dismissAnimated,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [bgStart, bgEnd],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.28),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: shadowColor,
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            widget.icon,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            widget.message,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: dismissAnimated,
+                          borderRadius: BorderRadius.circular(16),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.close_rounded,
+                              color: Colors.white.withValues(alpha: 0.85),
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
