@@ -62,6 +62,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   final Set<String> _checkedSchoolUids = {};
   String? _lastSyncedQuizCode;
   String? _currentQuizTitle;
+  Map<String, dynamic> _currentQuizData = {};
   String? _currentQuizStatus;
   String? _currentQuizDate;
   String? _currentQuizLocation;
@@ -1352,24 +1353,29 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
     List<pw.Widget> buildTable1Widgets() {
       final total = rankings.isNotEmpty ? rankings.length : 1;
-      final l1Avg = rankings.isNotEmpty
-          ? (rankings.map((c) => c.level1Score).reduce((a, b) => a + b) / total).toStringAsFixed(1)
-          : '0.0';
-      final l2Avg = rankings.isNotEmpty
-          ? (rankings.map((c) => c.level2Score).reduce((a, b) => a + b) / total).toStringAsFixed(1)
-          : '0.0';
-      final l3Avg = rankings.isNotEmpty
-          ? (rankings.map((c) => c.level3Score).reduce((a, b) => a + b) / total).toStringAsFixed(1)
-          : '0.0';
-      final l1Max = rankings.isNotEmpty
-          ? rankings.map((c) => c.level1Score).reduce((a, b) => a > b ? a : b)
-          : 0;
-      final l2Max = rankings.isNotEmpty
-          ? rankings.map((c) => c.level2Score).reduce((a, b) => a > b ? a : b)
-          : 0;
-      final l3Max = rankings.isNotEmpty
-          ? rankings.map((c) => c.level3Score).reduce((a, b) => a > b ? a : b)
-          : 0;
+      final configuredLevels = _resolveConfiguredLevels(
+        _currentQuizData,
+        rankings,
+      );
+      final levelRows = configuredLevels.map((lvl) {
+        final meta = _getAdminLevelMeta(lvl, _currentQuizData);
+        final lvlAvg = rankings.isNotEmpty
+            ? (rankings
+                        .map((c) => _contestantScoreForLevel(c, lvl))
+                        .reduce((a, b) => a + b) /
+                    total)
+                .toStringAsFixed(1)
+            : '0.0';
+        final lvlMax = rankings.isNotEmpty
+            ? rankings
+                .map((c) => _contestantScoreForLevel(c, lvl))
+                .reduce((a, b) => a > b ? a : b)
+            : 0;
+        final assessmentType = meta.questionType.isNotEmpty
+            ? meta.questionType
+            : (meta.difficulty.isNotEmpty ? meta.difficulty : 'Quiz Round');
+        return [meta.label, '$lvlAvg pts', '$lvlMax pts', assessmentType];
+      }).toList();
 
       return [
         pw.Text(
@@ -1430,11 +1436,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             'Highest Score',
             'Assessment Type',
           ],
-          data: [
-            ['Level 1 (Easy / Elimination)', '$l1Avg pts', '$l1Max pts', 'Multiple Choice / Elimination'],
-            ['Level 2 (Moderate)', '$l2Avg pts', '$l2Max pts', 'Core Subject Problem Solving'],
-            ['Level 3 (Difficult / Final)', '$l3Avg pts', '$l3Max pts', 'Championship & Advanced Level'],
-          ],
+          data: levelRows,
           headerStyle: pw.TextStyle(
             fontSize: 8.5,
             fontWeight: pw.FontWeight.bold,
@@ -2632,6 +2634,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 participants.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
                 _currentQuizTitle = quizTitle;
+                _currentQuizData = data;
                 _currentQuizStatus = status;
                 _currentQuizDate = quizDate;
                 _currentQuizLocation = location;
@@ -2678,6 +2681,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                         quizDate: quizDate,
                         location: location,
                         participants: participants,
+                        quizData: data,
                       ),
                     ] else ...[
                       _buildParticipantRecordsSection(
@@ -3425,6 +3429,122 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   // TAB 2: SCORE SUMMARIES (STATISTICS & ANALYSIS)
   // =========================================================
 
+  int _contestantScoreForLevel(ReportContestant c, int level) {
+    if (c.levelScores.containsKey(level)) {
+      return c.levelScores[level]!;
+    }
+    if (level == 1) return c.level1Score;
+    if (level == 2) return c.level2Score;
+    if (level == 3) return c.level3Score;
+    return 0;
+  }
+
+  List<int> _resolveConfiguredLevels(
+    Map<String, dynamic> quizData,
+    List<ReportContestant> contestants,
+  ) {
+    final Set<int> levelNums = {};
+
+    void tryAddLevelKey(dynamic raw) {
+      if (raw == null) return;
+      final str = raw.toString().trim().toLowerCase();
+      if (str.isEmpty || str.contains('tie')) return;
+      final m = RegExp(r'(\d+)').firstMatch(str);
+      if (m != null) {
+        final parsed = int.tryParse(m.group(1)!);
+        if (parsed != null && parsed > 0) {
+          levelNums.add(parsed);
+        }
+      }
+    }
+
+    final rawLevels = quizData['levels'];
+    if (rawLevels is List) {
+      for (final item in rawLevels) {
+        tryAddLevelKey(item);
+      }
+    }
+
+    final rawSettings =
+        quizData['levelSettings'] ?? quizData['level_settings'];
+    if (rawSettings is Map) {
+      for (final key in rawSettings.keys) {
+        tryAddLevelKey(key);
+      }
+    }
+
+    final rawLevelQuestions =
+        quizData['levelQuestions'] ?? quizData['level_questions'];
+    if (rawLevelQuestions is Map) {
+      for (final key in rawLevelQuestions.keys) {
+        tryAddLevelKey(key);
+      }
+    }
+
+    for (final c in contestants) {
+      for (final lvl in c.levelScores.keys) {
+        if (lvl > 0) levelNums.add(lvl);
+      }
+    }
+
+    if (levelNums.isEmpty) {
+      levelNums.addAll([1, 2, 3]);
+    }
+
+    final sorted = levelNums.toList()..sort();
+    return sorted;
+  }
+
+  ({String label, String difficulty, String questionType}) _getAdminLevelMeta(
+    int level,
+    Map<String, dynamic> quizData,
+  ) {
+    final sources = <Map<String, dynamic>>[
+      quizData,
+      if (quizData['settings'] is Map)
+        Map<String, dynamic>.from(quizData['settings'] as Map),
+      if (quizData['quizSettings'] is Map)
+        Map<String, dynamic>.from(quizData['quizSettings'] as Map),
+    ];
+
+    String difficulty = '';
+    String questionType = '';
+
+    for (final src in sources) {
+      final rawSettings =
+          src['levelSettings'] ?? src['level_settings'] ?? src['levels'];
+      if (rawSettings is Map) {
+        final target = 'level$level';
+        for (final entry in rawSettings.entries) {
+          final norm = entry.key
+              .toString()
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]'), '');
+          if ((norm == target || norm == '$level') && entry.value is Map) {
+            final map = entry.value as Map;
+            final rawDiff = (map['difficulty'] ??
+                    map['levelDifficulty'] ??
+                    map['description'] ??
+                    map['label'] ??
+                    '')
+                .toString()
+                .trim();
+            final rawType =
+                (map['questionType'] ?? map['type'] ?? '').toString().trim();
+            if (rawDiff.isNotEmpty) difficulty = rawDiff;
+            if (rawType.isNotEmpty) questionType = rawType;
+            break;
+          }
+        }
+      }
+      if (difficulty.isNotEmpty) break;
+    }
+
+    final label =
+        difficulty.isNotEmpty ? 'Level $level ($difficulty)' : 'Level $level';
+    return (label: label, difficulty: difficulty, questionType: questionType);
+  }
+
   Widget _buildScoreSummariesSection({
     required List<ReportContestant> contestants,
     required String quizTitle,
@@ -3433,6 +3553,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     required String quizDate,
     required String location,
     required List<ReportContestant> participants,
+    Map<String, dynamic> quizData = const {},
   }) {
     if (contestants.isEmpty) {
       return _buildEmptySection(
@@ -3449,14 +3570,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final activeCount = contestants.where((c) => !c.isEliminated).length;
     final activeRate = ((activeCount / total) * 100).toStringAsFixed(0);
 
-    // Levels
-    final l1Avg = (contestants.map((c) => c.level1Score).reduce((a, b) => a + b) / total).toStringAsFixed(1);
-    final l2Avg = (contestants.map((c) => c.level2Score).reduce((a, b) => a + b) / total).toStringAsFixed(1);
-    final l3Avg = (contestants.map((c) => c.level3Score).reduce((a, b) => a + b) / total).toStringAsFixed(1);
-
-    final l1Max = contestants.map((c) => c.level1Score).reduce((a, b) => a > b ? a : b);
-    final l2Max = contestants.map((c) => c.level2Score).reduce((a, b) => a > b ? a : b);
-    final l3Max = contestants.map((c) => c.level3Score).reduce((a, b) => a > b ? a : b);
+    final configuredLevels = _resolveConfiguredLevels(quizData, contestants);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3554,11 +3668,24 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         ),
         const SizedBox(height: 10),
 
-        _buildLevelStatRow('Level 1 (Easy / Qualifier)', l1Avg, l1Max),
-        const SizedBox(height: 8),
-        _buildLevelStatRow('Level 2 (Moderate / Semi-Finals)', l2Avg, l2Max),
-        const SizedBox(height: 8),
-        _buildLevelStatRow('Level 3 (Championship / Finals)', l3Avg, l3Max),
+        for (int i = 0; i < configuredLevels.length; i++) ...[
+          Builder(
+            builder: (_) {
+              final lvl = configuredLevels[i];
+              final meta = _getAdminLevelMeta(lvl, quizData);
+              final lvlAvg = (contestants
+                          .map((c) => _contestantScoreForLevel(c, lvl))
+                          .reduce((a, b) => a + b) /
+                      total)
+                  .toStringAsFixed(1);
+              final lvlMax = contestants
+                  .map((c) => _contestantScoreForLevel(c, lvl))
+                  .reduce((a, b) => a > b ? a : b);
+              return _buildLevelStatRow(meta.label, lvlAvg, lvlMax);
+            },
+          ),
+          if (i < configuredLevels.length - 1) const SizedBox(height: 8),
+        ],
       ],
     );
   }
