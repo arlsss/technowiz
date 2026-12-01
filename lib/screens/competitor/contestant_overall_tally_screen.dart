@@ -631,10 +631,6 @@ class _ContestantOverallTallyScreenState
                                             isTieBreakerInProgress,
                                         tieBreakerRankText: tieBreakerRankText,
                                         tieBreakerNames: tieBreakerNames,
-                                        onBackToDashboard: () => _navigateToDashboard(
-                                          context,
-                                          isTiedContestant && isTieBreakerActive,
-                                        ),
                                       );
                                     },
                                   )
@@ -679,30 +675,6 @@ class _ContestantOverallTallyScreenState
                                             height: 1.35,
                                           ),
                                         ),
-                                        const SizedBox(height: 20),
-                                        SizedBox(
-                                          width: double.infinity,
-                                          height: 48,
-                                          child: ElevatedButton.icon(
-                                            icon: const Icon(Icons.dashboard_rounded, size: 20),
-                                            label: const Text(
-                                              "BACK TO DASHBOARD",
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w900,
-                                                letterSpacing: 0.6,
-                                              ),
-                                            ),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: primaryGreen,
-                                              foregroundColor: Colors.white,
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius: BorderRadius.circular(14),
-                                              ),
-                                            ),
-                                            onPressed: () => _navigateToDashboard(context, false),
-                                          ),
-                                        ),
                                       ],
                                     ),
                                   ),
@@ -742,7 +714,6 @@ class _ContestantOverallTallyScreenState
     required int tbCorrect,
     required int tbWrong,
     required int tbContest,
-    required VoidCallback onBackToDashboard,
     int effectiveTbPoints = 0,
     bool publishedWinners = false,
     bool isTieBreakerInProgress = false,
@@ -1562,35 +1533,6 @@ class _ContestantOverallTallyScreenState
                   ),
                 ),
               ],
-            ),
-          ),
-
-          const SizedBox(height: 18),
-
-          // Back to Dashboard Button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.dashboard_rounded, size: 20),
-              label: const Text(
-                "BACK TO DASHBOARD",
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primaryGreen,
-                foregroundColor: Colors.white,
-                elevation: 3,
-                shadowColor: primaryGreen.withValues(alpha: 0.35),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              onPressed: onBackToDashboard,
             ),
           ),
         ],
