@@ -1379,7 +1379,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
       return [
         pw.Text(
-          '1. SCORE SUMMARY & STATISTICS',
+          'SCORE SUMMARY & STATISTICS',
           style: pw.TextStyle(
             fontSize: 11,
             fontWeight: pw.FontWeight.bold,
@@ -6564,7 +6564,7 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          '1. SCORE SUMMARY & STATISTICS',
+          'SCORE SUMMARY & STATISTICS',
           style: TextStyle(
             fontSize: 9,
             fontWeight: FontWeight.w900,
@@ -6698,7 +6698,7 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          '3. CONTESTANT RECORDS DIRECTORY',
+          'CONTESTANT RECORDS DIRECTORY',
           style: TextStyle(
             fontSize: 9,
             fontWeight: FontWeight.w900,
