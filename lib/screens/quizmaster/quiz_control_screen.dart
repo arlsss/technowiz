@@ -2300,6 +2300,14 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     }
 
     final questionIndex = _contestReviewQuestionIndex!;
+    final int reviewLevel = _getLevel(questionIndex);
+    final int reviewWithinLevel = _getQuestionNumberWithinLevel(questionIndex);
+    final int reviewDisplayNumber = _isTieBreakerActive
+        ? (questionIndex + 1)
+        : (reviewWithinLevel > 0 ? reviewWithinLevel : (questionIndex + 1));
+    final String reviewQuestionLabel = _isTieBreakerActive
+        ? 'TIE BREAKER - QUESTION $reviewDisplayNumber'
+        : 'LEVEL $reviewLevel - QUESTION $reviewDisplayNumber';
     final sessionRef = FirebaseFirestore.instance
         .collection('quiz_sessions')
         .doc(widget.quizCode);
@@ -2381,7 +2389,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'CONTEST REVIEW — QUESTION ${questionIndex + 1}',
+                          'CONTEST REVIEW — $reviewQuestionLabel',
                           style: const TextStyle(
                             color: darkBlue,
                             fontSize: 17,
@@ -4028,6 +4036,14 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     }
 
     final questionNumber = _currentQuestion + 1;
+    final int currentLevel = _getLevel(_currentQuestion);
+    final int withinLevelNum = _getQuestionNumberWithinLevel(_currentQuestion);
+    final int displayQuestionNumber = _isTieBreakerActive
+        ? questionNumber
+        : (withinLevelNum > 0 ? withinLevelNum : questionNumber);
+    final String questionLabel = _isTieBreakerActive
+        ? 'Tie Breaker - Question $displayQuestionNumber'
+        : 'Level $currentLevel - Question $displayQuestionNumber';
     final sessionRef = FirebaseFirestore.instance
         .collection('quiz_sessions')
         .doc(widget.quizCode);
@@ -4107,7 +4123,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'No contest for Question $questionNumber.',
+                            'No contest for $questionLabel.',
                             style: const TextStyle(
                               color: Colors.black54,
                               fontSize: 13,
@@ -4162,7 +4178,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Question $questionNumber — a contestant is contesting.',
+                    '$questionLabel — a contestant is contesting.',
                     style: const TextStyle(color: Colors.black54, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
