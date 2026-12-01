@@ -5803,15 +5803,15 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                             itemBuilder: (context) => [
                               const PopupMenuItem(
                                 value: ReportPrintSection.allSeparatePages,
-                                child: Text('Complete Report (All Tables)'),
+                                child: Text('Complete Report (All Sections)'),
                               ),
                               const PopupMenuItem(
                                 value: ReportPrintSection.scoreSummaryOnly,
-                                child: Text('Table 1: Score Summary & Statistics'),
+                                child: Text('Score Summary & Statistics'),
                               ),
                               const PopupMenuItem(
                                 value: ReportPrintSection.finalRankingsOnly,
-                                child: Text('Table 2: Final Standings & Rankings'),
+                                child: Text('Final Standings & Rankings'),
                               ),
                               const PopupMenuItem(
                                 value: ReportPrintSection.participantRecordsOnly,
@@ -6517,11 +6517,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
   String _sectionTitle(ReportPrintSection section) {
     switch (section) {
       case ReportPrintSection.allSeparatePages:
-        return 'Complete Official Report (All Tables)';
+        return 'Complete Official Report (All Sections)';
       case ReportPrintSection.scoreSummaryOnly:
-        return 'Table 1: Score Summary & Statistics (Page 1)';
+        return 'Score Summary & Statistics (Page 1)';
       case ReportPrintSection.finalRankingsOnly:
-        return 'Table 2: Final Standings & Rankings (Page 2)';
+        return 'Final Standings & Rankings (Page 2)';
       case ReportPrintSection.participantRecordsOnly:
         return 'Contestant Records Directory (Page 3)';
     }
@@ -6530,13 +6530,13 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
   String _sectionShortName(ReportPrintSection section) {
     switch (section) {
       case ReportPrintSection.allSeparatePages:
-        return 'All Tables';
+        return 'All Sections';
       case ReportPrintSection.scoreSummaryOnly:
-        return 'Table 1';
+        return 'Score Summary';
       case ReportPrintSection.finalRankingsOnly:
-        return 'Table 2';
+        return 'Final Standings';
       case ReportPrintSection.participantRecordsOnly:
-        return 'Table 3';
+        return 'Contestant Records';
     }
   }
 
@@ -6870,15 +6870,15 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
     final options = [
       {
         'section': ReportPrintSection.allSeparatePages,
-        'title': 'Complete Official Report (All Tables on Separate Pages)',
-        'subtitle': 'Prints Table 1 (Score Summary), Table 2 (Final Standings), and Table 3 (Contestant Directory) each on its own clean, dedicated page with official header and signatures.',
+        'title': 'Complete Official Report (All Sections on Separate Pages)',
+        'subtitle': 'Prints Score Summary, Final Standings, and Contestant Directory each on its own clean, dedicated page with official header and signatures.',
         'icon': Icons.auto_stories_rounded,
         'badge': 'RECOMMENDED',
         'badgeColor': const Color(0xFF10B981),
       },
       {
         'section': ReportPrintSection.scoreSummaryOnly,
-        'title': 'Table 1: Score Summary & Statistics',
+        'title': 'Score Summary & Statistics',
         'subtitle': 'Prints overall competition statistics, active/eliminated counts, top score, average scores, and level difficulty breakdown on 1 dedicated page.',
         'icon': Icons.bar_chart_rounded,
         'badge': 'PAGE 1',
@@ -6886,7 +6886,7 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
       },
       {
         'section': ReportPrintSection.finalRankingsOnly,
-        'title': 'Table 2: Final Standings & Rankings',
+        'title': 'Final Standings & Rankings',
         'subtitle': 'Prints official contestant rankings, Level 1/2/3 breakdown, total score points, and Champion / Runner-up finalist honors.',
         'icon': Icons.emoji_events_rounded,
         'badge': 'PAGE 2',
