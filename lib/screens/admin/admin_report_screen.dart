@@ -3845,14 +3845,14 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             itemCount: filtered.length,
             itemBuilder: (context, index) {
               final p = filtered[index];
-              return _buildParticipantRecordCard(index + 1, p, quizCode);
+              return _buildParticipantRecordCard(index + 1, p);
             },
           ),
       ],
     );
   }
 
-  Widget _buildParticipantRecordCard(int index, ReportContestant p, String quizCode) {
+  Widget _buildParticipantRecordCard(int index, ReportContestant p) {
     final isTeam = p.teamName.isNotEmpty;
     final displayName = isTeam ? p.teamName : p.name;
     final memberList = p.members.isNotEmpty
@@ -3934,15 +3934,6 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () => _showEditContestantSchoolDialog(p, quizCode, currentSchool: effectiveSchool),
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(Icons.edit_outlined, size: 12, color: AdminThemeColors.primary),
-                      ),
-                    ),
                   ],
                 ),
               ],
@@ -3965,120 +3956,6 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showEditContestantSchoolDialog(
-    ReportContestant p,
-    String quizCode, {
-    String currentSchool = '',
-  }) {
-    final controller = TextEditingController(text: currentSchool);
-    final displayName = p.teamName.isNotEmpty ? p.teamName : p.name;
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF3E8FF),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.school_rounded, color: AdminThemeColors.primary, size: 20),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text(
-                'Set School Name',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Set or update school name for $displayName:',
-              style: const TextStyle(fontSize: 12, color: AdminThemeColors.textMuted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'School / Institution Name',
-                hintText: 'e.g. Cebu Technological University - Tuburan Campus',
-                prefixIcon: const Icon(Icons.account_balance_rounded, size: 18),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AdminThemeColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () async {
-              final newSchool = controller.text.trim();
-              Navigator.of(dialogCtx).pop();
-
-              if (newSchool.isNotEmpty) {
-                setState(() {
-                  _userSchoolCache[p.id] = newSchool;
-                  if (displayName.isNotEmpty) {
-                    _userNameSchoolCache[displayName.toLowerCase()] = newSchool;
-                  }
-                });
-
-                final batch = FirebaseFirestore.instance.batch();
-                if (quizCode.isNotEmpty) {
-                  final partRef = FirebaseFirestore.instance
-                      .collection('quiz_sessions')
-                      .doc(quizCode)
-                      .collection('participants')
-                      .doc(p.id);
-                  batch.set(partRef, {'school': newSchool, 'schoolName': newSchool}, SetOptions(merge: true));
-
-                  final reqRef = FirebaseFirestore.instance
-                      .collection('quiz_sessions')
-                      .doc(quizCode)
-                      .collection('join_requests')
-                      .doc(p.id);
-                  batch.set(reqRef, {'school': newSchool, 'schoolName': newSchool}, SetOptions(merge: true));
-                }
-
-                final userRef = FirebaseFirestore.instance.collection('users').doc(p.id);
-                batch.set(userRef, {'schoolName': newSchool, 'school': newSchool, 'address': newSchool}, SetOptions(merge: true));
-
-                await batch.commit().catchError((e) {
-                  debugPrint('Error updating school: $e');
-                });
-
-                if (mounted) {
-                  AdminNotification.success(
-                    context,
-                    'School updated to "$newSchool"',
-                  );
-                }
-              }
-            },
-            child: const Text('Save School'),
           ),
         ],
       ),
