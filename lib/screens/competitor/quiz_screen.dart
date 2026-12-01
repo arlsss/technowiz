@@ -5404,10 +5404,50 @@ class _QuizScreenState extends State<QuizScreen> {
                 'tie_breaker_ended' ||
             _latestQuizData['tieBreakerResolved'] == true);
 
-    // When the Quiz Master ends the tie breaker in Quiz Control,
-    // nothing should pop up or show below the result on the contestant side.
+    // When the Quiz Master ends the tie breaker in Quiz Control, keep the
+    // contestant on their result screen without disturbing them and show a
+    // clean CONFIRM button at the bottom to proceed to Final Tally.
     if (isTieBreakerEnded) {
-      return const SizedBox.shrink();
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 16),
+        child: ElevatedButton.icon(
+          onPressed: () {
+            setState(() {
+              _showTieBreakerOverallTally = true;
+              _quizFinishedForContestant = true;
+              _finishedCongratulationsTabIndex = 0;
+            });
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ContestantOverallTallyScreen(
+                  quizCode: widget.quizCode,
+                  fromTieBreakerEnd: true,
+                ),
+              ),
+            );
+          },
+          icon: const Icon(Icons.check_circle_rounded, size: 22),
+          label: const Text(
+            "CONFIRM • VIEW FINAL TALLY",
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primaryGreen,
+            foregroundColor: Colors.white,
+            elevation: 3,
+            shadowColor: primaryGreen.withValues(alpha: 0.35),
+            minimumSize: const Size.fromHeight(54),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+      );
     }
 
     if (isTieBreakerActive) {
