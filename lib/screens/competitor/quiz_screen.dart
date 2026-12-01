@@ -3629,7 +3629,22 @@ class _QuizScreenState extends State<QuizScreen> {
                       }
                     }
 
-                    final int tbPts =
+                    final Set<String> scoredTbKeys = {};
+                    if (sData['scoredQuestions'] is Map) {
+                      (sData['scoredQuestions'] as Map).forEach((k, v) {
+                        final keyStr = k.toString();
+                        if (keyStr.startsWith('tb_')) {
+                          final val = int.tryParse(v.toString()) ?? 0;
+                          if (val > 0) {
+                            final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
+                            scoredTbKeys.add(
+                              m != null ? 'tb_q${m.group(1)}' : keyStr,
+                            );
+                          }
+                        }
+                      });
+                    }
+                    final int dbTbPts =
                         int.tryParse(
                           (sData['tieBreakerScore'] ??
                                   cData['tieBreakerScore'] ??
@@ -3637,6 +3652,9 @@ class _QuizScreenState extends State<QuizScreen> {
                               .toString(),
                         ) ??
                         0;
+                    final int tbPts = scoredTbKeys.isNotEmpty
+                        ? scoredTbKeys.length
+                        : dbTbPts;
 
                     if (tbPts > 0 && cLevelScores.containsKey(1) && scoredByLevel.isEmpty) {
                       final storedScore = int.tryParse(
@@ -4884,6 +4902,7 @@ class _QuizScreenState extends State<QuizScreen> {
           _scoredQuestionKeys.add(scoreKey);
           _scoredQuestionKeys.add(altKey);
 
+          final int effectivePts = isTB ? 1 : points;
           final docId = _getResponseDocId(targetQIdx, isTieBreaker: isTB);
           FirebaseFirestore.instance
               .collection('quiz_sessions')
@@ -4895,7 +4914,7 @@ class _QuizScreenState extends State<QuizScreen> {
               .update({
                 'isCorrect': true,
                 'answerStatus': 'correct',
-                'points': points,
+                'points': effectivePts,
                 'isTieBreaker': isTB,
                 'level': isTB ? 0 : targetLevel,
                 'autoCorrected': true,
@@ -4905,7 +4924,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
           updateScore(
             uid,
-            points,
+            effectivePts,
             targetQIdx + 1,
             level: isTB ? 0 : targetLevel,
           ).catchError((_) {});
@@ -6740,6 +6759,10 @@ class _QuizScreenState extends State<QuizScreen> {
     final bool isTieBreakerActive = _latestQuizData['tieBreakerActive'] == true ||
         _isCurrentlyInTieBreaker() ||
         (level == 0);
+    // Default tie-breaker points is strictly 1 pt per correct tie-breaker question.
+    final int effectivePoints = isTieBreakerActive
+        ? (points > 0 ? 1 : (points < 0 ? -1 : 0))
+        : points;
     final int targetLevel =
         (level != null && level > 0) ? level : getLevelFromQuestionNumber(questionNumber);
     final String levelKey = 'level${targetLevel}Score';
@@ -6763,10 +6786,10 @@ class _QuizScreenState extends State<QuizScreen> {
       }
 
       // If this exact question has already been scored with the same or greater points, prevent double counting!
-      if (points > 0 && scoredQuestions.containsKey(questionScoreKey)) {
+      if (effectivePoints > 0 && scoredQuestions.containsKey(questionScoreKey)) {
         final existingPts =
             int.tryParse(scoredQuestions[questionScoreKey].toString()) ?? 0;
-        if (existingPts >= points) {
+        if (existingPts >= effectivePoints) {
           debugPrint("DUPLICATE SCORE PREVENTED for $questionScoreKey (already $existingPts pts)");
           calculatedEffectiveScore =
               int.tryParse(scoreData['score']?.toString() ?? '') ?? 0;
@@ -6774,10 +6797,10 @@ class _QuizScreenState extends State<QuizScreen> {
         }
       }
 
-      if (points < 0) {
+      if (effectivePoints < 0) {
         scoredQuestions.remove(questionScoreKey);
-      } else if (points > 0) {
-        scoredQuestions[questionScoreKey] = points;
+      } else if (effectivePoints > 0) {
+        scoredQuestions[questionScoreKey] = effectivePoints;
       }
 
       if (scoreDoc.exists) {
@@ -6800,7 +6823,7 @@ class _QuizScreenState extends State<QuizScreen> {
         }
       }
 
-      final int directLevelSum = (oldLevelScore + points).clamp(0, 999999);
+      final int directLevelSum = (oldLevelScore + effectivePoints).clamp(0, 999999);
       final int newLevelScore = isTieBreakerActive
           ? oldLevelScore
           : (calculatedLevelFromScored > directLevelSum
@@ -6835,11 +6858,27 @@ class _QuizScreenState extends State<QuizScreen> {
         }
       }
 
+      // Compute tie-breaker score idempotently: strictly 1 pt per distinct tie-breaker question.
+      final Set<String> countedTbQuestions = {};
+      for (final entry in scoredQuestions.entries) {
+        if (entry.key.startsWith('tb_')) {
+          final val = int.tryParse(entry.value.toString()) ?? 0;
+          if (val > 0) {
+            final m = RegExp(r'q(\d+)$').firstMatch(entry.key);
+            countedTbQuestions.add(m != null ? 'tb_q${m.group(1)}' : entry.key);
+          }
+        }
+      }
+
       final int oldTieBreaker =
           int.tryParse(scoreData['tieBreakerScore']?.toString() ?? '') ?? 0;
       final int newTieBreaker = isTieBreakerActive
-          ? (oldTieBreaker + points).clamp(0, 999999)
-          : oldTieBreaker;
+          ? (countedTbQuestions.isNotEmpty
+              ? countedTbQuestions.length
+              : (oldTieBreaker + effectivePoints).clamp(0, 999999))
+          : (countedTbQuestions.isNotEmpty
+              ? countedTbQuestions.length
+              : oldTieBreaker);
       final effectiveScore = sumOfLevels + newTieBreaker;
       calculatedEffectiveScore = effectiveScore;
 
@@ -6855,7 +6894,7 @@ class _QuizScreenState extends State<QuizScreen> {
         'tie_breaker_score': newTieBreaker,
         'currentLevel': isTieBreakerActive ? 0 : targetLevel,
         'lastQuestion': questionNumber,
-        'lastPoints': points,
+        'lastPoints': effectivePoints,
         'scoredQuestions': scoredQuestions,
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -10336,7 +10375,8 @@ class _QuizScreenState extends State<QuizScreen> {
                     ? _sortedSessionQuestions[previousQuestion].data()
                           as Map<String, dynamic>?
                     : null);
-            final resultPoints = isTieBreakerActive
+            final resultPoints =
+                (isTieBreakerRound || isTieBreakerActive || isTieBreakerEnded)
                 ? 1
                 : getPointsForLevel(resultLevel, question: resultQuestionData);
 
@@ -11488,7 +11528,22 @@ class _QuizScreenState extends State<QuizScreen> {
                               }
                             }
 
-                            final tiePts =
+                            final Set<String> scoredTbKeys = {};
+                            if (sData['scoredQuestions'] is Map) {
+                              (sData['scoredQuestions'] as Map).forEach((k, v) {
+                                final keyStr = k.toString();
+                                if (keyStr.startsWith('tb_')) {
+                                  final val = int.tryParse(v.toString()) ?? 0;
+                                  if (val > 0) {
+                                    final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
+                                    scoredTbKeys.add(
+                                      m != null ? 'tb_q${m.group(1)}' : keyStr,
+                                    );
+                                  }
+                                }
+                              });
+                            }
+                            final int dbTiePts =
                                 int.tryParse(
                                   (sData['tieBreakerScore'] ??
                                               cData['tieBreakerScore'])
@@ -11496,6 +11551,9 @@ class _QuizScreenState extends State<QuizScreen> {
                                       '',
                                 ) ??
                                 0;
+                            final int tiePts = scoredTbKeys.isNotEmpty
+                                ? scoredTbKeys.length
+                                : dbTiePts;
 
                             if (isMe && myLevelScores.isNotEmpty) {
                               for (final entry in myLevelScores.entries) {

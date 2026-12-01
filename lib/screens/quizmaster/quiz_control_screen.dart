@@ -2218,11 +2218,27 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 }
               }
 
+              final Set<String> countedTbQuestions = {};
+              for (final entry in scoredQuestions.entries) {
+                if (entry.key.startsWith('tb_')) {
+                  final val = int.tryParse(entry.value.toString()) ?? 0;
+                  if (val > 0) {
+                    final m = RegExp(r'q(\d+)$').firstMatch(entry.key);
+                    countedTbQuestions
+                        .add(m != null ? 'tb_q${m.group(1)}' : entry.key);
+                  }
+                }
+              }
+
               final int oldTieBreaker =
                   int.tryParse(scoreData['tieBreakerScore']?.toString() ?? '') ?? 0;
               final int newTieBreaker = isTb
-                  ? (oldTieBreaker + pointsToAward)
-                  : oldTieBreaker;
+                  ? (countedTbQuestions.isNotEmpty
+                      ? countedTbQuestions.length
+                      : (oldTieBreaker + 1))
+                  : (countedTbQuestions.isNotEmpty
+                      ? countedTbQuestions.length
+                      : oldTieBreaker);
               final int effectiveScore = sumOfLevels + newTieBreaker;
 
               final Map<String, dynamic> scoreUpdate = {

@@ -373,12 +373,31 @@ class _ContestantOverallTallyScreenState
                           levelSum += pts;
                         }
 
-                        int tiePts = _extractNumber(sData['tieBreakerScore'] ??
+                        final Set<String> scoredTbKeys = {};
+                        if (sData['scoredQuestions'] is Map) {
+                          (sData['scoredQuestions'] as Map).forEach((k, v) {
+                            final keyStr = k.toString();
+                            if (keyStr.startsWith('tb_')) {
+                              final val = _extractNumber(v);
+                              if (val > 0) {
+                                final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
+                                scoredTbKeys.add(
+                                  m != null ? 'tb_q${m.group(1)}' : keyStr,
+                                );
+                              }
+                            }
+                          });
+                        }
+
+                        final int dbTiePts = _extractNumber(sData['tieBreakerScore'] ??
                             sData['tie_breaker_score'] ??
                             sData['tbScore'] ??
                             sData['tieScore'] ??
                             jData['tieBreakerScore'] ??
                             jData['tie_breaker_score']);
+                        int tiePts = scoredTbKeys.isNotEmpty
+                            ? scoredTbKeys.length
+                            : dbTiePts;
                         final storedScore = _extractNumber(sData['score'] ??
                             sData['totalScore'] ??
                             jData['score'] ??
@@ -391,10 +410,6 @@ class _ContestantOverallTallyScreenState
                           }
                         }
 
-                        if (storedScore > levelSum &&
-                            (storedScore - levelSum) > tiePts) {
-                          tiePts = storedScore - levelSum;
-                        }
                         int totalScore = levelSum + tiePts;
                         if (totalScore == 0 && storedScore > 0) {
                           totalScore = storedScore;
@@ -532,8 +547,7 @@ class _ContestantOverallTallyScreenState
                                         if (isTb) {
                                           if (isCorrect) {
                                             tbCorrect++;
-                                            final int p = _extractNumber(data['points']);
-                                            tbPointsFromResponses += (p > 0 ? p : 1);
+                                            tbPointsFromResponses += 1;
                                           }
                                           if (isWrong) tbWrong++;
                                           if (isContest) tbContest++;

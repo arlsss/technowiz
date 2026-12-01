@@ -3443,12 +3443,8 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                     'approved';
             if (isCorrect) {
               if (isTB) {
-                // TIE BREAKER: STRICTLY DO NOT ADD TO REGULAR LEVEL SCORES!
-                final rawPts = rData['points'];
-                final int p = (rawPts is num && rawPts > 0)
-                    ? rawPts.toInt()
-                    : (int.tryParse(rawPts?.toString() ?? '') ?? 1);
-                tbPointsFromResponses += (p > 0 ? p : 1);
+                // TIE BREAKER: STRICTLY 1 pt per correct answer, NEVER add to regular level scores!
+                tbPointsFromResponses += 1;
               } else {
                 int lvl = 1;
                 final rawLvl = rData['level'] ?? rData['sessionLevel'];

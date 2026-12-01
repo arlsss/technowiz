@@ -882,6 +882,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         'totalScore': FieldValue.increment(1),
         'tieBreakerScore': FieldValue.increment(1),
         'tieBreakerWon': true,
+        'tieBreakerManualAward': true,
         'tieBreakerResolved': true,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -1311,7 +1312,24 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 ? rawScore.toInt()
                                 : int.tryParse(rawScore?.toString() ?? '') ?? 0;
 
-                            int tiePts = int.tryParse(
+                            // Count distinct tie-breaker questions scored (strictly 1 pt each)
+                            final Set<String> scoredTbKeys = {};
+                            if (sData['scoredQuestions'] is Map) {
+                              (sData['scoredQuestions'] as Map).forEach((k, v) {
+                                final keyStr = k.toString();
+                                if (keyStr.startsWith('tb_')) {
+                                  final val = int.tryParse(v.toString()) ?? 0;
+                                  if (val > 0) {
+                                    final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
+                                    scoredTbKeys.add(
+                                      m != null ? 'tb_q${m.group(1)}' : keyStr,
+                                    );
+                                  }
+                                }
+                              });
+                            }
+
+                            final int dbTiePts = int.tryParse(
                               (sData['tieBreakerScore'] ??
                                sData['tie_breaker_score'] ??
                                sData['tbScore'] ??
@@ -1319,11 +1337,23 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                data['tieBreakerScore'] ??
                                data['tie_breaker_score'])?.toString() ?? '',
                             ) ?? 0;
-                            final cachedTb = cachedResp != null
+                            final bool isManualTbAward =
+                                sData['tieBreakerManualAward'] == true;
+                            final int cachedTb = cachedResp != null
                                 ? (cachedResp['tbPoints'] as int? ?? 0)
                                 : 0;
-                            if (cachedTb > tiePts) {
+
+                            int tiePts;
+                            if (isManualTbAward && dbTiePts > cachedTb) {
+                              tiePts = dbTiePts;
+                            } else if (cachedResp != null) {
+                              // Authoritative: 1 pt per correct tie-breaker response
                               tiePts = cachedTb;
+                            } else if (scoredTbKeys.isNotEmpty) {
+                              // Authoritative: 1 pt per distinct scored tie-breaker question
+                              tiePts = scoredTbKeys.length;
+                            } else {
+                              tiePts = dbTiePts;
                             }
 
                             if (scoredByLvl.isEmpty && cachedResp == null && tiePts > 0 && (levelPoints[1] ?? 0) >= tiePts) {
@@ -1336,13 +1366,22 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                               }
                             }
 
-                            if (tiePts == 0 && stored > lvlSum) {
-                              tiePts = stored - lvlSum;
-                            }
-
                             int calculated = lvlSum + tiePts;
-                            int score = calculated > 0 ? calculated : stored;
-                            if (stored > score) score = stored;
+                            int score = lvlSum > 0
+                                ? calculated
+                                : (calculated > 0 ? calculated : stored);
+
+                            // Auto-heal inflated tie-breaker or total score in Firestore
+                            if (cachedResp != null &&
+                                !isManualTbAward &&
+                                (dbTiePts != tiePts || (lvlSum > 0 && stored != score))) {
+                              _sessionRef.collection('scores').doc(uid).set({
+                                'tieBreakerScore': tiePts,
+                                'tie_breaker_score': tiePts,
+                                if (lvlSum > 0) 'score': score,
+                                if (lvlSum > 0) 'totalScore': score,
+                              }, SetOptions(merge: true)).catchError((_) {});
+                            }
 
                             final isElim = sData['eliminated'] == true ||
                                 sData['isEliminated'] == true ||
@@ -1818,18 +1857,8 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
     Map<String, dynamic>? sData,
     int maxLevel,
   ) {
-    if (c.tieBreakerScore > 0) return c.tieBreakerScore;
-    final pts = int.tryParse(sData?['tieBreakerScore']?.toString() ?? '') ?? 0;
-    if (pts > 0) return pts;
-
-    int rowSum = 0;
-    for (int lvl = 1; lvl <= maxLevel; lvl++) {
-      rowSum += _getContestantLevelScore(c, lvl, sData, maxLevel);
-    }
-    if (c.score > rowSum && rowSum > 0) {
-      return c.score - rowSum;
-    }
-    return 0;
+    // Authoritatively computed in build() (strictly 1 pt per correct tie-breaker answer)
+    return c.tieBreakerScore;
   }
 
   Widget _buildTieBreakerScoreCell(
