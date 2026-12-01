@@ -9999,7 +9999,10 @@ class _QuizScreenState extends State<QuizScreen> {
             }
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              if (!answered && !resultRevealed && resumeSeconds > 0) {
+              // Always restart the countdown timer on resume until the result is revealed,
+              // even if the contestant has already submitted their answer and is waiting
+              // for the timer to reach 0.
+              if (!resultRevealed && resumeSeconds > 0) {
                 startTimer(startFrom: resumeSeconds);
                 timerStartedForQuestion = currentQuestion;
               }
@@ -10016,6 +10019,21 @@ class _QuizScreenState extends State<QuizScreen> {
             sessionTimer = (_localResumeInitialSeconds - elapsedSeconds)
                 .clamp(0, _localResumeInitialSeconds)
                 .toInt();
+            if (!resultRevealed &&
+                sessionTimer > 0 &&
+                (timer == null || !timer!.isActive)) {
+              final int restartFrom = sessionTimer;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                if (!resultRevealed &&
+                    !wasPaused &&
+                    (timer == null || !timer!.isActive) &&
+                    restartFrom > 0) {
+                  startTimer(startFrom: restartFrom);
+                  timerStartedForQuestion = currentQuestion;
+                }
+              });
+            }
           } else if (status == 'active' &&
               rawStartedAt is Timestamp &&
               rawSessionTimer > 0) {
