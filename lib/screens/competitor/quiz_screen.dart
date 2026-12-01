@@ -268,6 +268,7 @@ class _QuizScreenState extends State<QuizScreen> {
             _showNextLevelInstructions = true;
             _nextLevelInstructionsLevel = targetNext;
             _showLocalLevelResults = false;
+            _endedLevelToView = null;
             answered = false;
             resultRevealed = false;
           });
@@ -287,6 +288,7 @@ class _QuizScreenState extends State<QuizScreen> {
           }
           _showNextLevelInstructions = false;
           _showLocalLevelResults = false;
+          _endedLevelToView = null;
           answered = false;
           submitting = false;
           resultRevealed = false;
@@ -589,6 +591,7 @@ class _QuizScreenState extends State<QuizScreen> {
                               _nextLevelInstructionsLevel = nextLevel;
                               _showNextLevelInstructions = true;
                               _showLocalLevelResults = false;
+                              _endedLevelToView = null;
                               _contestantDecision = null;
                               contestantReady = true;
                               answered = false;
@@ -786,6 +789,7 @@ class _QuizScreenState extends State<QuizScreen> {
   final Map<int, int> _localLevelPoints = {};
   final Set<String> _scoredQuestionKeys = <String>{};
   bool _showLocalLevelResults = false;
+  int? _endedLevelToView;
 
   // ==========================================================
   // READY CHECK / SYNCHRONIZED COUNTDOWN STATE
@@ -7493,6 +7497,167 @@ class _QuizScreenState extends State<QuizScreen> {
   // ==========================================================
   // LEVEL PAUSE SCREEN
   // ==========================================================
+  // LEVEL ENDED NOTICE SCREEN (Quiz Master clicked END LEVEL)
+  // ==========================================================
+
+  Widget _buildLevelEndedNoticeScreen(int endedLevel) {
+    timer?.cancel();
+
+    return TechCircuitBackground(
+      baseColor: lightGreen,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TechArenaBadge(
+                      label: 'LEVEL $endedLevel ENDED',
+                      icon: Icons.flag_rounded,
+                    ),
+                    const SizedBox(height: 24),
+                    Container(
+                      width: 116,
+                      height: 116,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFFDCFCE7),
+                        border: Border.all(
+                          color: const Color(0xFF86EFAC),
+                          width: 3.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF16A34A)
+                                .withValues(alpha: 0.22),
+                            blurRadius: 28,
+                            spreadRadius: 2,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 86,
+                          height: 86,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              colors: [Color(0xFF22C55E), Color(0xFF15803D)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.flag_circle_rounded,
+                            color: Colors.white,
+                            size: 48,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Text(
+                      'LEVEL $endedLevel HAS ENDED',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: darkGreen,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 18,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: const Color(0xFFBBF7D0),
+                          width: 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF16A34A)
+                                .withValues(alpha: 0.08),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        'The Quiz Master has ended Level $endedLevel.\nTap the button below to view your points for this level.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.grey.shade700,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _endedLevelToView = endedLevel;
+                            _showLocalLevelResults = true;
+                          });
+                        },
+                        icon: const Icon(Icons.stars_rounded, size: 22),
+                        label: Text(
+                          'VIEW LEVEL $endedLevel POINTS',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.7,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryGreen,
+                          foregroundColor: Colors.white,
+                          elevation: 4,
+                          shadowColor: primaryGreen.withValues(alpha: 0.35),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'TechNoWiz • Competition Arena',
+                      style: TextStyle(
+                        color: Color(0xFF94A3B8),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================================================
 
   Widget levelPauseScreen(int currentLevel) {
     timer?.cancel();
@@ -9888,6 +10053,7 @@ class _QuizScreenState extends State<QuizScreen> {
               resultRevealed = false;
               submitting = false;
               _showLocalLevelResults = false;
+              _endedLevelToView = null;
               previousQuestion = -1;
             }
 
@@ -10196,6 +10362,7 @@ class _QuizScreenState extends State<QuizScreen> {
             _showNextLevelInstructions = false;
             _nextLevelInstructionsLevel = null;
             _showLocalLevelResults = false;
+            _endedLevelToView = null;
             answered = false;
             submitting = false;
             resultRevealed = false;
@@ -10289,6 +10456,7 @@ class _QuizScreenState extends State<QuizScreen> {
             nextReadyConfirmed = false;
             confirmedQuestionIndex = -1;
             _showLocalLevelResults = false;
+            _endedLevelToView = null;
 
             SharedPreferences.getInstance().then((prefs) async {
               if (prefs.getString(_contestantQuizCodeKey) == widget.quizCode) {
@@ -10369,10 +10537,10 @@ class _QuizScreenState extends State<QuizScreen> {
           }
 
           // ==================================================
-          // LAST QUESTION: NEXT OPENS THIS LEVEL'S SCORE DIRECTLY
+          // LAST QUESTION / ENDED LEVEL: SHOW LEVEL SCORE
           // ==================================================
           if (_showLocalLevelResults) {
-            return levelPauseScreen(_currentQuestionLevel);
+            return levelPauseScreen(_endedLevelToView ?? _currentQuestionLevel);
           }
 
           // ==================================================
@@ -10400,6 +10568,33 @@ class _QuizScreenState extends State<QuizScreen> {
                 isTiedContestant,
               );
             }
+          }
+
+          // ==================================================
+          // QUIZ MASTER CLICKED END LEVEL
+          // ==================================================
+          // Show a clear notice that the current level has ended with a
+          // button for the contestant to view their points for that level.
+          final int? endedLevelValue = int.tryParse(
+            quizData['endedLevel']?.toString() ?? '',
+          );
+          final int activeLevelForEndedCheck =
+              _currentQuestionLevel > 0 ? _currentQuestionLevel : currentLevel;
+          final bool isCurrentLevelEnded =
+              endedLevelValue != null &&
+              endedLevelValue > 0 &&
+              (endedLevelValue == currentLevel ||
+                  endedLevelValue == activeLevelForEndedCheck) &&
+              !countdownActive &&
+              status != 'countdown' &&
+              eventStatus != 'preparing_to_begin' &&
+              !isTieBreakerActive &&
+              !isTieBreakerEnded &&
+              !publishedWinners &&
+              status != 'finished';
+
+          if (isCurrentLevelEnded) {
+            return _buildLevelEndedNoticeScreen(endedLevelValue);
           }
 
           if (answered && resultRevealed) {
@@ -10655,6 +10850,7 @@ class _QuizScreenState extends State<QuizScreen> {
             confirmedQuestionIndex = -1;
             nextQuestionReadySavedForId = null;
             _showLocalLevelResults = false;
+            _endedLevelToView = null;
 
             answered = false;
             submitting = false;

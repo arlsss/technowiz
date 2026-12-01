@@ -1396,6 +1396,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       'status': 'countdown',
       'eventStatus': 'countdown',
       'preparedLevel': FieldValue.delete(),
+      'endedLevel': FieldValue.delete(),
+      'levelEndedAt': FieldValue.delete(),
       'currentQuestion': questionIndex,
       if (currentQId != null) ...{
         'currentQuestionId': currentQId,
@@ -1501,12 +1503,26 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   // ============================================================
 
   Future<void> _endLevelAndOpenElimination() async {
-    // END LEVEL is a Quiz Master-only navigation action. Do not call
-    // _nextQuestion() here because it changes the shared Firestore quiz status
-    // to level_pause/finished, which can force the contestant screen to change.
     if (_isFinished || _isAdvancingQuestion || _finalRankingOpening) return;
 
     ScaffoldMessenger.of(context).clearSnackBars();
+
+    // Notify contestants that the current level has ended so they see the
+    // "Level Ended" notice with a button to view their points for this level.
+    final int levelBeingEnded = _getLevel(_currentQuestion);
+    try {
+      final quizDoc = await _getQuizSession();
+      if (quizDoc != null) {
+        await quizDoc.reference.update({
+          'endedLevel': levelBeingEnded,
+          'currentLevel': levelBeingEnded,
+          'levelEndedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (e) {
+      debugPrint('END LEVEL SYNC ERROR: $e');
+    }
 
     // Auto-elimination disabled: The Quiz Master manually clicks
     // Proceed or Eliminate on the Final Ranking screen.
@@ -1578,6 +1594,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         'status': 'waiting',
         'eventStatus': 'waiting_for_readiness',
         'preparedLevel': FieldValue.delete(),
+        'endedLevel': FieldValue.delete(),
+        'levelEndedAt': FieldValue.delete(),
         'currentQuestion': nextQuestion,
         'currentLevel': nextLevel,
         'level': nextLevel,
@@ -1643,6 +1661,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               'status': 'waiting',
               'eventStatus': 'preparing_to_begin',
               'preparedLevel': nextLevel,
+              'endedLevel': FieldValue.delete(),
+              'levelEndedAt': FieldValue.delete(),
               'preparationStartedAt': FieldValue.serverTimestamp(),
               // Fresh level-start marker so the contestant Waiting Room can
               // detect this preparation command for every level.
@@ -5673,6 +5693,23 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (_finalRankingOpening) return;
 
     ScaffoldMessenger.of(context).clearSnackBars();
+
+    // Notify contestants that the final level has ended so they see the
+    // "Level Ended" notice with a button to view their points for this level.
+    final int levelBeingEnded = _getLevel(_currentQuestion);
+    try {
+      final quizDoc = await _getQuizSession();
+      if (quizDoc != null) {
+        await quizDoc.reference.update({
+          'endedLevel': levelBeingEnded,
+          'currentLevel': levelBeingEnded,
+          'levelEndedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (e) {
+      debugPrint('END FINAL LEVEL SYNC ERROR: $e');
+    }
 
     if (!mounted) return;
     await _openFinalTally(isFinal: true);

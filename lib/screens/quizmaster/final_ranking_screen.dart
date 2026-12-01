@@ -571,6 +571,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         'currentLevel': nextLevel,
         'level': nextLevel,
         'preparedLevel': nextLevel,
+        'endedLevel': FieldValue.delete(),
+        'levelEndedAt': FieldValue.delete(),
         'status': 'waiting',
         'eventStatus': 'waiting_for_readiness',
         'readyCheckActive': false,

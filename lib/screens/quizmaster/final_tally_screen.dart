@@ -971,6 +971,8 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         'tieBreakerActive': true,
         'tieBreakerResolved': false,
         'tieBreakerEnded': false,
+        'endedLevel': FieldValue.delete(),
+        'levelEndedAt': FieldValue.delete(),
         'tieBreakerStarted': false,
         'showTieBreakerResult': false,
         'status': 'tie_breaker_invite',
