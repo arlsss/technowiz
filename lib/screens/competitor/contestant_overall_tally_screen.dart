@@ -10,6 +10,7 @@ class ContestantOverallTallyScreen extends StatefulWidget {
   final String quizCode;
   final int? currentLevel;
   final bool fromTieBreakerEnd;
+  final bool fromDashboard;
   final bool showBackButton;
 
   const ContestantOverallTallyScreen({
@@ -17,6 +18,7 @@ class ContestantOverallTallyScreen extends StatefulWidget {
     required this.quizCode,
     this.currentLevel,
     this.fromTieBreakerEnd = false,
+    this.fromDashboard = false,
     this.showBackButton = false,
   });
 
@@ -227,6 +229,7 @@ class _ContestantOverallTallyScreenState
               }
 
               if (!widget.fromTieBreakerEnd &&
+                  !widget.fromDashboard &&
                   isTieBreakerActive &&
                   !isTieBreakerEnded &&
                   isTiedContestant) {
@@ -580,6 +583,131 @@ class _ContestantOverallTallyScreenState
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
+                                if (isTieBreakerActive && !isTieBreakerEnded) ...[
+                                  Container(
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFFFFFBEB),
+                                          Color(0xFFFEF3C7),
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                      ),
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(
+                                        color: const Color(0xFFF59E0B),
+                                        width: 1.5,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(0xFFF59E0B)
+                                              .withValues(alpha: 0.14),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: const BoxDecoration(
+                                                color: Color(0xFFFDE68A),
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(
+                                                Icons.balance_rounded,
+                                                color: Color(0xFFB45309),
+                                                size: 20,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    tieBreakerRankText
+                                                            .isNotEmpty
+                                                        ? 'ONGOING TIE BREAKER • $tieBreakerRankText'
+                                                        : 'ONGOING TIE BREAKER',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF92400E),
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      letterSpacing: 0.6,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    tieBreakerNames.isNotEmpty
+                                                        ? 'Tie breaker is currently ongoing between: ${tieBreakerNames.join(' vs ')}.'
+                                                        : 'A tie breaker round is currently ongoing.',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF78350F),
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      height: 1.3,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if (isTiedContestant) ...[
+                                          const SizedBox(height: 12),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            height: 46,
+                                            child: ElevatedButton.icon(
+                                              onPressed: () {
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute(
+                                                    builder: (_) => QuizScreen(
+                                                      quizCode: widget.quizCode,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                              icon: const Icon(
+                                                Icons.bolt_rounded,
+                                                size: 20,
+                                              ),
+                                              label: const Text(
+                                                'ENTER TIE BREAKER',
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  letterSpacing: 0.6,
+                                                ),
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: primaryGreen,
+                                                foregroundColor: Colors.white,
+                                                elevation: 2,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                ],
                                 // ==========================================
                                 // CURRENT CONTESTANT HIGHLIGHT CARD
                                 // ==========================================

@@ -15,6 +15,7 @@ import 'badges_screen.dart';
 import 'contestant_history_screen.dart';
 import 'waiting_room_screen.dart';
 import 'quiz_screen.dart';
+import 'contestant_overall_tally_screen.dart';
 import 'published_winners_dialog.dart';
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
@@ -1386,6 +1387,40 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       }
 
       if (status == 'approved') {
+        final sessionSnap = await FirebaseFirestore.instance
+            .collection('quiz_sessions')
+            .doc(quizCode)
+            .get();
+        if (!context.mounted) return;
+
+        final sessionData = sessionSnap.data() ?? <String, dynamic>{};
+        final sessionStatus =
+            (sessionData['status'] ?? '').toString().trim().toLowerCase();
+        final bool isTieBreakerEnded =
+            sessionData['tieBreakerEnded'] == true ||
+            sessionData['tieBreakerResolved'] == true ||
+            sessionStatus == 'tie_breaker_ended';
+        final bool isTieBreakerOngoing =
+            !isTieBreakerEnded &&
+            (sessionData['tieBreakerActive'] == true ||
+                sessionData['isTieBreakerActive'] == true ||
+                sessionStatus.contains('tie_breaker') ||
+                sessionStatus.contains('tiebreaker') ||
+                sessionStatus == 'tie');
+
+        if (isTieBreakerOngoing || isTieBreakerEnded) {
+          openPage(
+            context,
+            ContestantOverallTallyScreen(
+              quizCode: quizCode,
+              fromTieBreakerEnd: isTieBreakerEnded,
+              fromDashboard: true,
+              showBackButton: true,
+            ),
+          );
+          return;
+        }
+
         openPage(
           context,
           WaitingRoomScreen(quizCode: quizCode, level: 1, quizTitle: quizTitle),
