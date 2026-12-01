@@ -2130,15 +2130,21 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
     final list = map.values.toList();
     // Accurate Sorting:
-    // 1. Highest total score first
-    // 2. Earliest submission time (speed tiebreaker)
-    // 3. Alphabetical name
+    // 1. Active above eliminated
+    // 2. Highest regular-level score first (excludes tie-breaker so locked higher ranks stay locked)
+    // 3. Highest tie-breaker score (breaks ties only within the same regular score)
+    // 4. Earliest submission time (speed tiebreaker)
+    // 5. Alphabetical name
     list.sort((a, b) {
       if (a.isEliminated != b.isEliminated) {
         return a.isEliminated ? 1 : -1;
       }
-      final s = b.totalScore.compareTo(a.totalScore);
-      if (s != 0) return s;
+      final regA = (a.totalScore - a.tieBreakerScore).clamp(0, a.totalScore);
+      final regB = (b.totalScore - b.tieBreakerScore).clamp(0, b.totalScore);
+      final r = regB.compareTo(regA);
+      if (r != 0) return r;
+      final tb = b.tieBreakerScore.compareTo(a.tieBreakerScore);
+      if (tb != 0) return tb;
       if (a.submissionTimeMs > 0 && b.submissionTimeMs > 0) {
         final t = a.submissionTimeMs.compareTo(b.submissionTimeMs);
         if (t != 0) return t;

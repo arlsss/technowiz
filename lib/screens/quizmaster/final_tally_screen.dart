@@ -55,6 +55,17 @@ class ContestantTally {
     return displayName.trim().isNotEmpty ? displayName.trim() : 'Contestant';
   }
 
+  /// Regular-level score ONLY (excludes tie-breaker points).
+  /// Used as the primary ranking key so tie-breaker points ONLY break ties
+  /// within the same regular score and NEVER overtake higher locked ranks.
+  int get regularScore {
+    if (levelPoints.isNotEmpty) {
+      return levelPoints.values.fold<int>(0, (acc, v) => acc + v);
+    }
+    final diff = score - tieBreakerScore;
+    return diff > 0 ? diff : 0;
+  }
+
   ContestantTally copyWith({
     int? rank,
     bool? isTied,
@@ -410,11 +421,14 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
   Future<void> _handleTieBreaker(List<ContestantTally> contestants) async {
     if (contestants.isEmpty) return;
 
-    // Group contestants by score
-    final Map<int, List<ContestantTally>> scoreGroups = {};
+    // Group contestants by (regularScore, tieBreakerScore) so a contestant
+    // who already locked a higher regular rank is NEVER paired with a lower
+    // regular-rank contestant whose tie-breaker points equalized their total.
+    final Map<String, List<ContestantTally>> scoreGroups = {};
     for (final c in contestants) {
       if (!c.isEliminated) {
-        scoreGroups.putIfAbsent(c.score, () => []).add(c);
+        final key = '${c.regularScore}_${c.tieBreakerScore}';
+        scoreGroups.putIfAbsent(key, () => []).add(c);
       }
     }
 
@@ -549,8 +563,8 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                   ),
                 ),
                 ...tiedEntries.map((entry) {
-                  final score = entry.key;
                   final group = entry.value;
+                  final score = group.first.score;
                   return Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 12),
@@ -916,7 +930,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
   }
 
   Future<void> _handleQuizAgain([
-    List<MapEntry<int, List<ContestantTally>>>? tiedEntries,
+    List<MapEntry<String, List<ContestantTally>>>? tiedEntries,
   ]) async {
     final List<String> tiedUids = [];
     final List<String> tiedNames = [];
@@ -1494,10 +1508,19 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             );
                           }
 
-                          // 4. Sort and calculate accurate rankings & ties
+                          // 4. Sort and calculate accurate rankings & ties:
+                          //    PRIMARY: regularScore (regular levels only) DESC
+                          //    SECONDARY: tieBreakerScore DESC (breaks ties ONLY within the same regularScore)
+                          //    This guarantees a contestant who already locked Rank 1 (or any higher rank)
+                          //    can NEVER be overtaken by someone breaking a lower-rank tie!
                           tallyList.sort((a, b) {
-                            final scoreDiff = b.score.compareTo(a.score);
-                            if (scoreDiff != 0) return scoreDiff;
+                            final regDiff =
+                                b.regularScore.compareTo(a.regularScore);
+                            if (regDiff != 0) return regDiff;
+
+                            final tbDiff = b.tieBreakerScore
+                                .compareTo(a.tieBreakerScore);
+                            if (tbDiff != 0) return tbDiff;
 
                             // If tie already resolved
                             if (_tieResolvedUids.contains(a.uid) &&
@@ -1513,28 +1536,38 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             return a.effectiveName.compareTo(b.effectiveName);
                           });
 
-                          // Group active contestants by score to identify tied groups
-                          final Map<int, List<ContestantTally>> scoreGroups = {};
+                          // Group active contestants by (regularScore, tieBreakerScore) to identify tied groups
+                          final Map<String, List<ContestantTally>> scoreGroups =
+                              {};
                           for (final c in tallyList) {
-                            if (!c.isEliminated && !_tieResolvedUids.contains(c.uid)) {
-                              scoreGroups.putIfAbsent(c.score, () => []).add(c);
+                            if (!c.isEliminated &&
+                                !_tieResolvedUids.contains(c.uid)) {
+                              final key =
+                                  '${c.regularScore}_${c.tieBreakerScore}';
+                              scoreGroups.putIfAbsent(key, () => []).add(c);
                             }
                           }
 
-                          // Assign ranks (same score = same rank unless tie resolved)
+                          // Assign ranks (same regularScore AND same tieBreakerScore = same rank)
                           final List<ContestantTally> rankedList = [];
                           bool hasAnyTie = false;
                           int currentRank = 1;
 
                           for (int i = 0; i < tallyList.length; i++) {
                             final c = tallyList[i];
-                            if (i > 0 && c.score != tallyList[i - 1].score) {
+                            if (i > 0 &&
+                                (c.regularScore !=
+                                        tallyList[i - 1].regularScore ||
+                                    c.tieBreakerScore !=
+                                        tallyList[i - 1].tieBreakerScore)) {
                               currentRank = i + 1;
                             }
 
+                            final key =
+                                '${c.regularScore}_${c.tieBreakerScore}';
                             final isTied = !c.isEliminated &&
                                 !_tieResolvedUids.contains(c.uid) &&
-                                (scoreGroups[c.score]?.length ?? 0) > 1;
+                                (scoreGroups[key]?.length ?? 0) > 1;
 
                             if (isTied) {
                               hasAnyTie = true;

@@ -3082,6 +3082,23 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         for (final doc in scoresSnap.docs) {
           final sData = doc.data();
           final int score = _getContestantEffectiveScore(sData, uid: doc.id);
+          int tiePts = _asInt(sData['tieBreakerScore']) ?? 0;
+          if (sData['scoredQuestions'] is Map) {
+            final Set<String> tbKeys = {};
+            (sData['scoredQuestions'] as Map).forEach((k, v) {
+              final ks = k.toString();
+              if (ks.startsWith('tb_') && (int.tryParse(v.toString()) ?? 0) > 0) {
+                final m = RegExp(r'q(\d+)$').firstMatch(ks);
+                tbKeys.add(m != null ? 'tb_q${m.group(1)}' : ks);
+              }
+            });
+            if (tbKeys.isNotEmpty) tiePts = tbKeys.length;
+          }
+          final int regularScore = (score - tiePts).clamp(0, score);
+          final bool isElim =
+              sData['eliminated'] == true ||
+              sData['isEliminated'] == true ||
+              sData['status']?.toString().toLowerCase() == 'eliminated';
           final rawUpdated = sData['updatedAt'];
           final int timeMs = rawUpdated is Timestamp
               ? rawUpdated.millisecondsSinceEpoch
@@ -3089,6 +3106,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           participantScores.add({
             'uid': doc.id,
             'score': score,
+            'regularScore': regularScore,
+            'tieBreakerScore': tiePts,
+            'eliminated': isElim,
             'timeMs': timeMs,
             'name': (sData['name'] ?? sData['teamName'] ?? doc.id).toString(),
           });
@@ -3100,21 +3120,39 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             final rData = req.data();
             final int score =
                 int.tryParse(rData['score']?.toString() ?? '') ?? 0;
+            final int tiePts =
+                int.tryParse(rData['tieBreakerScore']?.toString() ?? '') ?? 0;
+            final bool isElim =
+                rData['eliminated'] == true ||
+                rData['isEliminated'] == true ||
+                rData['status']?.toString().toLowerCase() == 'eliminated';
             participantScores.add({
               'uid': req.id,
               'score': score,
+              'regularScore': (score - tiePts).clamp(0, score),
+              'tieBreakerScore': tiePts,
+              'eliminated': isElim,
               'timeMs': 0,
               'name': (rData['teamName'] ?? rData['name'] ?? req.id).toString(),
             });
           }
         }
 
-        // Sort: highest score first, earlier time on tie, then name
+        // Sort: active above eliminated, highest regularScore first (locks higher ranks),
+        // then highest tieBreakerScore (breaks ties ONLY within same regularScore),
+        // earlier time on tie, then name
         participantScores.sort((a, b) {
-          final int scoreCompare = (b['score'] as int).compareTo(
-            a['score'] as int,
+          final bool elimA = a['eliminated'] == true;
+          final bool elimB = b['eliminated'] == true;
+          if (elimA != elimB) return elimA ? 1 : -1;
+          final int regCompare = (b['regularScore'] as int).compareTo(
+            a['regularScore'] as int,
           );
-          if (scoreCompare != 0) return scoreCompare;
+          if (regCompare != 0) return regCompare;
+          final int tbCompare = (b['tieBreakerScore'] as int).compareTo(
+            a['tieBreakerScore'] as int,
+          );
+          if (tbCompare != 0) return tbCompare;
           final int timeA = a['timeMs'] as int;
           final int timeB = b['timeMs'] as int;
           if (timeA > 0 && timeB > 0 && timeA != timeB) {

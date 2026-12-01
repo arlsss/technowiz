@@ -428,10 +428,11 @@ class _ContestantOverallTallyScreenState
                         ));
                       }
 
-                      // Sort participants: totalScore desc, tieBreaker desc, name asc
+                      // Sort participants: regularScore desc (preserves locked higher ranks),
+                      // tieBreaker desc (breaks ties only within same regularScore), name asc
                       participants.sort((a, b) {
-                        final s = b.totalScore.compareTo(a.totalScore);
-                        if (s != 0) return s;
+                        final r = b.regularScore.compareTo(a.regularScore);
+                        if (r != 0) return r;
                         final tb = b.tieBreakerPoints.compareTo(a.tieBreakerPoints);
                         if (tb != 0) return tb;
                         return a.name.compareTo(b.name);
@@ -440,8 +441,8 @@ class _ContestantOverallTallyScreenState
                       // Assign competition ranks
                       for (int i = 0; i < participants.length; i++) {
                         if (i > 0 &&
-                            participants[i].totalScore ==
-                                participants[i - 1].totalScore &&
+                            participants[i].regularScore ==
+                                participants[i - 1].regularScore &&
                             participants[i].tieBreakerPoints ==
                                 participants[i - 1].tieBreakerPoints) {
                           participants[i].rank = participants[i - 1].rank;
@@ -464,7 +465,7 @@ class _ContestantOverallTallyScreenState
                           ? participants
                               .where((p) =>
                                   !p.isMe &&
-                                  p.totalScore == myParticipant!.totalScore &&
+                                  p.regularScore == myParticipant!.regularScore &&
                                   p.tieBreakerPoints == myParticipant.tieBreakerPoints)
                               .toList()
                           : <_TallyParticipant>[];
@@ -1743,6 +1744,13 @@ class _TallyParticipant {
   int totalScore;
   final bool isMe;
   int rank = 1;
+
+  int get regularScore {
+    final lvlSum = levelPoints.values.fold<int>(0, (acc, v) => acc + v);
+    if (lvlSum > 0) return lvlSum;
+    final diff = totalScore - tieBreakerPoints;
+    return diff > 0 ? diff : 0;
+  }
 
   _TallyParticipant({
     required this.uid,

@@ -3574,23 +3574,29 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
         entries.where((e) => !e.eliminated && e.score > 0).toList();
     if (activeEntries.isEmpty) return [];
 
-    final Map<int, List<_LeaderboardEntry>> scoreGroups = {};
-    for (final entry in activeEntries) {
-      scoreGroups.putIfAbsent(entry.score, () => []).add(entry);
-    }
-
-    final sortedScores =
-        scoreGroups.keys.toList()..sort((a, b) => b.compareTo(a));
-
+    // Preserve the already-sorted order (regularScore DESC, then tieBreakerScore DESC)
+    // and group only contestants with BOTH equal regularScore AND equal tieBreakerScore.
     final List<_RankTier> tiers = [];
     int rank = 1;
-    for (final score in sortedScores) {
+    int i = 0;
+    while (i < activeEntries.length) {
+      final first = activeEntries[i];
+      final group = <_LeaderboardEntry>[first];
+      int j = i + 1;
+      while (j < activeEntries.length &&
+          activeEntries[j].effectiveRegularScore ==
+              first.effectiveRegularScore &&
+          activeEntries[j].tieBreakerScore == first.tieBreakerScore) {
+        group.add(activeEntries[j]);
+        j++;
+      }
       tiers.add(_RankTier(
         rank: rank,
-        score: score,
-        entries: scoreGroups[score]!,
+        score: first.score,
+        entries: group,
       ));
-      rank++;
+      rank += group.length;
+      i = j;
     }
     return tiers;
   }
@@ -3763,6 +3769,15 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
           .toString()
           .trim();
 
+      final int contestantRegularScore = selectedLevel == 'Overall'
+          ? (sumOfAllLevels > 0
+              ? sumOfAllLevels
+              : (contestantScore - tieBreakerExtra).clamp(0, contestantScore))
+          : contestantScore;
+      final int contestantTbScore = selectedLevel == 'Overall'
+          ? tieBreakerExtra
+          : (selectedLevel == 'Tie Breaker' ? tieBreakerExtra : 0);
+
       final current = grouped[key];
       if (current == null) {
         grouped[key] = _LeaderboardEntry(
@@ -3772,6 +3787,8 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
           members: members,
           school: school,
           score: contestantScore,
+          regularScore: contestantRegularScore,
+          tieBreakerScore: contestantTbScore,
           eliminated: isEliminated,
           status: status,
           lastSubmissionTime: lastSubTime,
@@ -3779,17 +3796,21 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
         );
       } else {
         final existingPhoto = current.photoUrl;
+        final bool useIncoming =
+            teamName.isEmpty || contestantScore > current.score;
         grouped[key] = _LeaderboardEntry(
           id: current.id,
           name: current.name,
           teamName: current.teamName.isNotEmpty ? current.teamName : teamName,
           members: {...current.members, ...members}.toList(),
           school: current.school.isNotEmpty ? current.school : school,
-          score: teamName.isNotEmpty
-              ? (contestantScore > current.score
-                  ? contestantScore
-                  : current.score)
-              : contestantScore,
+          score: useIncoming ? contestantScore : current.score,
+          regularScore: useIncoming
+              ? contestantRegularScore
+              : current.effectiveRegularScore,
+          tieBreakerScore: useIncoming
+              ? contestantTbScore
+              : current.tieBreakerScore,
           eliminated: current.eliminated || isEliminated,
           status: status.isNotEmpty ? status : current.status,
           lastSubmissionTime: lastSubTime ?? current.lastSubmissionTime,
@@ -3804,8 +3825,14 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
       if (a.eliminated != b.eliminated) {
         return a.eliminated ? 1 : -1;
       }
-      final scoreCompare = b.score.compareTo(a.score);
-      if (scoreCompare != 0) return scoreCompare;
+      // Primary: regular-level score DESC (locks higher placements)
+      final regCompare = b.effectiveRegularScore.compareTo(
+        a.effectiveRegularScore,
+      );
+      if (regCompare != 0) return regCompare;
+      // Secondary: tie-breaker score DESC (only breaks ties within same regular score)
+      final tbCompare = b.tieBreakerScore.compareTo(a.tieBreakerScore);
+      if (tbCompare != 0) return tbCompare;
       if (a.lastSubmissionTime != null && b.lastSubmissionTime != null) {
         final timeCompare = a.lastSubmissionTime!.compareTo(
           b.lastSubmissionTime!,
@@ -3864,10 +3891,15 @@ class _LeaderboardEntry {
   final List<String> members;
   final String school;
   final int score;
+  final int? regularScore;
+  final int tieBreakerScore;
   final bool eliminated;
   final String status;
   final Timestamp? lastSubmissionTime;
   final String photoUrl;
+
+  int get effectiveRegularScore =>
+      regularScore ?? (score - tieBreakerScore).clamp(0, score);
 
   const _LeaderboardEntry({
     this.id = '',
@@ -3876,6 +3908,8 @@ class _LeaderboardEntry {
     this.members = const [],
     this.school = '',
     required this.score,
+    this.regularScore,
+    this.tieBreakerScore = 0,
     this.eliminated = false,
     this.status = '',
     this.lastSubmissionTime,

@@ -3704,10 +3704,11 @@ class _QuizScreenState extends State<QuizScreen> {
                     );
                   }
 
-                  // Sort tallyList
+                  // Sort tallyList: regularScore DESC first (preserves locked ranks),
+                  // then tieBreakerScore DESC (breaks ties only within same regularScore)
                   tallyList.sort((a, b) {
-                    if (b.totalScore != a.totalScore) {
-                      return b.totalScore.compareTo(a.totalScore);
+                    if (b.regularScore != a.regularScore) {
+                      return b.regularScore.compareTo(a.regularScore);
                     }
                     if (b.tieBreakerScore != a.tieBreakerScore) {
                       return b.tieBreakerScore.compareTo(a.tieBreakerScore);
@@ -3717,8 +3718,8 @@ class _QuizScreenState extends State<QuizScreen> {
 
                   for (int i = 0; i < tallyList.length; i++) {
                     if (i > 0 &&
-                        tallyList[i].totalScore ==
-                            tallyList[i - 1].totalScore &&
+                        tallyList[i].regularScore ==
+                            tallyList[i - 1].regularScore &&
                         tallyList[i].tieBreakerScore ==
                             tallyList[i - 1].tieBreakerScore) {
                       tallyList[i].rank = tallyList[i - 1].rank;
@@ -9226,20 +9227,37 @@ class _QuizScreenState extends State<QuizScreen> {
                           }
 
                           rows.sort((a, b) {
-                            final byScore = (b['score'] as int).compareTo(
-                              a['score'] as int,
+                            final regA =
+                                ((a['score'] as int) - (a['tiePts'] as int))
+                                    .clamp(0, a['score'] as int);
+                            final regB =
+                                ((b['score'] as int) - (b['tiePts'] as int))
+                                    .clamp(0, b['score'] as int);
+                            final byReg = regB.compareTo(regA);
+                            if (byReg != 0) return byReg;
+                            final byTb = (b['tiePts'] as int).compareTo(
+                              a['tiePts'] as int,
                             );
-                            if (byScore != 0) return byScore;
+                            if (byTb != 0) return byTb;
                             return (a['name'] as String).compareTo(
                               b['name'] as String,
                             );
                           });
 
-                          // Competition ranking: equal scores share the same rank
+                          // Competition ranking: equal (regularScore, tiePts) share the same rank
                           final ranks = <int>[];
                           for (int i = 0; i < rows.length; i++) {
+                            final curReg = ((rows[i]['score'] as int) -
+                                    (rows[i]['tiePts'] as int))
+                                .clamp(0, rows[i]['score'] as int);
+                            final prevReg = i > 0
+                                ? ((rows[i - 1]['score'] as int) -
+                                        (rows[i - 1]['tiePts'] as int))
+                                    .clamp(0, rows[i - 1]['score'] as int)
+                                : -1;
                             if (i > 0 &&
-                                rows[i]['score'] == rows[i - 1]['score']) {
+                                curReg == prevReg &&
+                                rows[i]['tiePts'] == rows[i - 1]['tiePts']) {
                               ranks.add(ranks[i - 1]);
                             } else {
                               ranks.add(i + 1);
@@ -11665,10 +11683,11 @@ class _QuizScreenState extends State<QuizScreen> {
                             );
                           }
 
-                          // Sort Overall Tally descending by score, tieBreaker, then name
+                          // Sort Overall Tally descending by regularScore first (locked ranks),
+                          // then tieBreakerScore (breaks ties only within same regularScore), then name
                           tallyList.sort((a, b) {
-                            if (b.totalScore != a.totalScore) {
-                              return b.totalScore.compareTo(a.totalScore);
+                            if (b.regularScore != a.regularScore) {
+                              return b.regularScore.compareTo(a.regularScore);
                             }
                             if (b.tieBreakerScore != a.tieBreakerScore) {
                               return b.tieBreakerScore.compareTo(
@@ -11683,8 +11702,8 @@ class _QuizScreenState extends State<QuizScreen> {
                             if (tallyList[i].explicitRank != null) {
                               tallyList[i].rank = tallyList[i].explicitRank!;
                             } else if (i > 0 &&
-                                tallyList[i].totalScore ==
-                                    tallyList[i - 1].totalScore &&
+                                tallyList[i].regularScore ==
+                                    tallyList[i - 1].regularScore &&
                                 tallyList[i].tieBreakerScore ==
                                     tallyList[i - 1].tieBreakerScore) {
                               tallyList[i].rank = tallyList[i - 1].rank;
@@ -14759,6 +14778,14 @@ class _FinishedTallyRowData {
   final int? explicitRank;
   final bool isMe;
   int rank = 1;
+
+  int get regularScore {
+    if (levelScores.isNotEmpty) {
+      return levelScores.values.fold<int>(0, (acc, v) => acc + v);
+    }
+    final diff = totalScore - tieBreakerScore;
+    return diff > 0 ? diff : 0;
+  }
 
   _FinishedTallyRowData({
     required this.uid,

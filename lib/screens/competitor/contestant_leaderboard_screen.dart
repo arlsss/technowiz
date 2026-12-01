@@ -240,11 +240,16 @@ class _ContestantLeaderboardScreenState
           (data['unlockedBadges'] is List &&
               (data['unlockedBadges'] as List).length >= 14);
 
+      final regularPts = levelSum > 0
+          ? levelSum
+          : (score - tiePts).clamp(0, score);
       final current = grouped[key];
       if (current == null) {
         grouped[key] = _RankEntry(
           name: name,
           score: score,
+          regularScore: regularPts,
+          tieBreakerScore: tiePts,
           members: members,
           isGrandmaster: isGm,
         );
@@ -253,6 +258,8 @@ class _ContestantLeaderboardScreenState
         grouped[key] = _RankEntry(
           name: current.name,
           score: current.score + score,
+          regularScore: current.regularScore + regularPts,
+          tieBreakerScore: current.tieBreakerScore + tiePts,
           members: {...current.members, ...members}.toList(),
           isGrandmaster: current.isGrandmaster || isGm,
         );
@@ -261,8 +268,10 @@ class _ContestantLeaderboardScreenState
 
     final result = grouped.values.toList();
     result.sort((a, b) {
-      final scoreCompare = b.score.compareTo(a.score);
-      if (scoreCompare != 0) return scoreCompare;
+      final regCompare = b.regularScore.compareTo(a.regularScore);
+      if (regCompare != 0) return regCompare;
+      final tbCompare = b.tieBreakerScore.compareTo(a.tieBreakerScore);
+      if (tbCompare != 0) return tbCompare;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
     return result;
@@ -1066,12 +1075,16 @@ class _ContestantLeaderboardScreenState
 class _RankEntry {
   final String name;
   final int score;
+  final int regularScore;
+  final int tieBreakerScore;
   final List<String> members;
   final bool isGrandmaster;
 
   const _RankEntry({
     required this.name,
     required this.score,
+    this.regularScore = 0,
+    this.tieBreakerScore = 0,
     this.members = const [],
     this.isGrandmaster = false,
   });

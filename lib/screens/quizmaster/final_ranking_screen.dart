@@ -222,6 +222,53 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
   // HELPERS
   // ============================================================
 
+  int _regularScoreOf(Map<String, dynamic> data) {
+    int lvlSum = 0;
+    if (data['scoredQuestions'] is Map) {
+      (data['scoredQuestions'] as Map).forEach((k, v) {
+        if (k.toString().startsWith('lvl_')) {
+          lvlSum += int.tryParse(v.toString()) ?? 0;
+        }
+      });
+    }
+    if (lvlSum == 0) {
+      for (int l = 1; l <= 20; l++) {
+        final v = data['level${l}Score'] ?? data['level_$l'];
+        if (v != null) lvlSum += int.tryParse(v.toString()) ?? 0;
+      }
+      if (data['levelScores'] is Map) {
+        int mSum = 0;
+        for (final v in (data['levelScores'] as Map).values) {
+          if (v != null) mSum += int.tryParse(v.toString()) ?? 0;
+        }
+        if (mSum > lvlSum) lvlSum = mSum;
+      }
+    }
+    if (lvlSum > 0) return lvlSum;
+    final total = _scoreOf(data);
+    final tb = _tieBreakerScoreOf(data);
+    final diff = total - tb;
+    return diff > 0 ? diff : 0;
+  }
+
+  int _tieBreakerScoreOf(Map<String, dynamic> data) {
+    if (data['scoredQuestions'] is Map) {
+      final Set<String> tbKeys = {};
+      (data['scoredQuestions'] as Map).forEach((k, v) {
+        final keyStr = k.toString();
+        if (keyStr.startsWith('tb_')) {
+          final val = int.tryParse(v.toString()) ?? 0;
+          if (val > 0) {
+            final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
+            tbKeys.add(m != null ? 'tb_q${m.group(1)}' : keyStr);
+          }
+        }
+      });
+      if (tbKeys.isNotEmpty) return tbKeys.length;
+    }
+    return int.tryParse(data['tieBreakerScore']?.toString() ?? '') ?? 0;
+  }
+
   int _scoreOf(Map<String, dynamic> data) {
     int total = int.tryParse(data['score']?.toString() ?? '') ??
         int.tryParse(data['totalScore']?.toString() ?? '') ?? 0;
@@ -1084,6 +1131,16 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                     final aElim = _isEliminated(a.data());
                     final bElim = _isEliminated(b.data());
                     if (aElim != bElim) return aElim ? 1 : -1;
+
+                    final regA = _regularScoreOf(a.data());
+                    final regB = _regularScoreOf(b.data());
+                    final byRegular = regB.compareTo(regA);
+                    if (byRegular != 0) return byRegular;
+
+                    final tbA = _tieBreakerScoreOf(a.data());
+                    final tbB = _tieBreakerScoreOf(b.data());
+                    final byTb = tbB.compareTo(tbA);
+                    if (byTb != 0) return byTb;
 
                     final scoreA = _scoreOf(a.data());
                     final scoreB = _scoreOf(b.data());
