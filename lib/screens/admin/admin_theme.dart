@@ -1351,6 +1351,7 @@ class _AdminNotificationBannerState extends State<_AdminNotificationBanner>
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.1,
+                              height: 1.35,
                             ),
                           ),
                         ),

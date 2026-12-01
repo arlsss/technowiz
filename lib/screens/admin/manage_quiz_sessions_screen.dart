@@ -1294,6 +1294,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
 
   bool isAddingLevel = false;
   String? editingLevelName;
+  final Set<String> _editingOriginalQuestionIds = <String>{};
 
   Map<String, dynamic> _latestQuizData = {};
 
@@ -1410,15 +1411,28 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         .toString();
   }
 
-  void _showTopNotification(String message, {bool error = false}) {
+  void _showTopNotification(
+    String message, {
+    bool error = false,
+    Duration duration = const Duration(seconds: 3),
+  }) {
     if (!mounted) return;
-    AdminNotification.show(context, message, isError: error);
+    AdminNotification.show(
+      context,
+      message,
+      isError: error,
+      duration: duration,
+    );
   }
 
   // Keep existing calls throughout QuizSessionDetailScreen working, but show
   // their notifications at the top instead of using bottom SnackBars.
-  void showMessage(String message, {bool error = false}) {
-    _showTopNotification(message, error: error);
+  void showMessage(
+    String message, {
+    bool error = false,
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    _showTopNotification(message, error: error, duration: duration);
   }
 
   String levelText(Map<String, dynamic> data) {
@@ -1948,6 +1962,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
     setState(() {
       _pendingLevelQuestionIds.clear();
       _pendingQuestionsCache.clear();
+      _editingOriginalQuestionIds.clear();
       editingLevelName = null;
       isAddingLevel = true;
       addLevelController.clear();
@@ -2059,6 +2074,9 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
     setState(() {
       _pendingLevelQuestionIds.clear();
       _pendingLevelQuestionIds.addAll(existingIds);
+      _editingOriginalQuestionIds
+        ..clear()
+        ..addAll(existingIds);
       editingLevelName = level;
       isAddingLevel = true;
       addLevelController.text = number?.toString() ?? '';
@@ -2160,6 +2178,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
     setState(() {
       _pendingLevelQuestionIds.clear();
       _pendingQuestionsCache.clear();
+      _editingOriginalQuestionIds.clear();
       editingLevelName = null;
       isAddingLevel = false;
       addLevelController.clear();
@@ -2213,7 +2232,14 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
       return;
     }
 
+    final bool isEditingExisting = editingLevelName != null;
     final level = editingLevelName ?? 'Level $number';
+    final String newDifficulty = levelDifficultyController.text.trim().isNotEmpty
+        ? levelDifficultyController.text.trim()
+        : (levelDifficulty.trim().isNotEmpty ? levelDifficulty.trim() : 'Easy');
+    final String newQuestionType = levelQuestionType.trim().isNotEmpty
+        ? levelQuestionType.trim()
+        : 'Multiple Choice';
 
     try {
       final snapshot = await quizRef.get();
@@ -2251,6 +2277,11 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         });
       }
 
+      final Set<String> oldQuestionIds =
+          (rawMap is Map && rawMap[level] is List)
+              ? (rawMap[level] as List).map((e) => e.toString()).toSet()
+              : Set<String>.from(_editingOriginalQuestionIds);
+
       levelQuestions.putIfAbsent(level, () => <String>[]);
 
       // Keep existing settings for other levels.
@@ -2265,6 +2296,91 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         });
       }
 
+      final Map<String, dynamic> oldSettings =
+          levelSettings[level] is Map
+              ? Map<String, dynamic>.from(levelSettings[level] as Map)
+              : <String, dynamic>{};
+
+      // Track exactly what changed when editing an existing level so the
+      // notification states what was modified and where.
+      final List<String> changes = <String>[];
+      final Set<String> newQuestionIds = Set<String>.from(
+        _pendingLevelQuestionIds,
+      );
+      if (isEditingExisting) {
+        final int? oldTimer = int.tryParse(
+          (oldSettings['timerSeconds'] ?? '').toString(),
+        );
+        if (oldTimer != timerSeconds) {
+          changes.add(
+            oldTimer != null
+                ? 'Timer: ${oldTimer}s → ${timerSeconds}s'
+                : 'Timer: ${timerSeconds}s',
+          );
+        }
+
+        final int? oldProceed = int.tryParse(
+          (oldSettings['proceedCount'] ??
+                  oldSettings['participantsToProceed'] ??
+                  oldSettings['eliminateCount'] ??
+                  '')
+              .toString(),
+        );
+        if (oldProceed != proceedCount) {
+          changes.add(
+            oldProceed != null
+                ? 'Participants to Proceed: $oldProceed → $proceedCount'
+                : 'Participants to Proceed: $proceedCount',
+          );
+        }
+
+        final String oldDifficulty =
+            (oldSettings['difficulty'] ?? 'Easy').toString().trim();
+        if (oldDifficulty != newDifficulty) {
+          changes.add('Difficulty: $oldDifficulty → $newDifficulty');
+        }
+
+        final int? oldPoints = int.tryParse(
+          (oldSettings['pointsPerCorrectAnswer'] ?? '1').toString(),
+        );
+        if (oldPoints != pointsPerCorrectAnswer) {
+          changes.add(
+            oldPoints != null
+                ? 'Points per Answer: $oldPoints → $pointsPerCorrectAnswer'
+                : 'Points per Answer: $pointsPerCorrectAnswer',
+          );
+        }
+
+        final String oldQuestionType =
+            (oldSettings['questionType'] ??
+                    oldSettings['type'] ??
+                    'Multiple Choice')
+                .toString()
+                .trim();
+        if (oldQuestionType != newQuestionType) {
+          changes.add('Question Type: $oldQuestionType → $newQuestionType');
+        }
+
+        final int addedCount = newQuestionIds.difference(oldQuestionIds).length;
+        final int removedCount =
+            oldQuestionIds.difference(newQuestionIds).length;
+        if (addedCount > 0 || removedCount > 0) {
+          if (addedCount > 0 && removedCount > 0) {
+            changes.add(
+              'Questions: +$addedCount added, -$removedCount removed (${newQuestionIds.length} total)',
+            );
+          } else if (addedCount > 0) {
+            changes.add(
+              'Questions: +$addedCount added (${newQuestionIds.length} total)',
+            );
+          } else {
+            changes.add(
+              'Questions: -$removedCount removed (${newQuestionIds.length} total)',
+            );
+          }
+        }
+      }
+
       // Save the settings for this level.
       levelSettings[level] = {
         'timerSeconds': timerSeconds,
@@ -2272,12 +2388,8 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         'participantsToProceed': proceedCount,
         'eliminateCount': proceedCount,
         'pointsPerCorrectAnswer': pointsPerCorrectAnswer,
-        'difficulty': levelDifficulty.trim().isNotEmpty
-            ? levelDifficulty.trim()
-            : 'Easy',
-        'questionType': levelQuestionType.trim().isNotEmpty
-            ? levelQuestionType.trim()
-            : 'Multiple Choice',
+        'difficulty': newDifficulty,
+        'questionType': newQuestionType,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -2304,6 +2416,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         isAddingLevel = false;
         _pendingLevelQuestionIds.clear();
         _pendingQuestionsCache.clear();
+        _editingOriginalQuestionIds.clear();
         addLevelController.clear();
         levelTimerController.clear();
         levelEliminateController.clear();
@@ -2313,13 +2426,30 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         levelQuestionType = 'Multiple Choice';
       });
 
+      final String notificationMessage;
+      if (isEditingExisting) {
+        notificationMessage = changes.isNotEmpty
+            ? '$level updated — ${changes.join(', ')}.'
+            : '$level saved — no changes made.';
+      } else {
+        notificationMessage = savedCount > 0
+            ? '$level added ($newDifficulty, ${timerSeconds}s timer, $pointsPerCorrectAnswer pt/answer, $savedCount question(s)).'
+            : '$level added ($newDifficulty, ${timerSeconds}s timer, $pointsPerCorrectAnswer pt/answer).';
+      }
+
       showMessage(
-        savedCount > 0
-            ? '$level saved successfully with $savedCount question(s).'
-            : '$level saved successfully.',
+        notificationMessage,
+        duration: (isEditingExisting && changes.isNotEmpty)
+            ? const Duration(seconds: 5)
+            : const Duration(seconds: 3),
       );
     } catch (e) {
-      showMessage('Failed to add level: $e', error: true);
+      showMessage(
+        isEditingExisting
+            ? 'Failed to update $level: $e'
+            : 'Failed to add level: $e',
+        error: true,
+      );
     }
   }
 
