@@ -11,6 +11,7 @@ import 'quiz_preparation_screen.dart';
 import 'quiz_countdown_screen.dart';
 import 'technowiz_theme.dart';
 import 'contestant_overall_tally_screen.dart';
+import 'published_winners_dialog.dart';
 import '../../navigation_persistence.dart';
 import '../../widgets/celebration_party_poppers.dart';
 
@@ -11727,10 +11728,35 @@ class _QuizScreenState extends State<QuizScreen> {
                             computedRank = tallyList[myTallyIdx].rank;
                             finalScore = tallyList[myTallyIdx].totalScore;
                           }
-                          final rawRank = jData['finalRank'] ?? jData['rank'];
+                          final rawOfficialRanks =
+                              sessionData['officialFinalRanks'];
+                          final dynamic officialRankRaw =
+                              rawOfficialRanks is Map
+                              ? rawOfficialRanks[uid]
+                              : null;
+                          final rawRank =
+                              officialRankRaw ??
+                              jData['finalRank'] ??
+                              jData['rank'];
                           final int finalRank = (rawRank is num && rawRank > 0)
                               ? rawRank.toInt()
                               : computedRank;
+
+                          final int publishedToken =
+                              int.tryParse(
+                                sessionData['publishedWinnersToken']
+                                        ?.toString() ??
+                                    '',
+                              ) ??
+                              (sessionData['publishedWinnersAt'] is Timestamp
+                                  ? (sessionData['publishedWinnersAt']
+                                            as Timestamp)
+                                        .millisecondsSinceEpoch
+                                  : 1);
+                          PublishedWinnersTracker.markSeen(
+                            widget.quizCode,
+                            publishedToken,
+                          );
 
                           final rawMembers =
                               jData['teamMembers'] ?? jData['members'];
@@ -11758,6 +11784,47 @@ class _QuizScreenState extends State<QuizScreen> {
                                     jData['fullName'] ??
                                     jData['name'] ??
                                     'Contestant');
+                          final String quizTitleText =
+                              (sessionData['title'] ?? 'TechNoWiz Quiz')
+                                  .toString()
+                                  .trim();
+
+                          // Rank 6 and above: show a clean Rank Standing Dialog
+                          // telling the contestant what rank they placed.
+                          if (finalRank >= 6) {
+                            return TechCircuitBackground(
+                              child: SafeArea(
+                                child: Center(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 24,
+                                    ),
+                                    child: buildContestantRankDialogCard(
+                                      rank: finalRank,
+                                      score: finalScore,
+                                      quizTitle: quizTitleText,
+                                      contestantName: myDisplayName,
+                                      buttonLabel: 'BACK TO DASHBOARD',
+                                      onAction: () async {
+                                        await _clearQuizScreenPersistence();
+                                        if (!context.mounted) return;
+                                        Navigator.of(
+                                          context,
+                                        ).pushAndRemoveUntil(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const CompetitorDashboard(),
+                                          ),
+                                          (route) => false,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
 
                           final isTop3 = finalRank >= 1 && finalRank <= 3;
 
@@ -11778,6 +11845,14 @@ class _QuizScreenState extends State<QuizScreen> {
                                 'assets/trophies/bronze_trophy_3d.jpg';
                             rankColor = const Color(0xFFD97706);
                             rankSubtitle = "2ND RUNNER-UP • 3RD PLACE";
+                          } else if (finalRank == 4) {
+                            trophyAsset = 'assets/trophies/top10_badge_3d.jpg';
+                            rankColor = const Color(0xFF16A34A);
+                            rankSubtitle = "TOP 5 WINNER • 4TH PLACE";
+                          } else if (finalRank == 5) {
+                            trophyAsset = 'assets/trophies/top10_badge_3d.jpg';
+                            rankColor = const Color(0xFF16A34A);
+                            rankSubtitle = "TOP 5 WINNER • 5TH PLACE";
                           } else {
                             trophyAsset = 'assets/trophies/top10_badge_3d.jpg';
                             rankColor = const Color(0xFF3B82F6);

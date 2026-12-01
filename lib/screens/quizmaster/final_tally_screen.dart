@@ -1099,17 +1099,224 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       if (widget.onFinishQuiz != null) {
         await widget.onFinishQuiz!();
       }
-      // Always guarantee publishedWinners is true in Firestore for real-time celebration
-      await _sessionRef.set(
-        {
-          'status': 'finished',
-          'isFinished': true,
-          'publishedWinners': true,
-          'finishedAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+
+      // Always compute and persist official final ranks & scores for ALL contestants
+      // (both finalists and eliminated contestants) so Rank 1-5 see the celebration
+      // and Rank 6+ see their official rank dialog regardless of what screen they are on.
+      final Map<String, int> ranksByUid = {};
+      final Map<String, int> scoresByUid = {};
+      try {
+        final scoresSnap = await _sessionRef.collection('scores').get();
+        final requestsSnap = await _sessionRef.collection('join_requests').get();
+
+        final Map<String, Map<String, dynamic>> scoreByUid = {
+          for (final d in scoresSnap.docs) d.id: d.data(),
+        };
+        final Map<String, Map<String, dynamic>> reqByUid = {
+          for (final d in requestsSnap.docs) d.id: d.data(),
+        };
+
+        final Set<String> allUids = {...scoreByUid.keys, ...reqByUid.keys};
+        final List<Map<String, dynamic>> rows = [];
+
+        for (final uid in allUids) {
+          final rData = reqByUid[uid] ?? const <String, dynamic>{};
+          final rStatus =
+              (rData['status'] ?? '').toString().trim().toLowerCase();
+          if (rStatus == 'pending' ||
+              rStatus == 'rejected' ||
+              rStatus == 'declined' ||
+              rStatus == 'left') {
+            continue;
+          }
+          final sData = scoreByUid[uid] ?? const <String, dynamic>{};
+
+          int lvlSum = 0;
+          if (sData['scoredQuestions'] is Map) {
+            (sData['scoredQuestions'] as Map).forEach((k, v) {
+              if (k.toString().startsWith('lvl_')) {
+                lvlSum += int.tryParse(v.toString()) ?? 0;
+              }
+            });
+          }
+          if (lvlSum == 0) {
+            for (int l = 1; l <= 20; l++) {
+              final v = sData['level${l}Score'] ?? sData['level_$l'];
+              if (v != null) lvlSum += int.tryParse(v.toString()) ?? 0;
+            }
+            if (sData['levelScores'] is Map) {
+              int mSum = 0;
+              for (final v in (sData['levelScores'] as Map).values) {
+                if (v != null) mSum += int.tryParse(v.toString()) ?? 0;
+              }
+              if (mSum > lvlSum) lvlSum = mSum;
+            }
+          }
+
+          final cachedResp = _contestantResponsesCache[uid];
+          final int cachedTb =
+              cachedResp != null ? (cachedResp['tbPoints'] as int? ?? 0) : 0;
+          final Set<String> tbKeys = {};
+          if (sData['scoredQuestions'] is Map) {
+            (sData['scoredQuestions'] as Map).forEach((k, v) {
+              final ks = k.toString();
+              if (ks.startsWith('tb_') &&
+                  (int.tryParse(v.toString()) ?? 0) > 0) {
+                final m = RegExp(r'q(\d+)$').firstMatch(ks);
+                tbKeys.add(m != null ? 'tb_q${m.group(1)}' : ks);
+              }
+            });
+          }
+          final int dbTb = int.tryParse(
+                (sData['tieBreakerScore'] ??
+                        sData['tie_breaker_score'] ??
+                        rData['tieBreakerScore'])
+                    ?.toString() ??
+                '',
+              ) ??
+              0;
+          final int tiePts = sData['tieBreakerManualAward'] == true && dbTb > cachedTb
+              ? dbTb
+              : (cachedResp != null
+                  ? cachedTb
+                  : (tbKeys.isNotEmpty ? tbKeys.length : dbTb));
+
+          final int stored = int.tryParse(
+                (sData['totalScore'] ??
+                        sData['score'] ??
+                        rData['finalScore'] ??
+                        rData['score'])
+                    ?.toString() ??
+                '',
+              ) ??
+              0;
+          final int regularScore =
+              lvlSum > 0 ? lvlSum : (stored - tiePts).clamp(0, stored);
+          final int totalScore =
+              lvlSum > 0 ? (lvlSum + tiePts) : (stored > 0 ? stored : tiePts);
+
+          final bool isElim = sData['eliminated'] == true ||
+              sData['isEliminated'] == true ||
+              sData['status']?.toString().toLowerCase() == 'eliminated' ||
+              rData['eliminated'] == true ||
+              rData['isEliminated'] == true ||
+              rStatus == 'eliminated';
+
+          final rawTime = sData['updatedAt'];
+          final int timeMs =
+              rawTime is Timestamp ? rawTime.millisecondsSinceEpoch : 0;
+          final String name = (rData['teamName'] ??
+                  sData['teamName'] ??
+                  rData['name'] ??
+                  sData['name'] ??
+                  uid)
+              .toString();
+
+          rows.add({
+            'uid': uid,
+            'regularScore': regularScore,
+            'tieBreakerScore': tiePts,
+            'totalScore': totalScore,
+            'eliminated': isElim,
+            'timeMs': timeMs,
+            'name': name,
+          });
+        }
+
+        rows.sort((a, b) {
+          final bool elimA = a['eliminated'] == true;
+          final bool elimB = b['eliminated'] == true;
+          if (elimA != elimB) return elimA ? 1 : -1;
+          final int regDiff =
+              (b['regularScore'] as int).compareTo(a['regularScore'] as int);
+          if (regDiff != 0) return regDiff;
+          final int tbDiff = (b['tieBreakerScore'] as int)
+              .compareTo(a['tieBreakerScore'] as int);
+          if (tbDiff != 0) return tbDiff;
+          final int tA = a['timeMs'] as int;
+          final int tB = b['timeMs'] as int;
+          if (tA > 0 && tB > 0 && tA != tB) return tA.compareTo(tB);
+          return (a['name'] as String).compareTo(b['name'] as String);
+        });
+
+        int curRank = 1;
+        for (int i = 0; i < rows.length; i++) {
+          if (i > 0 &&
+              (rows[i]['regularScore'] != rows[i - 1]['regularScore'] ||
+                  rows[i]['tieBreakerScore'] !=
+                      rows[i - 1]['tieBreakerScore'] ||
+                  rows[i]['eliminated'] != rows[i - 1]['eliminated'])) {
+            curRank = i + 1;
+          }
+          final uid = rows[i]['uid'] as String;
+          ranksByUid[uid] = curRank;
+          scoresByUid[uid] = rows[i]['totalScore'] as int;
+        }
+
+        final batch = FirebaseFirestore.instance.batch();
+        for (final req in requestsSnap.docs) {
+          final rRank = ranksByUid[req.id];
+          final rScore = scoresByUid[req.id];
+          if (rRank != null) {
+            batch.set(req.reference, {
+              'quizFinished': true,
+              'quizEnded': true,
+              'finalRank': rRank,
+              'rank': rRank,
+              'levelRank': rRank,
+              'currentRank': rRank,
+              if (rScore != null) 'finalScore': rScore,
+              if (rScore != null) 'score': rScore,
+              'rankUpdatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          }
+        }
+        for (final doc in scoresSnap.docs) {
+          final sRank = ranksByUid[doc.id];
+          final sScore = scoresByUid[doc.id];
+          if (sRank != null) {
+            batch.set(doc.reference, {
+              'finalRank': sRank,
+              'rank': sRank,
+              'levelRank': sRank,
+              'currentRank': sRank,
+              if (sScore != null) 'finalScore': sScore,
+              if (sScore != null) 'score': sScore,
+              if (sScore != null) 'totalScore': sScore,
+            }, SetOptions(merge: true));
+          }
+        }
+        batch.set(
+          _sessionRef,
+          {
+            'status': 'finished',
+            'isFinished': true,
+            'publishedWinners': true,
+            'publishedWinnersAt': FieldValue.serverTimestamp(),
+            'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
+            if (ranksByUid.isNotEmpty) 'officialFinalRanks': ranksByUid,
+            if (scoresByUid.isNotEmpty) 'officialFinalScores': scoresByUid,
+            'finishedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        await batch.commit();
+      } catch (e) {
+        debugPrint('PUBLISH WINNERS RANK SYNC ERROR: $e');
+        await _sessionRef.set(
+          {
+            'status': 'finished',
+            'isFinished': true,
+            'publishedWinners': true,
+            'publishedWinnersAt': FieldValue.serverTimestamp(),
+            'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
+            'finishedAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      }
 
       await QuizMasterNavPersistence.savePage(
         'ranking',

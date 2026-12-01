@@ -3208,6 +3208,13 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               'totalScore': score,
             }, SetOptions(merge: true));
           }
+          batch.set(quizRef, {
+            'officialFinalRanks': ranksByUid,
+            'officialFinalScores': scoresByUid,
+            'publishedWinners': true,
+            'publishedWinnersAt': FieldValue.serverTimestamp(),
+            'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
+          }, SetOptions(merge: true));
           await batch.commit();
         }
       } catch (e) {

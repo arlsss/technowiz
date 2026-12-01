@@ -1367,6 +1367,23 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
               currentUid.isNotEmpty &&
               tieBreakerUids.contains(currentUid);
 
+          // If the Quiz Master clicked PUBLISH WINNERS while this contestant is
+          // in the Waiting Room, immediately open QuizScreen so Rank 1-5 see
+          // the Winners Celebration and Rank 6+ see their official rank dialog.
+          final bool publishedWinners = quizData['publishedWinners'] == true;
+          if (publishedWinners && !_navigatedToQuiz) {
+            _navigatedToQuiz = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || !context.mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => QuizScreen(quizCode: widget.quizCode),
+                ),
+              );
+            });
+          }
+
           // ======================================================
 
           // READY CHECK

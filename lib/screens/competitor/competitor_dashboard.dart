@@ -14,6 +14,8 @@ import 'contestant_profile_panel.dart';
 import 'badges_screen.dart';
 import 'contestant_history_screen.dart';
 import 'waiting_room_screen.dart';
+import 'quiz_screen.dart';
+import 'published_winners_dialog.dart';
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
 import '../../services/user_presence_service.dart';
@@ -68,6 +70,233 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
   static const String _currentLeaderboardSessionKey =
       'contestant_current_leaderboard_session';
   String? _currentLeaderboardSessionId;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+  _publishedWinnersSub;
+  final DateTime _dashboardOpenedAt = DateTime.now();
+  bool _handlingPublishedWinners = false;
+  bool _initialPublishedSnapshotProcessed = false;
+
+  void _startPublishedWinnersListener() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final String myUid = user.uid;
+
+    _publishedWinnersSub?.cancel();
+    _publishedWinnersSub = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .where('publishedWinners', isEqualTo: true)
+        .snapshots()
+        .listen((snapshot) async {
+          if (!mounted || _handlingPublishedWinners) return;
+          final bool isInitialSnapshot = !_initialPublishedSnapshotProcessed;
+          _initialPublishedSnapshotProcessed = true;
+
+          // Check newly published sessions (most recent first)
+          final docs = [...snapshot.docs];
+          docs.sort((a, b) {
+            final aTime = _dateValue(
+              a.data()['publishedWinnersAt'] ??
+                  a.data()['finishedAt'] ??
+                  a.data()['updatedAt'],
+            );
+            final bTime = _dateValue(
+              b.data()['publishedWinnersAt'] ??
+                  b.data()['finishedAt'] ??
+                  b.data()['updatedAt'],
+            );
+            return bTime.compareTo(aTime);
+          });
+
+          for (final doc in docs) {
+            if (!mounted) return;
+            final data = doc.data();
+            if (data['deleted'] == true ||
+                data['isDeleted'] == true ||
+                data['status'] == 'deleted') {
+              continue;
+            }
+
+            final String quizCode =
+                data['quizCode']?.toString().trim().isNotEmpty == true
+                ? data['quizCode'].toString().trim()
+                : doc.id;
+            final rawPublishedAt =
+                data['publishedWinnersAt'] ??
+                data['finishedAt'] ??
+                data['updatedAt'];
+            final DateTime publishedAt = _dateValue(rawPublishedAt);
+            final int token =
+                int.tryParse(data['publishedWinnersToken']?.toString() ?? '') ??
+                (publishedAt.millisecondsSinceEpoch > 0
+                    ? publishedAt.millisecondsSinceEpoch
+                    : 1);
+
+            // On initial Dashboard load, ignore old quizzes published more than
+            // 10 minutes ago so historical quizzes do not pop up on login.
+            if (isInitialSnapshot &&
+                _dashboardOpenedAt.difference(publishedAt).inMinutes > 10) {
+              await PublishedWinnersTracker.markSeen(quizCode, token);
+              continue;
+            }
+
+            if (await PublishedWinnersTracker.hasSeen(quizCode, token)) {
+              continue;
+            }
+
+            // Determine if the current contestant participated & their final rank/score
+            int? myRank;
+            int myScore = 0;
+
+            final rawOfficialRanks = data['officialFinalRanks'];
+            if (rawOfficialRanks is Map && rawOfficialRanks.containsKey(myUid)) {
+              final rVal = rawOfficialRanks[myUid];
+              if (rVal is num && rVal.toInt() > 0) {
+                myRank = rVal.toInt();
+              } else {
+                myRank = int.tryParse(rVal?.toString() ?? '');
+              }
+            }
+
+            final rawOfficialScores = data['officialFinalScores'];
+            if (rawOfficialScores is Map &&
+                rawOfficialScores.containsKey(myUid)) {
+              final sVal = rawOfficialScores[myUid];
+              myScore = sVal is num
+                  ? sVal.toInt()
+                  : (int.tryParse(sVal?.toString() ?? '') ?? 0);
+            }
+
+            // Fallback: check join_requests/{myUid} if officialFinalRanks wasn't populated
+            String contestantDisplayName = '';
+            try {
+              final reqSnap = await doc.reference
+                  .collection('join_requests')
+                  .doc(myUid)
+                  .get();
+              if (!reqSnap.exists) {
+                if (myRank == null) {
+                  // This contestant never joined this quiz session.
+                  await PublishedWinnersTracker.markSeen(quizCode, token);
+                  continue;
+                }
+              } else {
+                final rData = reqSnap.data() ?? const <String, dynamic>{};
+                final rStatus =
+                    (rData['status'] ?? '').toString().trim().toLowerCase();
+                if (rStatus == 'pending' ||
+                    rStatus == 'rejected' ||
+                    rStatus == 'declined' ||
+                    rStatus == 'left') {
+                  await PublishedWinnersTracker.markSeen(quizCode, token);
+                  continue;
+                }
+
+                final rawTeam = (rData['teamName'] ?? '').toString().trim();
+                final rawName =
+                    (rData['realName'] ??
+                            rData['fullName'] ??
+                            rData['displayName'] ??
+                            rData['name'] ??
+                            '')
+                        .toString()
+                        .trim();
+                contestantDisplayName =
+                    rawTeam.isNotEmpty ? rawTeam : rawName;
+
+                if (myRank == null) {
+                  final rawR = rData['finalRank'] ?? rData['rank'];
+                  if (rawR is num && rawR.toInt() > 0) {
+                    myRank = rawR.toInt();
+                  } else {
+                    myRank = int.tryParse(rawR?.toString() ?? '');
+                  }
+                }
+                if (myScore == 0) {
+                  final rawS = rData['finalScore'] ?? rData['score'];
+                  myScore = rawS is num
+                      ? rawS.toInt()
+                      : (int.tryParse(rawS?.toString() ?? '') ?? 0);
+                }
+              }
+            } catch (_) {
+              if (myRank == null) continue;
+            }
+
+            if (myRank == null || myRank <= 0) {
+              // Last fallback: check scores/{myUid}
+              try {
+                final sSnap = await doc.reference
+                    .collection('scores')
+                    .doc(myUid)
+                    .get();
+                if (sSnap.exists) {
+                  final sData = sSnap.data() ?? const <String, dynamic>{};
+                  final rawR = sData['finalRank'] ?? sData['rank'];
+                  myRank = rawR is num
+                      ? rawR.toInt()
+                      : int.tryParse(rawR?.toString() ?? '');
+                  if (myScore == 0) {
+                    final rawS =
+                        sData['finalScore'] ?? sData['totalScore'] ?? sData['score'];
+                    myScore = rawS is num
+                        ? rawS.toInt()
+                        : (int.tryParse(rawS?.toString() ?? '') ?? 0);
+                  }
+                }
+              } catch (_) {}
+            }
+
+            if (myRank == null || myRank <= 0) continue;
+
+            // Mark seen immediately before showing UI so it never pops up twice
+            await PublishedWinnersTracker.markSeen(quizCode, token);
+            if (!mounted) return;
+
+            _handlingPublishedWinners = true;
+            try {
+              final String quizTitle =
+                  (data['title'] ?? 'TechNoWiz Quiz').toString().trim();
+              final String fallbackName =
+                  (profileData['teamName']?.toString().trim().isNotEmpty == true)
+                  ? profileData['teamName'].toString().trim()
+                  : (profileData['fullName'] ??
+                            profileData['name'] ??
+                            'Contestant')
+                        .toString()
+                        .trim();
+              final String finalName = contestantDisplayName.isNotEmpty
+                  ? contestantDisplayName
+                  : fallbackName;
+
+              if (myRank >= 1 && myRank <= 5) {
+                // Rank 1 to Rank 5: open the full Winners Celebration & Final Tally screen!
+                if (mounted) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => QuizScreen(quizCode: quizCode),
+                    ),
+                  );
+                }
+              } else {
+                // Rank 6 and above: show a clean Rank Standing Dialog right on the Dashboard!
+                if (mounted) {
+                  await showContestantRankDialog(
+                    context,
+                    rank: myRank,
+                    score: myScore,
+                    quizTitle: quizTitle,
+                    contestantName: finalName,
+                    buttonLabel: 'OK',
+                  );
+                }
+              }
+            } finally {
+              _handlingPublishedWinners = false;
+            }
+            break;
+          }
+        }, onError: (_) {});
+  }
 
   Future<void> _restoreCurrentLeaderboardSession() async {
     final prefs = await SharedPreferences.getInstance();
@@ -6638,6 +6867,13 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     loadProfile();
     _restoreLastPage();
     _restoreCurrentLeaderboardSession();
+    _startPublishedWinnersListener();
+  }
+
+  @override
+  void dispose() {
+    _publishedWinnersSub?.cancel();
+    super.dispose();
   }
 }
 
