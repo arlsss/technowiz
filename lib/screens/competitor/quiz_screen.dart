@@ -5408,53 +5408,10 @@ class _QuizScreenState extends State<QuizScreen> {
                 'tie_breaker_ended' ||
             _latestQuizData['tieBreakerResolved'] == true);
 
-    // When the Quiz Master ends the tie breaker in Quiz Control, keep the
-    // contestant on their result screen without disturbing them and show a
-    // clean CONFIRM button at the bottom to proceed to Final Tally.
-    if (isTieBreakerEnded) {
-      return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 16),
-        child: ElevatedButton.icon(
-          onPressed: () {
-            setState(() {
-              _showTieBreakerOverallTally = true;
-              _quizFinishedForContestant = true;
-              _finishedCongratulationsTabIndex = 0;
-            });
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ContestantOverallTallyScreen(
-                  quizCode: widget.quizCode,
-                  fromTieBreakerEnd: true,
-                ),
-              ),
-            );
-          },
-          icon: const Icon(Icons.check_circle_rounded, size: 22),
-          label: const Text(
-            "CONFIRM • VIEW FINAL TALLY",
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.6,
-            ),
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: primaryGreen,
-            foregroundColor: Colors.white,
-            elevation: 3,
-            shadowColor: primaryGreen.withValues(alpha: 0.35),
-            minimumSize: const Size.fromHeight(54),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (isTieBreakerActive) {
+    // Keep the exact same Tie Breaker result UI intact both before and after
+    // the Quiz Master clicks END TIE BREAKER so nothing disappears on the
+    // contestant's screen.
+    if (isTieBreakerActive || isTieBreakerEnded) {
       final rawTieUids = _latestQuizData['tieBreakerContestantUids'];
       final List<String> tiedUids = rawTieUids is List
           ? rawTieUids
@@ -5510,13 +5467,18 @@ class _QuizScreenState extends State<QuizScreen> {
             leadName = sessionWinnerName ?? namesMap[sessionWinnerUid] ?? leadName;
           }
 
-          final bool isTieBroken =
+          final bool hasClearWinner =
               (tiedUids.length >= 2 && maxTb > minTb && maxTb > 0) ||
-              _latestQuizData['tieBreakerResolved'] == true;
+              (sessionWinnerUid != null && sessionWinnerUid.isNotEmpty);
+          final bool isTieBroken =
+              hasClearWinner ||
+              _latestQuizData['tieBreakerResolved'] == true ||
+              isTieBreakerEnded;
 
           if (isTieBroken) {
-            final bool isMyWin = (leadUid != null && leadUid == myUid) ||
-                (lastAnswerCorrect && (leadUid == null || leadUid == myUid));
+            final bool isMyWin = hasClearWinner &&
+                ((leadUid != null && leadUid == myUid) ||
+                    (lastAnswerCorrect && (leadUid == null || leadUid == myUid)));
             final String winnerDisplayName = isMyWin
                 ? "You"
                 : (leadName ?? "Your tie breaker opponent");
@@ -5571,9 +5533,11 @@ class _QuizScreenState extends State<QuizScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    isMyWin
-                        ? "You got the correct answer and scored the winning tie breaker point!"
-                        : "$winnerDisplayName got the correct answer and scored the winning tie breaker point!",
+                    !hasClearWinner
+                        ? "The Quiz Master has ended the tie breaker round."
+                        : (isMyWin
+                            ? "You got the correct answer and scored the winning tie breaker point!"
+                            : "$winnerDisplayName got the correct answer and scored the winning tie breaker point!"),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Color(0xFF0F172A),
