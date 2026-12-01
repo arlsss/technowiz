@@ -5259,29 +5259,6 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isLeading
-                                    ? Colors.green
-                                    : primaryBlue,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                score == 0
-                                    ? '0'
-                                    : (score == 1 ? '1 PT' : '$score PTS'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
                             Text(
                               isReady ? 'CONFIRMED' : 'WAITING',
                               style: TextStyle(
