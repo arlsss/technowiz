@@ -93,6 +93,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   int _tieBreakerLeadingScore = -1;
 
   final Map<String, Map<int, int>> _levelScoresCache = {};
+  final Map<String, int> _tieBreakerScoresCache = {};
+  final ValueNotifier<int> _levelScoresVersion = ValueNotifier<int>(0);
   final Map<String, StreamSubscription> _responseSubs = {};
   String? _lastSyncedQuizCode;
 
@@ -517,6 +519,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       sub.cancel();
     }
     _responseSubs.clear();
+    _levelScoresVersion.dispose();
     _timer?.cancel();
     _readyCheckTimer?.cancel();
     super.dispose();
@@ -4831,25 +4834,102 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     return 1;
   }
 
+  bool _isTieBreakerResponse(String docId, Map<String, dynamic> rData) {
+    if (rData['isTieBreaker'] == true || docId.startsWith('tb_')) {
+      return true;
+    }
+    final rawLvl = rData['level'] ?? rData['sessionLevel'];
+    if (rawLvl is num && rawLvl.toInt() == 0) return true;
+    if (rawLvl != null) {
+      final s = rawLvl.toString().trim().toLowerCase();
+      if (s == '0' || s.contains('tie')) return true;
+    }
+    return false;
+  }
+
+  int _getResponseQuestionPoints(
+    String docId,
+    Map<String, dynamic> rData,
+    int level,
+    Map<String, dynamic>? quizData,
+  ) {
+    if (_isTieBreakerResponse(docId, rData) || level <= 0) {
+      return 1;
+    }
+    final adminPts = _getAdminPointsForLevel(level, quizData ?? _quizData);
+    if (adminPts > 0) return adminPts;
+    final rawPts = rData['points'];
+    if (rawPts is num && rawPts.toInt() > 0) return rawPts.toInt();
+    if (rawPts != null) {
+      final parsed = int.tryParse(rawPts.toString().trim());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return 1;
+  }
+
+  int _getQuestionNumberWithinLevelForResponse(
+    int globalIndex,
+    int level,
+    Map<String, dynamic>? quizData,
+  ) {
+    if (globalIndex < 0) return 1;
+    final effectiveData = quizData ?? _quizData;
+    final rawLevelQuestions =
+        effectiveData?['levelQuestions'] ?? effectiveData?['level_questions'];
+    if (rawLevelQuestions is Map) {
+      int offset = 0;
+      for (int l = 1; l < level; l++) {
+        final target = 'level$l';
+        for (final entry in rawLevelQuestions.entries) {
+          final norm = entry.key
+              .toString()
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]'), '');
+          if ((norm == target || norm == '$l') && entry.value is List) {
+            offset += (entry.value as List).length;
+            break;
+          }
+        }
+      }
+      final numInLevel = globalIndex - offset + 1;
+      if (numInLevel > 0) return numInLevel;
+    }
+    if (_questions.isNotEmpty && globalIndex < _questions.length) {
+      int count = 0;
+      for (int i = 0; i <= globalIndex && i < _questions.length; i++) {
+        if (_getLevel(i) == level) count++;
+      }
+      if (count > 0) return count;
+    }
+    return globalIndex + 1;
+  }
+
   void _syncOrFetchLevelScores(
     String quizCode,
     List<QueryDocumentSnapshot> scoreDocs, {
     Map<String, dynamic>? quizData,
+    Iterable<String> extraUids = const [],
   }) {
     if (quizCode.isEmpty) return;
 
     if (_lastSyncedQuizCode != quizCode) {
       _lastSyncedQuizCode = quizCode;
       _levelScoresCache.clear();
+      _tieBreakerScoresCache.clear();
       for (final sub in _responseSubs.values) {
         sub.cancel();
       }
       _responseSubs.clear();
     }
 
-    for (final doc in scoreDocs) {
-      final data = doc.data() as Map<String, dynamic>;
-      final uid = (data['uid'] ?? doc.id).toString();
+    final Set<String> targetUids = {
+      for (final doc in scoreDocs)
+        ((doc.data() as Map<String, dynamic>)['uid'] ?? doc.id).toString(),
+      ...extraUids,
+    };
+
+    for (final uid in targetUids) {
+      if (uid.trim().isEmpty) continue;
 
       if (!_responseSubs.containsKey(uid)) {
         final sub = FirebaseFirestore.instance
@@ -4862,88 +4942,85 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             .listen((responsesSnap) {
           if (!mounted) return;
           final Map<int, int> userLevelScores = {};
+          int tbScoreCount = 0;
+
           for (final r in responsesSnap.docs) {
             final rData = r.data();
-            int lvl = 1;
-            final rawLvl = rData['level'] ?? rData['sessionLevel'];
-            if (rawLvl is num && rawLvl > 0) {
-              lvl = rawLvl.toInt();
-            } else if (rawLvl != null) {
-              final m = RegExp(r'(\d+)').firstMatch(rawLvl.toString());
-              if (m != null) {
-                final p = int.tryParse(m.group(1)!);
-                if (p != null && p > 0) lvl = p;
-              }
-            } else {
-              lvl = _resolveResponseQuestionLevel(r.id, rData, quizData ?? _quizData);
-            }
-
             final isCorrect = rData['isCorrect'] == true ||
                 (rData['answerStatus'] ?? '').toString().toLowerCase() ==
                     'correct' ||
                 (rData['contestStatus'] ?? '').toString().toLowerCase() ==
                     'approved';
-            if (isCorrect) {
-              int pts = 0;
-              final bool isTB = rData['isTieBreaker'] == true ||
-                  lvl == 0 ||
-                  r.id.startsWith('tb_');
-              if (isTB) {
-                pts = 1;
-              } else {
-                final adminPts =
-                    _getAdminPointsForLevel(lvl, quizData ?? _quizData);
-                final rawPts = rData['points'];
-                if (adminPts > 0) {
-                  pts = adminPts;
-                } else if (rawPts is num && rawPts > 0) {
-                  pts = rawPts.toInt();
-                } else if (rawPts != null &&
-                    int.tryParse(rawPts.toString()) != null &&
-                    int.tryParse(rawPts.toString())! > 0) {
-                  pts = int.tryParse(rawPts.toString())!;
-                } else {
-                  pts = 1;
-                }
-              }
+            if (!isCorrect) continue;
+
+            final bool isTB = _isTieBreakerResponse(r.id, rData);
+            if (isTB) {
+              tbScoreCount += 1;
+            } else {
+              final int lvl = _resolveResponseQuestionLevel(
+                r.id,
+                rData,
+                quizData ?? _quizData,
+              );
+              final int pts = _getResponseQuestionPoints(
+                r.id,
+                rData,
+                lvl,
+                quizData ?? _quizData,
+              );
               userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
             }
           }
 
-          if (responsesSnap.docs.isNotEmpty || userLevelScores.isNotEmpty) {
-            setState(() {
-              _levelScoresCache[uid] = userLevelScores;
-            });
-          }
+          setState(() {
+            _levelScoresCache[uid] = userLevelScores;
+            _tieBreakerScoresCache[uid] = tbScoreCount;
+          });
+          _levelScoresVersion.value++;
         }, onError: (_) {});
         _responseSubs[uid] = sub;
       }
     }
   }
 
-  int _getContestantEffectiveScore(
+  ({int regularScore, int tieBreakerScore, int totalScore})
+      _getContestantScoreBreakdown(
     Map<String, dynamic> sData, {
-    Map<String, dynamic>? jData,
     String? uid,
   }) {
-    final tiePts = _asInt(sData['tieBreakerScore']) ?? 0;
-
-    final stored = _asInt(sData['totalScore']) ??
-        _asInt(sData['score']) ??
+    final int storedTiePts = _asInt(sData['tieBreakerScore']) ??
+        _asInt(sData['tie_breaker_score']) ??
         0;
 
-    // Sum up configured level scores from levelScores map and level1Score..level20Score
-    final Map<int, int> levelPointsMap = {};
+    // Prefer exact per-question response calculation whenever live responses
+    // have been loaded for this contestant so Current Standings always matches
+    // the sum of earned question points.
     if (uid != null && _levelScoresCache.containsKey(uid)) {
-      levelPointsMap.addAll(_levelScoresCache[uid]!);
+      final int regFromResponses = _levelScoresCache[uid]!
+          .values
+          .fold<int>(0, (acc, val) => acc + val);
+      final int tbFromResponses = _tieBreakerScoresCache[uid] ?? 0;
+      final int effectiveTie =
+          tbFromResponses > 0 ? tbFromResponses : storedTiePts;
+      return (
+        regularScore: regFromResponses,
+        tieBreakerScore: effectiveTie,
+        totalScore: regFromResponses + effectiveTie,
+      );
     }
 
+    final stored = _asInt(sData['totalScore']) ?? _asInt(sData['score']) ?? 0;
+
+    final Map<int, int> levelPointsMap = {};
     if (sData['levelScores'] is Map) {
       (sData['levelScores'] as Map).forEach((k, v) {
         final m = RegExp(r'\d+').firstMatch(k.toString());
         final lvlNum = m != null ? int.tryParse(m.group(0)!) ?? 0 : 0;
         final p = _asInt(v) ?? 0;
-        if (lvlNum > 0 && p > 0 && (!levelPointsMap.containsKey(lvlNum) || levelPointsMap[lvlNum]! < p)) {
+        if (lvlNum > 0 &&
+            p > 0 &&
+            (!levelPointsMap.containsKey(lvlNum) ||
+                levelPointsMap[lvlNum]! < p)) {
           levelPointsMap[lvlNum] = p;
         }
       });
@@ -4962,9 +5039,23 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
     final int sumOfLevels =
         levelPointsMap.values.fold<int>(0, (acc, val) => acc + val);
+    final int effectiveReg = sumOfLevels > 0
+        ? sumOfLevels
+        : ((stored - storedTiePts) > 0 ? (stored - storedTiePts) : 0);
 
-    final int calculated = sumOfLevels + tiePts;
-    return calculated > stored ? calculated : stored;
+    return (
+      regularScore: effectiveReg,
+      tieBreakerScore: storedTiePts,
+      totalScore: effectiveReg + storedTiePts,
+    );
+  }
+
+  int _getContestantEffectiveScore(
+    Map<String, dynamic> sData, {
+    Map<String, dynamic>? jData,
+    String? uid,
+  }) {
+    return _getContestantScoreBreakdown(sData, uid: uid).totalScore;
   }
 
   // ============================================================
@@ -6107,6 +6198,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 var wrongCount = 0;
                 var unansweredCount = 0;
                 var pendingContestCount = 0;
+                var earnedPoints = 0;
 
                 for (final responseDoc in responseDocs) {
                   final data = responseDoc.data();
@@ -6135,6 +6227,21 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                       answerStatus == 'correct' ||
                       rawCorrect == true) {
                     correctCount++;
+                    final bool isTB =
+                        _isTieBreakerResponse(responseDoc.id, data);
+                    final int lvl = isTB
+                        ? 0
+                        : _resolveResponseQuestionLevel(
+                            responseDoc.id,
+                            data,
+                            _quizData,
+                          );
+                    earnedPoints += _getResponseQuestionPoints(
+                      responseDoc.id,
+                      data,
+                      lvl,
+                      _quizData,
+                    );
                   } else if (isRejected ||
                       answerStatus == 'wrong' ||
                       isPending ||
@@ -6251,6 +6358,30 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                         ),
                                       ),
                                     ],
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              if (!isLoading) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: const Color(0xFFBFDBFE),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '$earnedPoints ${earnedPoints == 1 ? 'pt' : 'pts'}',
+                                    style: const TextStyle(
+                                      color: darkBlue,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 4),
@@ -6411,12 +6542,28 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
             for (final doc in responseDocs) {
               final data = doc.data();
+              final bool isTB = _isTieBreakerResponse(doc.id, data);
               final rawIdx = doc.id
                   .replaceAll('tb_question_', '')
                   .replaceAll('question_', '');
               final int qIdx = int.tryParse(rawIdx) ??
                   ((data['questionNumber'] as num?)?.toInt() ?? 1) - 1;
-              final qNum = qIdx + 1;
+              final int level = isTB
+                  ? 0
+                  : _resolveResponseQuestionLevel(doc.id, data, _quizData);
+              final int numInLevel = isTB
+                  ? (qIdx >= 0 ? qIdx + 1 : 1)
+                  : _getQuestionNumberWithinLevelForResponse(
+                      qIdx,
+                      level,
+                      _quizData,
+                    );
+              final int questionPoints = _getResponseQuestionPoints(
+                doc.id,
+                data,
+                level,
+                _quizData,
+              );
 
               final answerStatus = (data['answerStatus'] ?? '')
                   .toString()
@@ -6438,6 +6585,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                   rawCorrect == true;
               final bool isUnanswered = answerStatus == 'unanswered';
               final bool isWrong = !isCheck && !isUnanswered;
+              final int earnedPts = isCheck ? questionPoints : 0;
 
               String questionText = (data['questionText'] ??
                       data['question'] ??
@@ -6449,7 +6597,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                       '')
                   .toString();
 
-              if (qIdx >= 0 && qIdx < _questions.length) {
+              if (!isTB && qIdx >= 0 && qIdx < _questions.length) {
                 final qDocData =
                     _questions[qIdx].data() as Map<String, dynamic>;
                 if (questionText.isEmpty) {
@@ -6475,7 +6623,13 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
               items.add({
                 'qIndex': qIdx,
-                'qNumber': qNum,
+                'isTB': isTB,
+                'level': level,
+                'qLabel': isTB
+                    ? 'Tie Breaker • Q$numInLevel'
+                    : 'Level $level • Q$numInLevel',
+                'questionPoints': questionPoints,
+                'earnedPoints': earnedPts,
                 'questionText': questionText,
                 'contestantAnswer': contestantAnswer,
                 'expectedAnswer': expectedAnswer,
@@ -6494,8 +6648,19 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               });
             }
 
-            items.sort((a, b) =>
-                (a['qIndex'] as int).compareTo(b['qIndex'] as int));
+            items.sort((a, b) {
+              final tbCmp = ((a['isTB'] == true) ? 1 : 0)
+                  .compareTo((b['isTB'] == true) ? 1 : 0);
+              if (tbCmp != 0) return tbCmp;
+              final lvlCmp = (a['level'] as int).compareTo(b['level'] as int);
+              if (lvlCmp != 0) return lvlCmp;
+              return (a['qIndex'] as int).compareTo(b['qIndex'] as int);
+            });
+
+            final int totalEarnedPoints = items.fold<int>(
+              0,
+              (acc, item) => acc + (item['earnedPoints'] as int),
+            );
 
             final filteredItems = items.where((item) {
               if (filter == 'correct') return item['isCheck'] == true;
@@ -6581,6 +6746,28 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                               ],
                             ),
                           ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEFF6FF),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFF93C5FD),
+                              ),
+                            ),
+                            child: Text(
+                              'Total: $totalEarnedPoints ${totalEarnedPoints == 1 ? 'pt' : 'pts'}',
+                              style: const TextStyle(
+                                color: darkBlue,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
                           IconButton(
                             icon: const Icon(Icons.close_rounded),
                             onPressed: () => Navigator.pop(dialogCtx),
@@ -6662,7 +6849,13 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                     const SizedBox(height: 8),
                                 itemBuilder: (context, idx) {
                                   final item = filteredItems[idx];
-                                  final qNum = item['qNumber'];
+                                  final qLabel =
+                                      (item['qLabel'] ?? 'Q${idx + 1}')
+                                          as String;
+                                  final int questionPoints =
+                                      (item['questionPoints'] as int?) ?? 1;
+                                  final int earnedPts =
+                                      (item['earnedPoints'] as int?) ?? 0;
                                   final isCheck = item['isCheck'] == true;
                                   final isApproved = item['isApproved'] == true;
                                   final isRejected = item['isRejected'] == true;
@@ -6698,6 +6891,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                       ? '? UNANSWERED'
                                                       : '✖ WRONG'))));
 
+                                  final String ptsLabel = earnedPts > 0
+                                      ? '+$earnedPts ${earnedPts == 1 ? 'pt' : 'pts'}'
+                                      : '0 / $questionPoints ${questionPoints == 1 ? 'pt' : 'pts'}';
+
                                   return Container(
                                     padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
@@ -6713,7 +6910,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Row(
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
                                           children: [
                                             Container(
                                               padding:
@@ -6728,7 +6929,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                     BorderRadius.circular(6),
                                               ),
                                               child: Text(
-                                                'Q$qNum',
+                                                qLabel,
                                                 style: const TextStyle(
                                                   fontWeight: FontWeight.bold,
                                                   color: primaryBlue,
@@ -6736,7 +6937,6 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(width: 8),
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -6756,6 +6956,35 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                   color: statusColor,
                                                   fontSize: 10,
                                                   letterSpacing: 0.3,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: earnedPts > 0
+                                                    ? const Color(0xFFDCFCE7)
+                                                    : const Color(0xFFF1F5F9),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                border: Border.all(
+                                                  color: earnedPts > 0
+                                                      ? const Color(0xFF86EFAC)
+                                                      : const Color(0xFFCBD5E1),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                ptsLabel,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w900,
+                                                  color: earnedPts > 0
+                                                      ? const Color(0xFF15803D)
+                                                      : const Color(0xFF64748B),
+                                                  fontSize: 10.5,
                                                 ),
                                               ),
                                             ),
@@ -6945,30 +7174,36 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         .collection('quiz_sessions')
         .doc(widget.quizCode);
 
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: quizRef.collection('join_requests').snapshots(),
-      builder: (context, requestsSnapshot) {
+    return ValueListenableBuilder<int>(
+      valueListenable: _levelScoresVersion,
+      builder: (context, _, _) {
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: quizRef.collection('scores').snapshots(),
-          builder: (context, scoresSnapshot) {
-            if (scoresSnapshot.hasError || requestsSnapshot.hasError) {
-              return const Text('Unable to load current standings.');
-            }
-            if ((scoresSnapshot.connectionState == ConnectionState.waiting &&
-                    !scoresSnapshot.hasData) &&
-                (requestsSnapshot.connectionState == ConnectionState.waiting &&
-                    !requestsSnapshot.hasData)) {
-              return const Center(child: CircularProgressIndicator());
-            }
+          stream: quizRef.collection('join_requests').snapshots(),
+          builder: (context, requestsSnapshot) {
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: quizRef.collection('scores').snapshots(),
+              builder: (context, scoresSnapshot) {
+                if (scoresSnapshot.hasError || requestsSnapshot.hasError) {
+                  return const Text('Unable to load current standings.');
+                }
+                if ((scoresSnapshot.connectionState ==
+                            ConnectionState.waiting &&
+                        !scoresSnapshot.hasData) &&
+                    (requestsSnapshot.connectionState ==
+                            ConnectionState.waiting &&
+                        !requestsSnapshot.hasData)) {
+                  return const Center(child: CircularProgressIndicator());
+                }
 
-            final requestDocs = requestsSnapshot.data?.docs ?? [];
-            final scoreDocs = scoresSnapshot.data?.docs ?? [];
+                final requestDocs = requestsSnapshot.data?.docs ?? [];
+                final scoreDocs = scoresSnapshot.data?.docs ?? [];
 
-            _syncOrFetchLevelScores(
-              widget.quizCode,
-              scoreDocs,
-              quizData: _quizData,
-            );
+                _syncOrFetchLevelScores(
+                  widget.quizCode,
+                  scoreDocs,
+                  quizData: _quizData,
+                  extraUids: requestDocs.map((d) => d.id),
+                );
 
             final Map<String, Map<String, dynamic>> joinByUid = {};
             final Map<String, Map<String, dynamic>> joinByName = {};
@@ -7097,11 +7332,13 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 }
               }
 
-              final score = _getContestantEffectiveScore(
+              final scoreBreakdown = _getContestantScoreBreakdown(
                 sData,
-                jData: jData,
                 uid: id,
               );
+              final score = scoreBreakdown.totalScore;
+              final regularScore = scoreBreakdown.regularScore;
+              final tieBreakerScore = scoreBreakdown.tieBreakerScore;
 
               final bool isEliminated =
                   sData['eliminated'] == true ||
@@ -7121,15 +7358,21 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 'personalFullName': personalFullName,
                 'teamMembers': teamMembers,
                 'score': score,
+                'regularScore': regularScore,
+                'tieBreakerScore': tieBreakerScore,
                 'isEliminated': isEliminated,
               });
             }
 
             rows.sort((a, b) {
-              final scoreComp = (b['score'] as int).compareTo(
-                a['score'] as int,
+              final regComp = (b['regularScore'] as int).compareTo(
+                a['regularScore'] as int,
               );
-              if (scoreComp != 0) return scoreComp;
+              if (regComp != 0) return regComp;
+              final tbComp = (b['tieBreakerScore'] as int).compareTo(
+                a['tieBreakerScore'] as int,
+              );
+              if (tbComp != 0) return tbComp;
               return (a['name'] as String).toLowerCase().compareTo(
                 (b['name'] as String).toLowerCase(),
               );
@@ -7141,9 +7384,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               );
             }
 
-            // Assign ranks (equal score = equal rank)
+            // Assign ranks (equal regularScore & tieBreakerScore = equal rank)
             for (int i = 0; i < rows.length; i++) {
-              if (i > 0 && rows[i]['score'] == rows[i - 1]['score']) {
+              if (i > 0 &&
+                  rows[i]['regularScore'] == rows[i - 1]['regularScore'] &&
+                  rows[i]['tieBreakerScore'] == rows[i - 1]['tieBreakerScore']) {
                 rows[i]['rank'] = rows[i - 1]['rank'];
               } else {
                 rows[i]['rank'] = i + 1;
@@ -7423,6 +7668,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             );
           },
         );
+      },
+    );
       },
     );
   }
