@@ -5613,11 +5613,11 @@ class _QuizScreenState extends State<QuizScreen> {
                       },
                       icon: const Icon(Icons.check_circle_rounded, size: 22),
                       label: const Text(
-                        "CONFIRM",
+                        "CONFIRM • VIEW FINAL TALLY",
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
+                          letterSpacing: 0.6,
                         ),
                       ),
                       style: ElevatedButton.styleFrom(

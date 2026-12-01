@@ -335,28 +335,62 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       final quizDoc = await _getQuizSession();
       if (quizDoc != null) {
         final scoresSnap = await quizDoc.reference.collection('scores').get();
+        final joinSnap =
+            await quizDoc.reference.collection('join_requests').get();
+        final Map<String, Map<String, dynamic>> joinById = {
+          for (final d in joinSnap.docs) d.id: d.data(),
+        };
         final tiedUids = List<String>.from(
           _quizData?['tieBreakerContestantUids'] ?? [],
         );
         String? winnerUid;
-        int highestScore = -1;
+        String? winnerName;
+        int highestRegularScore = -1;
+        int highestTieScore = -1;
         bool isBroken = false;
 
         for (final doc in scoresSnap.docs) {
           if (tiedUids.contains(doc.id)) {
-            final s = _getContestantEffectiveScore(doc.data(), uid: doc.id);
-            if (s > highestScore) {
-              highestScore = s;
+            final sData = doc.data();
+            final int tbScore =
+                int.tryParse(sData['tieBreakerScore']?.toString() ?? '') ??
+                int.tryParse(sData['tie_breaker_score']?.toString() ?? '') ??
+                0;
+            final int totalEff =
+                _getContestantEffectiveScore(sData, uid: doc.id);
+            final int regScore = (totalEff - tbScore) < 0 ? 0 : (totalEff - tbScore);
+
+            final bool isBetter = (regScore > highestRegularScore) ||
+                (regScore == highestRegularScore && tbScore > highestTieScore);
+            final bool isEqual =
+                regScore == highestRegularScore && tbScore == highestTieScore;
+
+            if (isBetter) {
+              highestRegularScore = regScore;
+              highestTieScore = tbScore;
               winnerUid = doc.id;
+              final jData = joinById[doc.id] ?? const <String, dynamic>{};
+              final rawTeam =
+                  (jData['teamName'] ?? sData['teamName'] ?? '').toString().trim();
+              final rawPersonal = (jData['realName'] ??
+                      jData['fullName'] ??
+                      jData['name'] ??
+                      sData['name'] ??
+                      '')
+                  .toString()
+                  .trim();
+              winnerName = rawTeam.isNotEmpty
+                  ? rawTeam
+                  : (rawPersonal.isNotEmpty ? rawPersonal : 'Contestant');
               isBroken = true;
-            } else if (s == highestScore) {
+            } else if (isEqual) {
               isBroken = false;
             }
           }
         }
 
         final batch = FirebaseFirestore.instance.batch();
-        batch.update(quizDoc.reference, {
+        final sessionUpdate = <String, dynamic>{
           'tieBreakerActive': false,
           'tieBreakerResolved': true,
           'tieBreakerEnded': true,
@@ -369,16 +403,27 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           'countdownActive': false,
           'readyCheckActive': false,
           'updatedAt': FieldValue.serverTimestamp(),
-        });
+        };
+        if (winnerUid != null && isBroken) {
+          sessionUpdate['tieBreakerWinnerUid'] = winnerUid;
+          if (winnerName != null && winnerName.isNotEmpty) {
+            sessionUpdate['tieBreakerWinnerName'] = winnerName;
+          }
+        } else {
+          sessionUpdate['tieBreakerWinnerUid'] = FieldValue.delete();
+          sessionUpdate['tieBreakerWinnerName'] = FieldValue.delete();
+        }
+        batch.update(quizDoc.reference, sessionUpdate);
 
         if (winnerUid != null && isBroken) {
-          final winnerScoreRef =
-              quizDoc.reference.collection('scores').doc(winnerUid);
-          batch.set(winnerScoreRef, {
-            'tieBreakerWon': true,
-            'tieBreakerResolved': true,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
+          for (final uid in tiedUids) {
+            final scoreRef = quizDoc.reference.collection('scores').doc(uid);
+            batch.set(scoreRef, {
+              'tieBreakerWon': uid == winnerUid,
+              'tieBreakerResolved': true,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          }
         }
 
         await batch.commit();

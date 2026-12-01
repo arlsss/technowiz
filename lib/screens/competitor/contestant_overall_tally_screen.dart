@@ -169,16 +169,19 @@ class _ContestantOverallTallyScreenState
                   sessionData['publishedWinners'] == true;
 
               // If Quiz Master starts a Tie Breaker for this contestant, immediately return to Quiz Screen
-              final isTieBreakerActive =
-                  sessionData['tieBreakerActive'] == true ||
-                  sessionData['isTieBreakerActive'] == true ||
-                  (sessionData['status']
-                          ?.toString()
-                          .toLowerCase()
-                          .contains('tie') ??
-                      false);
-              final isTieBreakerEnded =
-                  sessionData['tieBreakerEnded'] == true;
+              final bool isTieBreakerEnded =
+                  sessionData['tieBreakerEnded'] == true ||
+                  sessionData['tieBreakerResolved'] == true ||
+                  (sessionData['status']?.toString().toLowerCase() ==
+                      'tie_breaker_ended');
+              final bool isTieBreakerActive = !isTieBreakerEnded &&
+                  (sessionData['tieBreakerActive'] == true ||
+                      sessionData['isTieBreakerActive'] == true ||
+                      (sessionData['status']
+                              ?.toString()
+                              .toLowerCase()
+                              .contains('tie') ??
+                          false));
               final rawTieUids = sessionData['tieBreakerContestantUids'];
               final List<String> tieBreakerContestantUids = rawTieUids is List
                   ? rawTieUids.map((e) => e.toString()).toList()
@@ -469,8 +472,91 @@ class _ContestantOverallTallyScreenState
                                   p.tieBreakerPoints == myParticipant.tieBreakerPoints)
                               .toList()
                           : <_TallyParticipant>[];
-                      final bool isTiedWithMe =
-                          tiedWithMe.isNotEmpty || isTiedContestant;
+                      final bool isTiedWithMe = tiedWithMe.isNotEmpty ||
+                          (isTiedContestant && isTieBreakerActive);
+
+                      // Resolve the Tie Breaker Winner so all contestants immediately see
+                      // who won the tie breaker upon opening Final Tally.
+                      String? tbWinnerUid =
+                          sessionData['tieBreakerWinnerUid']?.toString().trim();
+                      if (tbWinnerUid != null && tbWinnerUid.isEmpty) {
+                        tbWinnerUid = null;
+                      }
+                      String tbWinnerName =
+                          (sessionData['tieBreakerWinnerName'] ?? '')
+                              .toString()
+                              .trim();
+                      int? tbWinnerRank;
+                      int tbWinnerPoints = 0;
+
+                      if (tbWinnerUid == null &&
+                          tieBreakerContestantUids.isNotEmpty) {
+                        // Fallback 1: explicit tieBreakerWon flag on score doc
+                        for (final uid in tieBreakerContestantUids) {
+                          if (scoreById[uid]?['tieBreakerWon'] == true) {
+                            tbWinnerUid = uid;
+                            break;
+                          }
+                        }
+                        // Fallback 2: unique highest tie-breaker score among tied contestants
+                        if (tbWinnerUid == null) {
+                          final tiedList = participants
+                              .where(
+                                (p) => tieBreakerContestantUids.contains(p.uid),
+                              )
+                              .toList();
+                          if (tiedList.length >= 2) {
+                            tiedList.sort((a, b) {
+                              final regCmp =
+                                  b.regularScore.compareTo(a.regularScore);
+                              if (regCmp != 0) return regCmp;
+                              return b.tieBreakerPoints
+                                  .compareTo(a.tieBreakerPoints);
+                            });
+                            final top = tiedList.first;
+                            final second = tiedList[1];
+                            if (top.tieBreakerPoints > 0 &&
+                                (top.regularScore > second.regularScore ||
+                                    top.tieBreakerPoints >
+                                        second.tieBreakerPoints)) {
+                              tbWinnerUid = top.uid;
+                            }
+                          }
+                        }
+                      }
+
+                      if (tbWinnerUid != null) {
+                        for (final p in participants) {
+                          if (p.uid == tbWinnerUid) {
+                            final resolvedName = p.isTeam &&
+                                    p.teamName.trim().isNotEmpty
+                                ? p.teamName.trim()
+                                : p.name.trim();
+                            if (tbWinnerName.isEmpty &&
+                                resolvedName.isNotEmpty) {
+                              tbWinnerName = resolvedName;
+                            }
+                            tbWinnerRank = p.rank;
+                            tbWinnerPoints = p.tieBreakerPoints;
+                            break;
+                          }
+                        }
+                      }
+
+                      final bool didIWinTieBreaker =
+                          tbWinnerUid != null &&
+                          tbWinnerUid == _currentUid &&
+                          (isTieBreakerEnded ||
+                              widget.fromTieBreakerEnd ||
+                              tbWinnerPoints > 0 ||
+                              scoreById[_currentUid]?['tieBreakerWon'] == true);
+                      final bool hasTieBreakerWinner =
+                          tbWinnerUid != null &&
+                          tbWinnerName.isNotEmpty &&
+                          (isTieBreakerEnded ||
+                              widget.fromTieBreakerEnd ||
+                              didIWinTieBreaker ||
+                              tbWinnerPoints > 0);
 
                       // Find other ties in tournament
                       final Map<int, List<_TallyParticipant>> rankGroups = {};
@@ -646,6 +732,17 @@ class _ContestantOverallTallyScreenState
                                             isTieBreakerInProgress,
                                         tieBreakerRankText: tieBreakerRankText,
                                         tieBreakerNames: tieBreakerNames,
+                                        hasTieBreakerWinner:
+                                            hasTieBreakerWinner,
+                                        didIWinTieBreaker: didIWinTieBreaker,
+                                        tieBreakerWinnerName: tbWinnerName,
+                                        tieBreakerWinnerRank: tbWinnerRank,
+                                        tieBreakerWinnerPoints:
+                                            didIWinTieBreaker &&
+                                                    effectiveTbPoints >
+                                                        tbWinnerPoints
+                                                ? effectiveTbPoints
+                                                : tbWinnerPoints,
                                       );
                                     },
                                   )
@@ -734,6 +831,11 @@ class _ContestantOverallTallyScreenState
     bool isTieBreakerInProgress = false,
     String tieBreakerRankText = '',
     List<String> tieBreakerNames = const [],
+    bool hasTieBreakerWinner = false,
+    bool didIWinTieBreaker = false,
+    String tieBreakerWinnerName = '',
+    int? tieBreakerWinnerRank,
+    int tieBreakerWinnerPoints = 0,
   }) {
     int levelPointsSum = 0;
     for (final pts in me.levelPoints.values) {
@@ -862,6 +964,36 @@ class _ContestantOverallTallyScreenState
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.5,
                               ),
+                            ),
+                          ),
+                        if (didIWinTieBreaker)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: primaryGreen,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.emoji_events_rounded,
+                                    size: 11, color: darkGreen),
+                                SizedBox(width: 3),
+                                Text(
+                                  "TIE BREAKER WINNER",
+                                  style: TextStyle(
+                                    color: darkGreen,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         if (isTiedWithMe)
@@ -1198,6 +1330,133 @@ class _ContestantOverallTallyScreenState
           // ==========================================
           // STATUS & TIE ANNOUNCEMENT BANNERS
           // ==========================================
+          if (hasTieBreakerWinner && !isTiedWithMe && !isTieBreakerInProgress) ...[
+            Builder(
+              builder: (_) {
+                final int? resolvedRank = tieBreakerWinnerRank;
+                final String rankLabel = resolvedRank != null
+                    ? (resolvedRank == 1
+                        ? '1st Place (Rank #1)'
+                        : resolvedRank == 2
+                            ? '2nd Place (Rank #2)'
+                            : resolvedRank == 3
+                                ? '3rd Place (Rank #3)'
+                                : 'Rank #$resolvedRank')
+                    : (tieBreakerRankText.isNotEmpty
+                        ? tieBreakerRankText
+                        : 'the tie-breaker spot');
+                final String ptSuffix = tieBreakerWinnerPoints > 0
+                    ? ' (+$tieBreakerWinnerPoints tie-breaker ${tieBreakerWinnerPoints == 1 ? 'pt' : 'pts'})'
+                    : '';
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: didIWinTieBreaker
+                          ? const [Color(0xFFECFDF5), Color(0xFFD1FAE5)]
+                          : const [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: didIWinTieBreaker
+                          ? primaryGreen
+                          : const Color(0xFFF59E0B),
+                      width: 1.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (didIWinTieBreaker
+                                ? primaryGreen
+                                : const Color(0xFFF59E0B))
+                            .withValues(alpha: 0.14),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: didIWinTieBreaker
+                              ? const Color(0xFFBBF7D0)
+                              : const Color(0xFFFDE68A),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.emoji_events_rounded,
+                          color: didIWinTieBreaker
+                              ? darkGreen
+                              : const Color(0xFFB45309),
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              didIWinTieBreaker
+                                  ? 'TIE BREAKER WINNER'
+                                  : 'TIE BREAKER RESULT',
+                              style: TextStyle(
+                                color: didIWinTieBreaker
+                                    ? darkGreen
+                                    : const Color(0xFF92400E),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              didIWinTieBreaker
+                                  ? 'Congratulations! You won the Tie Breaker!'
+                                  : '$tieBreakerWinnerName won the Tie Breaker!',
+                              style: TextStyle(
+                                color: didIWinTieBreaker
+                                    ? const Color(0xFF14532D)
+                                    : const Color(0xFF78350F),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              didIWinTieBreaker
+                                  ? 'You secured $rankLabel$ptSuffix.'
+                                  : (isTiedContestant
+                                      ? '$tieBreakerWinnerName secured $rankLabel$ptSuffix. You finished at Rank #${me.rank}.'
+                                      : '$tieBreakerWinnerName secured $rankLabel$ptSuffix.'),
+                              style: TextStyle(
+                                color: didIWinTieBreaker
+                                    ? const Color(0xFF166534)
+                                    : const Color(0xFF92400E),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
           if (isTiedWithMe)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
