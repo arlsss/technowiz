@@ -1268,13 +1268,31 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         ? descriptionValue.toString().trim()
         : 'No description provided';
 
+    final String normalizedStatus = status
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_')
+        .replaceAll(' ', '_');
+    final bool isTieBreakerEnded =
+        data['tieBreakerEnded'] == true ||
+        data['tieBreakerResolved'] == true ||
+        normalizedStatus == 'tie_breaker_ended';
+    final bool isTieBreakerOngoing =
+        !isTieBreakerEnded &&
+        (data['tieBreakerActive'] == true ||
+            normalizedStatus.contains('tie_breaker') ||
+            normalizedStatus.contains('tiebreaker') ||
+            normalizedStatus == 'tie');
+
     final bool isOngoing =
         status == 'active' || status == 'ongoing' || status == 'started';
     final bool isCountdown = status == 'countdown';
     final bool isLevelPause = status == 'level_pause';
     final bool isReview = status == 'contest_review';
 
-    final String statusLabel = !published
+    final String statusLabel = isTieBreakerOngoing
+        ? 'ONGOING TIE BREAKER'
+        : !published
         ? 'QUIZ DRAFT'
         : isOngoing
         ? 'QUIZ ONGOING'
@@ -1286,7 +1304,9 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         ? 'CONTEST REVIEW'
         : 'QUIZ AVAILABLE';
 
-    final Color statusColor = !published
+    final Color statusColor = isTieBreakerOngoing
+        ? const Color(0xFFD97706)
+        : !published
         ? Colors.grey
         : isOngoing
         ? primaryGreen
@@ -1298,7 +1318,9 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         ? const Color(0xFF7E22CE)
         : primaryGreen;
 
-    final Color statusBg = !published
+    final Color statusBg = isTieBreakerOngoing
+        ? const Color(0xFFFEF3C7)
+        : !published
         ? Colors.grey.shade100
         : isOngoing
         ? const Color(0xFFE8FBEF)
@@ -1310,7 +1332,9 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         ? const Color(0xFFF3E8FF)
         : const Color(0xFFE8FBEF);
 
-    final IconData statusIcon = isOngoing
+    final IconData statusIcon = isTieBreakerOngoing
+        ? Icons.balance_rounded
+        : isOngoing
         ? Icons.sensors_rounded
         : isCountdown
         ? Icons.timer_outlined

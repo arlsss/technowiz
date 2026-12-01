@@ -1209,7 +1209,15 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
   // ============================================================
 
-  String getStatusText(String status, {String? eventStatus}) {
+  String getStatusText(
+    String status, {
+    String? eventStatus,
+    bool isTieBreakerOngoing = false,
+  }) {
+    if (isTieBreakerOngoing) {
+      return "Ongoing Tie Breaker";
+    }
+
     final normalizedEventStatus = (eventStatus ?? '').trim().toLowerCase();
 
     // Prefer the event's explicit status when it indicates preparation.
@@ -1246,7 +1254,10 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
   // ============================================================
 
-  Color getStatusColor(String status) {
+  Color getStatusColor(String status, {bool isTieBreakerOngoing = false}) {
+    if (isTieBreakerOngoing) {
+      return const Color(0xFFD97706);
+    }
     switch (status) {
       case 'active':
       case 'countdown':
@@ -1323,6 +1334,38 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
               .toString()
               .trim()
               .toLowerCase();
+          final String normalizedStatus = status
+              .trim()
+              .toLowerCase()
+              .replaceAll('-', '_')
+              .replaceAll(' ', '_');
+          final bool isTieBreakerEnded =
+              quizData['tieBreakerEnded'] == true ||
+              quizData['tieBreakerResolved'] == true ||
+              normalizedStatus == 'tie_breaker_ended';
+          final bool isTieBreakerOngoing =
+              !isTieBreakerEnded &&
+              (quizData['tieBreakerActive'] == true ||
+                  normalizedStatus.contains('tie_breaker') ||
+                  normalizedStatus.contains('tiebreaker') ||
+                  normalizedStatus == 'tie');
+          final rawTieNames = quizData['tieBreakerContestantNames'];
+          final List<String> tieBreakerNames = rawTieNames is List
+              ? rawTieNames
+                    .map((e) => e.toString().trim())
+                    .where((s) => s.isNotEmpty)
+                    .toList()
+              : const [];
+          final rawTieUids = quizData['tieBreakerContestantUids'];
+          final List<String> tieBreakerUids = rawTieUids is List
+              ? rawTieUids.map((e) => e.toString()).toList()
+              : const [];
+          final String currentUid =
+              FirebaseAuth.instance.currentUser?.uid ?? '';
+          final bool isMyTieBreaker =
+              isTieBreakerOngoing &&
+              currentUid.isNotEmpty &&
+              tieBreakerUids.contains(currentUid);
 
           // ======================================================
 
@@ -1360,7 +1403,8 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
           // Show the dialog whenever Firestore has an active, identified
           // readiness round. Do not let a stale readyCheckType='level' value
           // suppress the initial START QUIZ EVENT confirmation on contestants.
-          if (hasValidReadyCheck &&
+          if (!isTieBreakerOngoing &&
+              hasValidReadyCheck &&
               _lastReadyCheckShown != readyCheckId &&
               !_readyDialogBusy) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1688,7 +1732,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
                         child: Column(
                           children: [
-                            if (status == 'waiting')
+                            if (status == 'waiting' && !isTieBreakerOngoing)
                               ValueListenableBuilder<bool>(
                                 valueListenable: _joinConfirmationVisible,
                                 builder: (context, visible, child) {
@@ -1886,6 +1930,125 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                       // card and the Participants Guidelines card.
                       const SizedBox(height: 12),
 
+                      if (isTieBreakerOngoing) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                              width: 1.5,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1AF59E0B),
+                                blurRadius: 12,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF59E0B)
+                                          .withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Icon(
+                                      Icons.balance_rounded,
+                                      color: Color(0xFFD97706),
+                                      size: 26,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          "ONGOING TIE BREAKER",
+                                          style: TextStyle(
+                                            color: Color(0xFFB45309),
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.4,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          tieBreakerNames.isNotEmpty
+                                              ? "A tie breaker round is currently ongoing (${tieBreakerNames.join(' vs ')})."
+                                              : "A tie breaker round is currently ongoing. Please wait for the result.",
+                                          style: const TextStyle(
+                                            color: Color(0xFF92400E),
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.35,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (isMyTieBreaker) ...[
+                                const SizedBox(height: 14),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 46,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () async {
+                                      await _saveQuizScreenPage();
+                                      if (!mounted || !context.mounted) return;
+                                      Navigator.pushReplacement(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => QuizScreen(
+                                            quizCode: widget.quizCode,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      size: 20,
+                                    ),
+                                    label: const Text(
+                                      "ENTER TIE BREAKER",
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFD97706),
+                                      foregroundColor: Colors.white,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+
                       // Event details remain visible while the participant waits.
                       _eventDetailsCard(quizData, status),
 
@@ -1907,7 +2070,10 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                           borderRadius: BorderRadius.circular(20),
 
                           border: Border.all(
-                            color: getStatusColor(status).withValues(alpha: 0.25),
+                            color: getStatusColor(
+                              status,
+                              isTieBreakerOngoing: isTieBreakerOngoing,
+                            ).withValues(alpha: 0.25),
                           ),
 
                           boxShadow: const [
@@ -1929,13 +2095,18 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                               height: 58,
 
                               decoration: BoxDecoration(
-                                color: getStatusColor(status).withValues(alpha: 0.10),
+                                color: getStatusColor(
+                                  status,
+                                  isTieBreakerOngoing: isTieBreakerOngoing,
+                                ).withValues(alpha: 0.10),
 
                                 borderRadius: BorderRadius.circular(17),
                               ),
 
                               child: Icon(
-                                status == 'active'
+                                isTieBreakerOngoing
+                                    ? Icons.balance_rounded
+                                    : status == 'active'
                                     ? Icons.play_arrow_rounded
                                     : status == 'countdown'
                                     ? Icons.hourglass_top_rounded
@@ -1945,7 +2116,10 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                                     ? Icons.emoji_events_rounded
                                     : Icons.hourglass_top_rounded,
 
-                                color: getStatusColor(status),
+                                color: getStatusColor(
+                                  status,
+                                  isTieBreakerOngoing: isTieBreakerOngoing,
+                                ),
 
                                 size: 30,
                               ),
@@ -1963,6 +2137,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                                       status,
                                       eventStatus: quizData['eventStatus']
                                           ?.toString(),
+                                      isTieBreakerOngoing: isTieBreakerOngoing,
                                     ),
 
                                     style: TextStyle(
@@ -1970,14 +2145,22 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
                                       fontWeight: FontWeight.bold,
 
-                                      color: getStatusColor(status),
+                                      color: getStatusColor(
+                                        status,
+                                        isTieBreakerOngoing:
+                                            isTieBreakerOngoing,
+                                      ),
                                     ),
                                   ),
 
                                   const SizedBox(height: 5),
 
                                   Text(
-                                    status == 'active'
+                                    isTieBreakerOngoing
+                                        ? (tieBreakerNames.isNotEmpty
+                                              ? "Ongoing Tie Breaker between ${tieBreakerNames.join(' vs ')}. Please wait."
+                                              : "A tie breaker round is currently ongoing. Please wait.")
+                                        : status == 'active'
                                         ? "The Quiz Event is now in progress."
                                         : status == 'countdown'
                                         ? "Please get ready. The Quiz Event is about to begin."
