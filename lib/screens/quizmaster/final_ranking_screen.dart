@@ -633,6 +633,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         'rankLevel': level,
       }, SetOptions(merge: true));
 
+      // Mark contestant as rejoined/proceeding for this level, but do NOT
+      // publish contestantDecision yet — wait until Quiz Master clicks
+      // START NEXT LEVEL so the Proceed page appears at the same time for all.
       batch.set(
         sessionRef.collection('join_requests').doc(contestantId),
         {
@@ -648,16 +651,15 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
           'eliminatedLevel': FieldValue.delete(),
           'ready': false,
           'readyResponded': false,
-          'contestantDecision': 'proceeding',
-          'decisionLevel': level,
+          'contestantDecision': FieldValue.delete(),
+          'decisionLevel': FieldValue.delete(),
+          'decisionMessage': FieldValue.delete(),
+          'decisionAt': FieldValue.delete(),
           'nextLevel': level + 1,
           'rank': rank,
           'levelRank': rank,
           'currentRank': rank,
           'rankLevel': level,
-          'decisionMessage':
-              'Congratulations! You will be proceeding to Level ${level + 1}!',
-          'decisionAt': FieldValue.serverTimestamp(),
           'eliminationConfirmed': false,
         },
         SetOptions(merge: true),
