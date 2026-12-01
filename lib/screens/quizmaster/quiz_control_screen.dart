@@ -861,7 +861,12 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         restoredCountdown = savedCountdown.toInt().clamp(0, 3).toInt();
       }
 
-      if (savedTimer is num) {
+      final savedPausedRem = quizData['pausedRemainingSeconds'];
+      if (restoredStatus == 'paused' &&
+          savedPausedRem is num &&
+          savedPausedRem.toInt() > 0) {
+        restoredTimer = savedPausedRem.toInt();
+      } else if (savedTimer is num) {
         final timerValue = savedTimer.toInt();
         if (timerValue >= 0) {
           restoredTimer = timerValue;
@@ -1470,6 +1475,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           'countdown': 0,
           'countdownActive': false,
           'timer': configuredSeconds,
+          'pausedRemainingSeconds': FieldValue.delete(),
+          'manuallyPaused': false,
           'startedAt': FieldValue.serverTimestamp(),
         });
       } catch (_) {
@@ -1729,7 +1736,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         }
 
         try {
-          _updateSession({'timer': 0});
+          _updateSession({
+            'timer': 0,
+            'pausedRemainingSeconds': FieldValue.delete(),
+            'manuallyPaused': false,
+          });
         } catch (_) {}
 
         return;
@@ -1752,22 +1763,28 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   // ============================================================
 
   Future<void> _pauseQuiz() async {
+    if (_isFinished || _status == 'paused' || _secondsLeft <= 0) return;
+
     _timer?.cancel();
+    final int pausedSeconds = _secondsLeft;
+
+    if (mounted) {
+      setState(() {
+        _status = 'paused';
+        _isRunning = false;
+        _isManuallyPaused = true;
+        _secondsLeft = pausedSeconds;
+      });
+    }
 
     await _updateSession({
       'status': 'paused',
-      'timer': _secondsLeft,
+      'timer': pausedSeconds,
+      'pausedRemainingSeconds': pausedSeconds,
+      'pausedAt': FieldValue.serverTimestamp(),
       'currentQuestion': _currentQuestion,
       'currentLevel': _currentLevel,
       'manuallyPaused': true,
-    });
-
-    if (!mounted) return;
-
-    setState(() {
-      _status = 'paused';
-      _isRunning = false;
-      _isManuallyPaused = true;
     });
   }
 
@@ -1788,18 +1805,21 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       }
 
       final data = quizDoc.data() ?? <String, dynamic>{};
+      final rawPaused = data['pausedRemainingSeconds'];
       final rawTimer = data['timer'];
-      var remaining = rawTimer is num ? rawTimer.toInt() : _secondsLeft;
+      var remaining = _secondsLeft > 0
+          ? _secondsLeft
+          : (rawPaused is num && rawPaused.toInt() > 0
+              ? rawPaused.toInt()
+              : (rawTimer is num ? rawTimer.toInt() : 0));
       if (remaining <= 0) {
-        remaining = _secondsLeft > 0
-            ? _secondsLeft
-            : await _getLevelTimerSeconds(
-                _currentLevel,
-                questionData: _questions.length > _currentQuestion
-                    ? (_questions[_currentQuestion].data()
-                        as Map<String, dynamic>?)
-                    : null,
-              );
+        remaining = await _getLevelTimerSeconds(
+          _currentLevel,
+          questionData: _questions.length > _currentQuestion
+              ? (_questions[_currentQuestion].data()
+                  as Map<String, dynamic>?)
+              : null,
+        );
       }
 
       final String? currentQId =
@@ -1810,6 +1830,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       await quizDoc.reference.update({
         'status': 'active',
         'timer': remaining,
+        'pausedRemainingSeconds': FieldValue.delete(),
+        'startedAt': FieldValue.serverTimestamp(),
+        'resumedAt': FieldValue.serverTimestamp(),
+        'resumeCount': FieldValue.increment(1),
         'currentQuestion': _currentQuestion,
         if (currentQId != null) ...{
           'currentQuestionId': currentQId,
@@ -7966,6 +7990,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                     color: Colors.red,
                                     enabled: !_isFinished &&
                                         !_isFinishingQuiz &&
+                                        !isPaused &&
                                         !isCountdown &&
                                         !_contestReviewActive &&
                                         !(_isRunning && _secondsLeft > 0),

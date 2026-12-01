@@ -731,6 +731,11 @@ class _QuizScreenState extends State<QuizScreen> {
   // Used to restart the question timer from the remaining seconds
   // when the Quiz Master resumes.
   bool wasPaused = false;
+  int _pausedRemainingSeconds = 0;
+  int? _lastHandledResumeCount;
+  DateTime? _localResumeStartedAt;
+  int _localResumeQuestionIndex = -1;
+  int _localResumeInitialSeconds = 0;
 
   // ==========================================================
   // RESULT STATE
@@ -1706,6 +1711,14 @@ class _QuizScreenState extends State<QuizScreen> {
         return;
       }
 
+      // Never tick or auto-timeout while the quiz is manually paused.
+      if (wasPaused ||
+          _latestQuizData['status']?.toString().toLowerCase() == 'paused' ||
+          _latestQuizData['manuallyPaused'] == true) {
+        timer.cancel();
+        return;
+      }
+
       if (timeLeft > 0) {
         setState(() {
           timeLeft--;
@@ -2579,6 +2592,13 @@ class _QuizScreenState extends State<QuizScreen> {
     bool timedOut = false,
   }) async {
     if (answered || submitting) {
+      return;
+    }
+
+    if (timedOut &&
+        (wasPaused ||
+            _latestQuizData['status']?.toString().toLowerCase() == 'paused' ||
+            _latestQuizData['manuallyPaused'] == true)) {
       return;
     }
 
@@ -9836,14 +9856,109 @@ class _QuizScreenState extends State<QuizScreen> {
           // Quiz Master writes the configured level duration to the session
           // when the synchronized countdown finishes. A zero timer means
           // the question has not started yet.
+          final bool isManuallyPaused =
+              status == 'paused' || quizData['manuallyPaused'] == true;
           final rawSessionTimer =
               int.tryParse(quizData['timer']?.toString() ?? '0') ?? 0;
+          final rawPausedRemaining =
+              int.tryParse(
+                quizData['pausedRemainingSeconds']?.toString() ?? '0',
+              ) ??
+              0;
+          final int resumeCount =
+              int.tryParse(quizData['resumeCount']?.toString() ?? '0') ?? 0;
+          _lastHandledResumeCount ??= resumeCount;
           final rawStartedAt = quizData['startedAt'];
+
+          final bool justResumed =
+              status == 'active' &&
+              !isManuallyPaused &&
+              (wasPaused || resumeCount > _lastHandledResumeCount!);
+
           // Calculate the live remaining time from the shared Firestore start
-          // timestamp. This avoids giving contestants a fresh full timer when
-          // their active snapshot arrives a few seconds after Quiz Control.
+          // timestamp, while keeping manual pause/resume exact and immune to
+          // server-vs-device clock skew.
           final int sessionTimer;
-          if (status == 'active' &&
+          if (isManuallyPaused) {
+            timer?.cancel();
+            wasPaused = true;
+            final int savedRem = rawPausedRemaining > 0
+                ? rawPausedRemaining
+                : (rawSessionTimer > 0 ? rawSessionTimer : timeLeft);
+            if (savedRem > 0) {
+              _pausedRemainingSeconds = savedRem;
+              timeLeft = savedRem;
+            }
+            sessionTimer = _pausedRemainingSeconds > 0
+                ? _pausedRemainingSeconds
+                : rawSessionTimer;
+          } else if (justResumed) {
+            wasPaused = false;
+            _lastHandledResumeCount = resumeCount;
+            final int resumeSeconds = rawSessionTimer > 0
+                ? rawSessionTimer
+                : (_pausedRemainingSeconds > 0
+                      ? _pausedRemainingSeconds
+                      : timeLeft);
+            _localResumeStartedAt = DateTime.now();
+            _localResumeQuestionIndex = currentQuestion;
+            _localResumeInitialSeconds = resumeSeconds;
+            sessionTimer = resumeSeconds;
+            if (resumeSeconds > 0) {
+              timeLeft = resumeSeconds;
+            }
+            // If an auto-timeout raced with pause before the contestant ever
+            // submitted an answer, restore the question screen on resume.
+            if (resumeSeconds > 0 &&
+                currentAnswerTimedOut &&
+                (selectedAnswer == null || selectedAnswer!.trim().isEmpty)) {
+              answered = false;
+              resultRevealed = false;
+              currentAnswerTimedOut = false;
+              final uidToClean = FirebaseAuth.instance.currentUser?.uid;
+              if (uidToClean != null && uidToClean.isNotEmpty) {
+                final respId = _getResponseDocId(
+                  currentQuestion,
+                  isTieBreaker: isTieBreakerActive,
+                );
+                final respRef = FirebaseFirestore.instance
+                    .collection('quiz_sessions')
+                    .doc(widget.quizCode)
+                    .collection('answers')
+                    .doc(uidToClean)
+                    .collection('responses')
+                    .doc(respId);
+                respRef.get().then((doc) {
+                  final d = doc.data();
+                  if (doc.exists &&
+                      d != null &&
+                      d['timedOut'] == true &&
+                      (d['selectedAnswer']?.toString().trim().isEmpty ?? true)) {
+                    respRef.delete().catchError((_) {});
+                  }
+                }).catchError((_) {});
+              }
+            }
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              if (!answered && !resultRevealed && resumeSeconds > 0) {
+                startTimer(startFrom: resumeSeconds);
+                timerStartedForQuestion = currentQuestion;
+              }
+            });
+          } else if (status == 'active' &&
+              _localResumeStartedAt != null &&
+              _localResumeQuestionIndex == currentQuestion &&
+              rawSessionTimer > 0) {
+            final elapsedSeconds = DateTime.now()
+                .difference(_localResumeStartedAt!)
+                .inSeconds
+                .clamp(0, _localResumeInitialSeconds)
+                .toInt();
+            sessionTimer = (_localResumeInitialSeconds - elapsedSeconds)
+                .clamp(0, _localResumeInitialSeconds)
+                .toInt();
+          } else if (status == 'active' &&
               rawStartedAt is Timestamp &&
               rawSessionTimer > 0) {
             final elapsedSeconds = DateTime.now()
@@ -10017,6 +10132,8 @@ class _QuizScreenState extends State<QuizScreen> {
 
           // If sessionTimer reaches 0 during an active question, ensure result is revealed immediately
           if (status == 'active' &&
+              !isManuallyPaused &&
+              !justResumed &&
               sessionTimer <= 0 &&
               !readyCheckActive &&
               !countdownActive) {
@@ -10024,7 +10141,13 @@ class _QuizScreenState extends State<QuizScreen> {
               resultRevealed = true;
             } else if (!answered && !submitting) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && !answered && !submitting) {
+                if (mounted &&
+                    !answered &&
+                    !submitting &&
+                    !wasPaused &&
+                    _latestQuizData['status']?.toString().toLowerCase() ==
+                        'active' &&
+                    _latestQuizData['manuallyPaused'] != true) {
                   saveAnswer(currentQuestion, "", timedOut: true);
                 }
               });
@@ -10072,6 +10195,11 @@ class _QuizScreenState extends State<QuizScreen> {
 
             timer?.cancel();
             timerStartedForQuestion = -1;
+            wasPaused = false;
+            _pausedRemainingSeconds = 0;
+            _localResumeStartedAt = null;
+            _localResumeQuestionIndex = -1;
+            _localResumeInitialSeconds = 0;
 
             // New question: clear the old "confirmed" flag in Firestore.
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -10289,27 +10417,11 @@ class _QuizScreenState extends State<QuizScreen> {
           // resumes, the timer continues from the remaining seconds.
           // ==================================================
 
-          if (status == "paused") {
+          if (isManuallyPaused) {
             timer?.cancel();
             wasPaused = true;
 
             return pausedScreen();
-          }
-
-          if (wasPaused && status == "active") {
-            wasPaused = false;
-
-            final remaining =
-                int.tryParse(quizData['timer']?.toString() ?? '') ?? timeLeft;
-
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-
-              // Continue only if the result is not revealed yet.
-              if (!resultRevealed) {
-                startTimer(startFrom: remaining);
-              }
-            });
           }
 
           // ==================================================
@@ -10445,6 +10557,13 @@ class _QuizScreenState extends State<QuizScreen> {
 
             timer?.cancel();
             timerStartedForQuestion = -1;
+            if (!justResumed) {
+              wasPaused = false;
+              _pausedRemainingSeconds = 0;
+              _localResumeStartedAt = null;
+              _localResumeQuestionIndex = -1;
+              _localResumeInitialSeconds = 0;
+            }
 
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
