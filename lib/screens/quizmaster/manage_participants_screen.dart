@@ -27,7 +27,6 @@ class ManageParticipantsScreen extends StatefulWidget {
 
 class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
   final Set<int> _hoveredBottomItems = <int>{};
-  final Map<String, String> _nameCache = {};
 
   String? _selectedQuizCode;
   bool _showHistory = false;
@@ -176,127 +175,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
     return info;
   }
 
-
-  // ============================================================
-  // REMOVE PARTICIPANT
-  // ============================================================
-  Future<void> _removeParticipant(
-    BuildContext context,
-    String quizCode,
-    String uid,
-    String participantName,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.person_remove_rounded,
-                  color: Colors.red.shade700,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Remove Participant?',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E293B),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            'Are you sure you want to remove "$participantName" from this quiz?\n\n'
-            'They will be removed from this session.',
-            style: const TextStyle(
-              fontSize: 13,
-              color: Color(0xFF475569),
-              height: 1.4,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text(
-                'CANCEL',
-                style: TextStyle(
-                  color: Colors.grey,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            ElevatedButton.icon(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red.shade600,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-              ),
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-              label: const Text(
-                'REMOVE',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmed != true) return;
-
-    try {
-      final firestore = FirebaseFirestore.instance;
-      final quizRef = firestore.collection('quiz_sessions').doc(quizCode);
-      final batch = firestore.batch();
-
-      batch.delete(quizRef.collection('join_requests').doc(uid));
-      batch.delete(quizRef.collection('participants').doc(uid));
-      batch.delete(quizRef.collection('scores').doc(uid));
-
-      await batch.commit();
-
-      _nameCache.remove(uid);
-
-      if (!context.mounted) return;
-
-      showQuizMasterTopNotification(
-        context,
-        '$participantName has been removed from this quiz.',
-        isWarning: true,
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-
-      showQuizMasterTopNotification(
-        context,
-        'Unable to remove participant: $e',
-        isError: true,
-      );
-    }
-  }
 
   // ============================================================
   // HERO CARD
@@ -1654,53 +1532,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                         ],
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // REMOVE BUTTON
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => _removeParticipant(
-                      context,
-                      effectiveCode,
-                      uid,
-                      name,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: Colors.red.withValues(alpha: 0.22),
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.delete_outline_rounded,
-                            color: Colors.red,
-                            size: 16,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Remove',
-                            style: TextStyle(
-                              color: Colors.red,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
               ],
