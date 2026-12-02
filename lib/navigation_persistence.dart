@@ -222,6 +222,20 @@ class CompetitorNavPersistence {
   static const String quizLevelKey = 'contestant_current_quiz_level';
   static const String currentLeaderboardSessionKey =
       'contestant_current_leaderboard_session';
+  static const String pageBeforeProfileKey = 'contestant_page_before_profile';
+  static const String leaderboardSelectedSessionKey =
+      'contestant_leaderboard_selected_session';
+  static const String leaderboardSelectedLevelKey =
+      'contestant_leaderboard_selected_level';
+  static const String badgesCategoryKey = 'contestant_badges_category';
+  static const String historyScoreFilterKey = 'contestant_history_score_filter';
+  static const String historyScoreLevelKey = 'contestant_history_score_level';
+  static const String historyScoreQuizKey = 'contestant_history_score_quiz';
+  static const String tallyFromTieBreakerEndKey =
+      'contestant_tally_from_tie_breaker_end';
+  static const String tallyFromDashboardKey = 'contestant_tally_from_dashboard';
+  static const String tallyShowBackButtonKey =
+      'contestant_tally_show_back_button';
 
   /// Saves the current Competitor page and any optional quiz parameters.
   static Future<void> savePage(
@@ -239,6 +253,9 @@ class CompetitorNavPersistence {
         await prefs.remove(quizCodeKey);
         await prefs.remove(quizTitleKey);
         await prefs.remove(quizLevelKey);
+        await prefs.remove(tallyFromTieBreakerEndKey);
+        await prefs.remove(tallyFromDashboardKey);
+        await prefs.remove(tallyShowBackButtonKey);
       } else {
         if (quizCode != null && quizCode.isNotEmpty) {
           await prefs.setString(quizCodeKey, quizCode);
@@ -253,6 +270,101 @@ class CompetitorNavPersistence {
     } catch (_) {}
   }
 
+  /// Saves Overall Tally route flags so browser refresh restores the exact view.
+  static Future<void> saveOverallTally({
+    required String quizCode,
+    int? currentLevel,
+    bool fromTieBreakerEnd = false,
+    bool fromDashboard = false,
+    bool showBackButton = false,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(lastPageKey, 'overall_tally');
+      if (quizCode.trim().isNotEmpty) {
+        await prefs.setString(quizCodeKey, quizCode.trim());
+      }
+      if (currentLevel != null) {
+        await prefs.setInt(quizLevelKey, currentLevel);
+      } else {
+        await prefs.remove(quizLevelKey);
+      }
+      await prefs.setBool(tallyFromTieBreakerEndKey, fromTieBreakerEnd);
+      await prefs.setBool(tallyFromDashboardKey, fromDashboard);
+      await prefs.setBool(tallyShowBackButtonKey, showBackButton);
+    } catch (_) {}
+  }
+
+  static Future<void> saveProfileReturnPage(String page) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(pageBeforeProfileKey, page);
+    } catch (_) {}
+  }
+
+  static Future<void> saveLeaderboardSelection({
+    String? sessionId,
+    int? level,
+    bool clearLevel = false,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (sessionId != null && sessionId.trim().isNotEmpty) {
+        await prefs.setString(leaderboardSelectedSessionKey, sessionId.trim());
+      }
+      if (clearLevel || level == null) {
+        await prefs.remove(leaderboardSelectedLevelKey);
+      } else {
+        await prefs.setInt(leaderboardSelectedLevelKey, level);
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> saveBadgesCategory(String category) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(badgesCategoryKey, category);
+    } catch (_) {}
+  }
+
+  static Future<void> saveHistoryScoreFilters({
+    required String quizCode,
+    required String filter,
+    int? selectedLevel,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(historyScoreQuizKey, quizCode.trim());
+      await prefs.setString(historyScoreFilterKey, filter);
+      if (selectedLevel != null) {
+        await prefs.setInt(historyScoreLevelKey, selectedLevel);
+      } else {
+        await prefs.remove(historyScoreLevelKey);
+      }
+    } catch (_) {}
+  }
+
+  static Future<String?> getString(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final val = prefs.getString(key);
+      return (val == null || val.trim().isEmpty) ? null : val.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int?> getInt(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      return prefs.getInt(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Clears quiz-specific parameters while leaving the current page intact.
   static Future<void> clearQuizParams() async {
     try {
@@ -260,6 +372,9 @@ class CompetitorNavPersistence {
       await prefs.remove(quizCodeKey);
       await prefs.remove(quizTitleKey);
       await prefs.remove(quizLevelKey);
+      await prefs.remove(tallyFromTieBreakerEndKey);
+      await prefs.remove(tallyFromDashboardKey);
+      await prefs.remove(tallyShowBackButtonKey);
     } catch (_) {}
   }
 
@@ -283,6 +398,16 @@ class CompetitorNavPersistence {
       await prefs.remove(quizTitleKey);
       await prefs.remove(quizLevelKey);
       await prefs.remove(currentLeaderboardSessionKey);
+      await prefs.remove(pageBeforeProfileKey);
+      await prefs.remove(leaderboardSelectedSessionKey);
+      await prefs.remove(leaderboardSelectedLevelKey);
+      await prefs.remove(badgesCategoryKey);
+      await prefs.remove(historyScoreFilterKey);
+      await prefs.remove(historyScoreLevelKey);
+      await prefs.remove(historyScoreQuizKey);
+      await prefs.remove(tallyFromTieBreakerEndKey);
+      await prefs.remove(tallyFromDashboardKey);
+      await prefs.remove(tallyShowBackButtonKey);
     } catch (_) {}
     await AuthNavPersistence.clearSession();
   }

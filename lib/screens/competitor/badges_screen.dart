@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../../navigation_persistence.dart';
 
 /// Model representing a single competitor badge
 class BadgeItem {
@@ -85,7 +86,27 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
   @override
   void initState() {
     super.initState();
+    _restoreSavedCategory();
     _loadUserBadges();
+  }
+
+  Future<void> _restoreSavedCategory() async {
+    final saved = await CompetitorNavPersistence.getString(
+      CompetitorNavPersistence.badgesCategoryKey,
+    );
+    const valid = {
+      'All',
+      'Rankings',
+      'Mastery',
+      'Milestones',
+      'Prestige',
+      'Unlocked',
+    };
+    if (saved != null && valid.contains(saved) && mounted) {
+      setState(() {
+        _selectedCategory = saved;
+      });
+    }
   }
 
   Future<void> _loadUserBadges() async {
@@ -1359,6 +1380,7 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
         setState(() {
           _selectedCategory = category;
         });
+        CompetitorNavPersistence.saveBadgesCategory(category);
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),

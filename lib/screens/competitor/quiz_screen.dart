@@ -49,6 +49,10 @@ class _QuizScreenState extends State<QuizScreen> {
       'contestant_last_proceeded_level_${widget.quizCode}';
   String get _contestantNextInstructionsLevelKey =>
       'contestant_next_instructions_level_${widget.quizCode}';
+  String get _contestantCongratsTabKey =>
+      'contestant_quiz_congrats_tab_${widget.quizCode}';
+  String get _contestantTieBreakerSpectatorTabKey =>
+      'contestant_quiz_tb_spectator_tab_${widget.quizCode}';
 
   int? _lastProceededDecisionLevel;
   bool _hasExitedToDashboard = false;
@@ -134,7 +138,9 @@ class _QuizScreenState extends State<QuizScreen> {
     );
 
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const CompetitorDashboard()),
+      MaterialPageRoute<void>(
+        builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+      ),
       (route) => false,
     );
   }
@@ -693,6 +699,8 @@ class _QuizScreenState extends State<QuizScreen> {
     final savedInstructionsLevel = prefs.getInt(
       _contestantNextInstructionsLevelKey,
     );
+    final savedCongratsTab = prefs.getInt(_contestantCongratsTabKey);
+    final savedSpectatorTab = prefs.getInt(_contestantTieBreakerSpectatorTabKey);
 
     if (!mounted) return;
 
@@ -706,7 +714,22 @@ class _QuizScreenState extends State<QuizScreen> {
       if (savedInstructionsLevel != null && savedInstructionsLevel > 1) {
         _nextLevelInstructionsLevel = savedInstructionsLevel;
       }
+      if (savedCongratsTab != null &&
+          (savedCongratsTab == 0 || savedCongratsTab == 1)) {
+        _finishedCongratulationsTabIndex = savedCongratsTab;
+      }
+      if (savedSpectatorTab != null &&
+          (savedSpectatorTab == 0 || savedSpectatorTab == 1)) {
+        _tieBreakerSpectatorTabIndex = savedSpectatorTab;
+      }
     });
+  }
+
+  Future<void> _saveQuizTabIndex(String key, int index) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(key, index);
+    } catch (_) {}
   }
 
   Future<void> _clearQuizScreenPersistence() async {
@@ -719,6 +742,8 @@ class _QuizScreenState extends State<QuizScreen> {
     await prefs.remove('contestant_quiz_confirmed_question');
     await prefs.remove(_contestantLastProceededLevelKey);
     await prefs.remove(_contestantNextInstructionsLevelKey);
+    await prefs.remove(_contestantCongratsTabKey);
+    await prefs.remove(_contestantTieBreakerSpectatorTabKey);
     await prefs.remove('contestant_last_proceeded_level');
     await prefs.remove('contestant_next_instructions_level');
     await prefs.setString(_contestantLastPageKey, 'dashboard');
@@ -3778,6 +3803,10 @@ class _QuizScreenState extends State<QuizScreen> {
                                             () => _tieBreakerSpectatorTabIndex =
                                                 0,
                                           );
+                                          _saveQuizTabIndex(
+                                            _contestantTieBreakerSpectatorTabKey,
+                                            0,
+                                          );
                                         }
                                       },
                                       child: AnimatedContainer(
@@ -3849,6 +3878,10 @@ class _QuizScreenState extends State<QuizScreen> {
                                           setState(
                                             () => _tieBreakerSpectatorTabIndex =
                                                 1,
+                                          );
+                                          _saveQuizTabIndex(
+                                            _contestantTieBreakerSpectatorTabKey,
+                                            1,
                                           );
                                         }
                                       },
@@ -5560,13 +5593,13 @@ class _QuizScreenState extends State<QuizScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: () {
+                      onPressed: () async {
                         setState(() {
                           _showTieBreakerOverallTally = true;
                           _quizFinishedForContestant = true;
                           _finishedCongratulationsTabIndex = 0;
                         });
-                        Navigator.of(context).push(
+                        await Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => ContestantOverallTallyScreen(
                               quizCode: widget.quizCode,
@@ -5574,6 +5607,9 @@ class _QuizScreenState extends State<QuizScreen> {
                             ),
                           ),
                         );
+                        if (mounted) {
+                          await _rememberQuizScreen();
+                        }
                       },
                       icon: const Icon(Icons.check_circle_rounded, size: 22),
                       label: const Text(
@@ -8425,6 +8461,9 @@ class _QuizScreenState extends State<QuizScreen> {
                                                         ),
                                                   ),
                                                 );
+                                                if (mounted) {
+                                                  await _rememberQuizScreen();
+                                                }
                                               },
                                             ),
                                           ),
@@ -8627,6 +8666,9 @@ class _QuizScreenState extends State<QuizScreen> {
                                                           ),
                                                     ),
                                                   );
+                                                  if (mounted) {
+                                                    await _rememberQuizScreen();
+                                                  }
                                                 },
                                               ),
                                             ),
@@ -12138,6 +12180,10 @@ class _QuizScreenState extends State<QuizScreen> {
                                                             _finishedCongratulationsTabIndex =
                                                                 0,
                                                       );
+                                                      _saveQuizTabIndex(
+                                                        _contestantCongratsTabKey,
+                                                        0,
+                                                      );
                                                     }
                                                   },
                                                   child: AnimatedContainer(
@@ -12230,6 +12276,10 @@ class _QuizScreenState extends State<QuizScreen> {
                                                         () =>
                                                             _finishedCongratulationsTabIndex =
                                                                 1,
+                                                      );
+                                                      _saveQuizTabIndex(
+                                                        _contestantCongratsTabKey,
+                                                        1,
                                                       );
                                                     }
                                                   },
@@ -13746,10 +13796,36 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
   @override
   void initState() {
     super.initState();
+    CompetitorNavPersistence.savePage(
+      widget.isFinal ? 'final_ranking' : 'partial_ranking',
+      quizCode: widget.quizCode,
+    );
+  }
+
+  Future<void> _handleBack(BuildContext context) async {
     if (widget.isFinal) {
-      CompetitorNavPersistence.savePage(
-        'final_ranking',
+      await CompetitorNavPersistence.savePage('dashboard', clearQuiz: true);
+    } else {
+      await CompetitorNavPersistence.savePage(
+        'quiz_screen',
         quizCode: widget.quizCode,
+      );
+    }
+    if (!context.mounted) return;
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else if (widget.isFinal) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+        ),
+        (route) => false,
+      );
+    } else {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => QuizScreen(quizCode: widget.quizCode),
+        ),
       );
     }
   }
@@ -13764,34 +13840,24 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
         .collection('quiz_sessions')
         .doc(quizCode);
 
-    return TechCircuitBackground(
-      baseColor: lightGreen,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded, color: primaryGreen),
-            tooltip: 'Back',
-            onPressed: () async {
-              await CompetitorNavPersistence.savePage(
-                'dashboard',
-                clearQuiz: true,
-              );
-              if (!context.mounted) return;
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
-              } else {
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const CompetitorDashboard(initialPage: 'dashboard'),
-                  ),
-                  (route) => false,
-                );
-              }
-            },
-          ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBack(context);
+        }
+      },
+      child: TechCircuitBackground(
+        baseColor: lightGreen,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_rounded, color: primaryGreen),
+              tooltip: 'Back',
+              onPressed: () => _handleBack(context),
+            ),
           leadingWidth: 44,
           backgroundColor: Colors.transparent,
           elevation: 0,
@@ -13828,7 +13894,8 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                 );
                 Navigator.of(context).pushAndRemoveUntil(
                   MaterialPageRoute(
-                    builder: (_) => const CompetitorDashboard(),
+                    builder: (_) =>
+                        const CompetitorDashboard(initialPage: 'dashboard'),
                   ),
                   (route) => false,
                 );
@@ -15056,6 +15123,7 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
           },
         ),
       ),
+    ),
     );
   }
 }

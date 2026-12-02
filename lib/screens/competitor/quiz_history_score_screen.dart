@@ -3,10 +3,10 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import 'competitor_dashboard.dart';
+import 'my_score_screen.dart';
 import 'technowiz_theme.dart';
+import '../../navigation_persistence.dart';
 
 class QuizHistoryScoreScreen extends StatefulWidget {
   final String quizCode;
@@ -51,7 +51,37 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
   void initState() {
     super.initState();
     _saveCurrentState();
+    _restoreSavedFilters();
     _loadQuizHistory();
+  }
+
+  Future<void> _restoreSavedFilters() async {
+    final savedQuiz = await CompetitorNavPersistence.getString(
+      CompetitorNavPersistence.historyScoreQuizKey,
+    );
+    if (savedQuiz != widget.quizCode.trim()) return;
+    final savedFilter = await CompetitorNavPersistence.getString(
+      CompetitorNavPersistence.historyScoreFilterKey,
+    );
+    final savedLevel = await CompetitorNavPersistence.getInt(
+      CompetitorNavPersistence.historyScoreLevelKey,
+    );
+    if (!mounted) return;
+    const validFilters = {'all', 'correct', 'wrong', 'unanswered', 'contested'};
+    setState(() {
+      if (savedFilter != null && validFilters.contains(savedFilter)) {
+        _filter = savedFilter;
+      }
+      _selectedLevel = savedLevel;
+    });
+  }
+
+  Future<void> _persistFilters() async {
+    await CompetitorNavPersistence.saveHistoryScoreFilters(
+      quizCode: widget.quizCode,
+      filter: _filter,
+      selectedLevel: _selectedLevel,
+    );
   }
 
   @override
@@ -64,16 +94,20 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
   }
 
   Future<void> _saveCurrentState() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('contestant_last_page', 'quiz_history_score');
-    await prefs.setString('contestant_current_quiz_code', widget.quizCode);
+    await CompetitorNavPersistence.savePage(
+      'quiz_history_score',
+      quizCode: widget.quizCode,
+      quizTitle: widget.quizTitle,
+    );
   }
 
   Future<void> _onExitScreen() async {
-    final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getString('contestant_last_page');
+    final current = await CompetitorNavPersistence.getPage();
     if (current == 'quiz_history_score') {
-      await prefs.setString('contestant_last_page', 'my_score');
+      await CompetitorNavPersistence.savePage(
+        'my_score',
+        quizCode: widget.quizCode,
+      );
     }
   }
 
@@ -751,7 +785,9 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
               } else {
                 Navigator.pushReplacement(
                   context,
-                  MaterialPageRoute(builder: (_) => const CompetitorDashboard(initialPage: 'history')),
+                  MaterialPageRoute(
+                    builder: (_) => MyScoreScreen(quizCode: widget.quizCode),
+                  ),
                 );
               }
             },
@@ -874,6 +910,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
         setState(() {
           _selectedLevel = level;
         });
+        _persistFilters();
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -1023,6 +1060,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
                       setState(() {
                         _selectedLevel = null;
                       });
+                      _persistFilters();
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1207,6 +1245,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
                             setState(() {
                               _selectedLevel = lvl;
                             });
+                            _persistFilters();
                           },
                           child: Container(
                             margin: const EdgeInsets.only(right: 8),
@@ -1358,6 +1397,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
         setState(() {
           _filter = id;
         });
+        _persistFilters();
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),

@@ -349,14 +349,31 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     await prefs.reload();
     final lastPage =
         widget.initialPage ?? prefs.getString(_lastPageKey) ?? 'dashboard';
+    final savedLbSession = prefs.getString(
+      CompetitorNavPersistence.leaderboardSelectedSessionKey,
+    );
+    final savedLbLevel = prefs.getInt(
+      CompetitorNavPersistence.leaderboardSelectedLevelKey,
+    );
+    final savedBeforeProfile =
+        prefs.getString(CompetitorNavPersistence.pageBeforeProfileKey) ??
+        'dashboard';
 
     if (!mounted) return;
 
+    if (savedLbSession != null && savedLbSession.trim().isNotEmpty) {
+      _leaderboardSelectedSessionId = savedLbSession.trim();
+    }
+    if (savedLbLevel != null && savedLbLevel > 0) {
+      _leaderboardSelectedLevel = savedLbLevel;
+    }
+    _pageBeforeProfile = savedBeforeProfile;
+
     if (lastPage == 'profile') {
       setState(() {
-        _showLeaderboard = false;
-        _showBadges = false;
-        _showHistory = false;
+        _showLeaderboard = _pageBeforeProfile == 'leaderboard';
+        _showBadges = _pageBeforeProfile == 'badges';
+        _showHistory = _pageBeforeProfile == 'history';
       });
 
       // Re-open My Profile automatically after refresh/restart.
@@ -384,7 +401,11 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         lastPage == 'quiz_screen' ||
         lastPage == 'my_score' ||
         lastPage == 'quiz_history_score' ||
-        lastPage == 'final_ranking') {
+        lastPage == 'final_ranking' ||
+        lastPage == 'partial_ranking' ||
+        lastPage == 'winners_result' ||
+        lastPage == 'overall_tally' ||
+        lastPage == 'join_quiz') {
       setState(() {
         _showLeaderboard = false;
         _showBadges = false;
@@ -606,6 +627,16 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         quizCode: page.quizCode,
         quizTitle: page.quizTitle,
       );
+    } else if (page is ContestantOverallTallyScreen) {
+      await CompetitorNavPersistence.saveOverallTally(
+        quizCode: page.quizCode,
+        currentLevel: page.currentLevel,
+        fromTieBreakerEnd: page.fromTieBreakerEnd,
+        fromDashboard: page.fromDashboard,
+        showBackButton: page.showBackButton,
+      );
+    } else if (page is QuizScreen) {
+      await _rememberQuizPage(page: 'quiz_screen', quizCode: page.quizCode);
     }
 
     if (!context.mounted) return;
@@ -2343,6 +2374,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
           ? 'history'
           : 'dashboard';
 
+      CompetitorNavPersistence.saveProfileReturnPage(_pageBeforeProfile);
       _saveCurrentPage('profile');
     }
 
@@ -4963,6 +4995,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                       _leaderboardSelectedSessionId = newId;
                       _leaderboardSelectedLevel = null;
                     });
+                    CompetitorNavPersistence.saveLeaderboardSelection(
+                      sessionId: newId,
+                      clearLevel: true,
+                    );
                   }
                 },
               ),
@@ -5061,6 +5097,11 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         setState(() {
           _leaderboardSelectedLevel = level;
         });
+        CompetitorNavPersistence.saveLeaderboardSelection(
+          sessionId: _leaderboardSelectedSessionId,
+          level: level,
+          clearLevel: level == null,
+        );
       },
       borderRadius: BorderRadius.circular(24),
       child: AnimatedContainer(

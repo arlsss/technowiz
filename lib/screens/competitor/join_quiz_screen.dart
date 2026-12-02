@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../navigation_persistence.dart';
+import 'competitor_dashboard.dart';
 import 'waiting_room_screen.dart';
 import 'technowiz_theme.dart';
 
@@ -470,10 +471,7 @@ class _JoinQuizScreenState extends State<JoinQuizScreen> {
             ],
             const SizedBox(height: 12),
             TextButton(
-              onPressed: () {
-                CompetitorNavPersistence.savePage('dashboard', clearQuiz: true);
-                Navigator.of(context).pop();
-              },
+              onPressed: _returnToDashboard,
               child: const Text('BACK TO DASHBOARD'),
             ),
           ],
@@ -496,23 +494,46 @@ class _JoinQuizScreenState extends State<JoinQuizScreen> {
     joinQuiz();
   }
 
+  Future<void> _returnToDashboard() async {
+    await CompetitorNavPersistence.savePage('dashboard', clearQuiz: true);
+    if (!mounted) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+        ),
+        (route) => false,
+      );
+    }
+  }
+
   // ============================================================
   // BUILD
   // ============================================================
 
   @override
   Widget build(BuildContext context) {
-    return TechCircuitBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            child: joining
-                ? _joiningView()
-                : waitingApproval
-                ? _approvalStatusView()
-                : _errorView(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _returnToDashboard();
+        }
+      },
+      child: TechCircuitBackground(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              child: joining
+                  ? _joiningView()
+                  : waitingApproval
+                  ? _approvalStatusView()
+                  : _errorView(),
+            ),
           ),
         ),
       ),
@@ -653,10 +674,7 @@ class _JoinQuizScreenState extends State<JoinQuizScreen> {
           width: double.infinity,
           height: 54,
           child: OutlinedButton(
-            onPressed: () {
-              CompetitorNavPersistence.savePage('dashboard', clearQuiz: true);
-              Navigator.pop(context);
-            },
+            onPressed: _returnToDashboard,
             style: OutlinedButton.styleFrom(
               foregroundColor: darkGreen,
               side: const BorderSide(color: primaryGreen),

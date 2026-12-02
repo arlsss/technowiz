@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'competitor_dashboard.dart';
 import 'technowiz_theme.dart';
 import 'quiz_history_score_screen.dart';
 import 'quiz_screen.dart';
+import '../../navigation_persistence.dart';
 
 class MyScoreScreen extends StatefulWidget {
   final String quizCode;
@@ -31,16 +31,16 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
   }
 
   Future<void> _saveCurrentState() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('contestant_last_page', 'my_score');
-    await prefs.setString('contestant_current_quiz_code', widget.quizCode);
+    await CompetitorNavPersistence.savePage(
+      'my_score',
+      quizCode: widget.quizCode,
+    );
   }
 
   Future<void> _onExitScreen() async {
-    final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getString('contestant_last_page');
+    final current = await CompetitorNavPersistence.getPage();
     if (current == 'my_score') {
-      await prefs.setString('contestant_last_page', 'history');
+      await CompetitorNavPersistence.savePage('history', clearQuiz: true);
     }
   }
 
@@ -356,9 +356,11 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                                 child: ElevatedButton.icon(
                                   icon: const Icon(Icons.assignment_turned_in_rounded),
                                   onPressed: () async {
-                                    final prefs = await SharedPreferences.getInstance();
-                                    await prefs.setString('contestant_last_page', 'quiz_history_score');
-                                    await prefs.setString('contestant_current_quiz_code', widget.quizCode);
+                                    await CompetitorNavPersistence.savePage(
+                                      'quiz_history_score',
+                                      quizCode: widget.quizCode,
+                                      quizTitle: quizTitle,
+                                    );
                                     if (!context.mounted) return;
                                     await Navigator.push(
                                       context,

@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'technowiz_theme.dart';
 import 'quiz_screen.dart';
 import 'competitor_dashboard.dart';
+import '../../navigation_persistence.dart';
 
 class ContestantOverallTallyScreen extends StatefulWidget {
   final String quizCode;
@@ -36,6 +37,50 @@ class _ContestantOverallTallyScreenState
 
   String get _currentUid => FirebaseAuth.instance.currentUser?.uid ?? '';
   bool _isCurrentTieParticipant = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _saveOverallTallyState();
+  }
+
+  Future<void> _saveOverallTallyState() async {
+    await CompetitorNavPersistence.saveOverallTally(
+      quizCode: widget.quizCode,
+      currentLevel: widget.currentLevel,
+      fromTieBreakerEnd: widget.fromTieBreakerEnd,
+      fromDashboard: widget.fromDashboard,
+      showBackButton: widget.showBackButton,
+    );
+  }
+
+  Future<void> _handleBackNavigation(BuildContext context) async {
+    if (widget.fromDashboard) {
+      await CompetitorNavPersistence.savePage('dashboard', clearQuiz: true);
+    } else {
+      await CompetitorNavPersistence.savePage(
+        'quiz_screen',
+        quizCode: widget.quizCode,
+      );
+    }
+    if (!context.mounted) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else if (widget.fromDashboard) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+        ),
+        (route) => false,
+      );
+    } else {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => QuizScreen(quizCode: widget.quizCode),
+        ),
+      );
+    }
+  }
 
   void _navigateToDashboard(BuildContext context, bool isCurrentTieParticipant) {
     if (isCurrentTieParticipant) {
@@ -70,10 +115,18 @@ class _ContestantOverallTallyScreenState
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              onPressed: () {
+              onPressed: () async {
                 Navigator.of(ctx).pop();
+                await CompetitorNavPersistence.savePage(
+                  'dashboard',
+                  clearQuiz: true,
+                );
+                if (!context.mounted) return;
                 Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const CompetitorDashboard()),
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const CompetitorDashboard(initialPage: 'dashboard'),
+                  ),
                   (route) => false,
                 );
               },
@@ -85,10 +138,15 @@ class _ContestantOverallTallyScreenState
       return;
     }
 
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const CompetitorDashboard()),
-      (route) => false,
-    );
+    CompetitorNavPersistence.savePage('dashboard', clearQuiz: true).then((_) {
+      if (!context.mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+        ),
+        (route) => false,
+      );
+    });
   }
 
   int _extractNumber(dynamic val) {
@@ -109,7 +167,12 @@ class _ContestantOverallTallyScreenState
     return TechCircuitBackground(
       baseColor: lightGreen,
       child: PopScope(
-        canPop: widget.showBackButton,
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && widget.showBackButton) {
+            _handleBackNavigation(context);
+          }
+        },
         child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppBar(
@@ -123,8 +186,8 @@ class _ContestantOverallTallyScreenState
                 ? IconButton(
                     icon: const Icon(Icons.arrow_back_ios_new_rounded,
                         color: primaryGreen),
-                    tooltip: 'Back to Quiz',
-                    onPressed: () => Navigator.of(context).pop(),
+                    tooltip: 'Back',
+                    onPressed: () => _handleBackNavigation(context),
                   )
                 : null,
             title: const Row(
@@ -213,7 +276,11 @@ class _ContestantOverallTallyScreenState
 
               // If Quiz Master publishes winners, immediately return to Quiz Screen to reveal the Trophy & Celebration!
               if (publishedWinners) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
+                WidgetsBinding.instance.addPostFrameCallback((_) async {
+                  await CompetitorNavPersistence.savePage(
+                    'quiz_screen',
+                    quizCode: widget.quizCode,
+                  );
                   if (context.mounted) {
                     if (Navigator.of(context).canPop()) {
                       Navigator.of(context).pop();
@@ -233,9 +300,21 @@ class _ContestantOverallTallyScreenState
                   isTieBreakerActive &&
                   !isTieBreakerEnded &&
                   isTiedContestant) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
+                WidgetsBinding.instance.addPostFrameCallback((_) async {
+                  await CompetitorNavPersistence.savePage(
+                    'quiz_screen',
+                    quizCode: widget.quizCode,
+                  );
                   if (context.mounted) {
-                    Navigator.of(context).pop();
+                    if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop();
+                    } else {
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) => QuizScreen(quizCode: widget.quizCode),
+                        ),
+                      );
+                    }
                   }
                 });
               }
@@ -670,14 +749,24 @@ class _ContestantOverallTallyScreenState
                                             width: double.infinity,
                                             height: 46,
                                             child: ElevatedButton.icon(
-                                              onPressed: () {
-                                                Navigator.of(context).push(
+                                              onPressed: () async {
+                                                await CompetitorNavPersistence
+                                                    .savePage(
+                                                  'quiz_screen',
+                                                  quizCode: widget.quizCode,
+                                                );
+                                                if (!context.mounted) return;
+                                                await Navigator.of(context)
+                                                    .push(
                                                   MaterialPageRoute(
                                                     builder: (_) => QuizScreen(
                                                       quizCode: widget.quizCode,
                                                     ),
                                                   ),
                                                 );
+                                                if (mounted) {
+                                                  await _saveOverallTallyState();
+                                                }
                                               },
                                               icon: const Icon(
                                                 Icons.bolt_rounded,

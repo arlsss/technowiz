@@ -168,7 +168,9 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
     );
 
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const CompetitorDashboard()),
+      MaterialPageRoute<void>(
+        builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+      ),
       (route) => false,
     );
   }
@@ -673,7 +675,9 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
     if (!mounted) return;
 
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute<void>(builder: (_) => const CompetitorDashboard()),
+      MaterialPageRoute<void>(
+        builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+      ),
       (route) => false,
     );
   }
@@ -831,7 +835,9 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
       // Return safely to the Contestant Dashboard even when this screen
       // is the root route and there is no previous route to pop.
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const CompetitorDashboard()),
+        MaterialPageRoute<void>(
+          builder: (_) => const CompetitorDashboard(initialPage: 'dashboard'),
+        ),
         (route) => false,
       );
     } catch (e) {
@@ -1672,13 +1678,20 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                     children: [
                       IconButton(
                         tooltip: 'Back',
-                        onPressed: () {
+                        onPressed: () async {
+                          await CompetitorNavPersistence.savePage(
+                            'dashboard',
+                            clearQuiz: true,
+                          );
+                          if (!context.mounted) return;
                           if (Navigator.of(context).canPop()) {
                             Navigator.of(context).pop();
                           } else {
                             Navigator.of(context).pushAndRemoveUntil(
                               MaterialPageRoute<void>(
-                                builder: (_) => const CompetitorDashboard(),
+                                builder: (_) => const CompetitorDashboard(
+                                  initialPage: 'dashboard',
+                                ),
                               ),
                               (route) => false,
                             );

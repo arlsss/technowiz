@@ -49,6 +49,7 @@ import 'screens/competitor/quiz_history_score_screen.dart';
 import 'screens/competitor/waiting_room_screen.dart';
 
 import 'screens/competitor/quiz_screen.dart';
+import 'screens/competitor/contestant_overall_tally_screen.dart';
 
 import 'screens/quizmaster/final_ranking_screen.dart';
 import 'screens/quizmaster/final_tally_screen.dart';
@@ -351,16 +352,46 @@ class _SplashScreenState extends State<SplashScreen> {
         quizCode != null &&
         quizCode.trim().isNotEmpty) {
       debugPrint('RESTORING CONTESTANT QUIZ HISTORY SCORE: $quizCode');
-      _replaceWith(QuizHistoryScoreScreen(quizCode: quizCode.trim()));
+      _replaceWith(
+        QuizHistoryScoreScreen(quizCode: quizCode.trim(), quizTitle: quizTitle),
+      );
       return;
     }
 
-    if ((page == 'final_ranking' || page == 'winners_result') &&
+    if (page == 'overall_tally' &&
         quizCode != null &&
         quizCode.trim().isNotEmpty) {
-      debugPrint('âœ… RESTORING CONTESTANT WINNERS RESULT: ');
+      final bool fromTieBreakerEnd =
+          prefs.getBool(CompetitorNavPersistence.tallyFromTieBreakerEndKey) ??
+          false;
+      final bool fromDashboard =
+          prefs.getBool(CompetitorNavPersistence.tallyFromDashboardKey) ??
+          false;
+      final bool showBackButton =
+          prefs.getBool(CompetitorNavPersistence.tallyShowBackButtonKey) ??
+          false;
+      debugPrint('✅ RESTORING CONTESTANT OVERALL TALLY: $quizCode');
       _replaceWith(
-        PartialRankingScreen(quizCode: quizCode.trim(), isFinal: true),
+        ContestantOverallTallyScreen(
+          quizCode: quizCode.trim(),
+          currentLevel: level,
+          fromTieBreakerEnd: fromTieBreakerEnd,
+          fromDashboard: fromDashboard,
+          showBackButton: showBackButton,
+        ),
+      );
+      return;
+    }
+
+    if ((page == 'final_ranking' ||
+            page == 'winners_result' ||
+            page == 'partial_ranking') &&
+        quizCode != null &&
+        quizCode.trim().isNotEmpty) {
+      final bool isFinal = page != 'partial_ranking';
+      debugPrint('✅ RESTORING CONTESTANT RANKING ($page): $quizCode');
+      _replaceWith(
+        PartialRankingScreen(quizCode: quizCode.trim(), isFinal: isFinal),
       );
       return;
     }
