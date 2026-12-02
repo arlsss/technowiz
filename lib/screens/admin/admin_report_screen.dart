@@ -54,6 +54,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   ReportConfig _reportConfig = ReportConfig.defaultTemplate();
 
   final Map<String, Map<int, int>> _levelScoresCache = {};
+  final Map<String, int> _tieBreakerScoresCache = {};
+  final Set<String> _tieBreakerParticipantUidsCache = {};
   final Set<String> _syncingUids = {};
   final Set<String> _checkedUids = {};
   final Map<String, String> _userSchoolCache = {};
@@ -1793,6 +1795,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     if (_lastSyncedQuizCode != quizCode) {
       _lastSyncedQuizCode = quizCode;
       _levelScoresCache.clear();
+      _tieBreakerScoresCache.clear();
+      _tieBreakerParticipantUidsCache.clear();
       _syncingUids.clear();
       _checkedUids.clear();
     }
@@ -1815,30 +1819,48 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           .then((responsesSnap) {
         if (!mounted) return;
         final Map<int, int> userLevelScores = {};
+        int tbScoreCount = 0;
+        bool hasTbResponse = false;
+
         for (final r in responsesSnap.docs) {
           final rData = r.data();
-          final bool isTB = rData['isTieBreaker'] == true ||
-              r.id.startsWith('tb_') ||
-              (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
-              (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
-              (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
-          if (isTB) continue; // STRICTLY DO NOT add tie breaker to regular levels!
-          final lvl = (rData['level'] as num?)?.toInt();
-          if (lvl == null || lvl <= 0) continue;
-          final pts = (rData['points'] as num?)?.toInt() ?? 0;
           final isCorrect = rData['isCorrect'] == true ||
               (rData['answerStatus'] ?? '').toString().toLowerCase() ==
                   'correct' ||
               (rData['contestStatus'] ?? '').toString().toLowerCase() ==
                   'approved';
+          final bool isTB = rData['isTieBreaker'] == true ||
+              r.id.startsWith('tb_') ||
+              (rData['level'] is num && (rData['level'] as num).toInt() == 0) ||
+              (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
+              (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
+              (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
+          if (isTB) {
+            // Strictly track tie-breaker separately (1 pt per correct answer)
+            // without adding to regular levels.
+            hasTbResponse = true;
+            if (isCorrect) {
+              tbScoreCount += 1;
+            }
+            continue;
+          }
+          final lvl = (rData['level'] as num?)?.toInt();
+          if (lvl == null || lvl <= 0) continue;
+          final pts = (rData['points'] as num?)?.toInt() ?? 0;
           if (pts > 0 && isCorrect) {
             userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
           }
         }
 
-        if (userLevelScores.isNotEmpty) {
+        if (userLevelScores.isNotEmpty || hasTbResponse) {
           setState(() {
-            _levelScoresCache[uid] = userLevelScores;
+            if (userLevelScores.isNotEmpty) {
+              _levelScoresCache[uid] = userLevelScores;
+            }
+            if (hasTbResponse) {
+              _tieBreakerParticipantUidsCache.add(uid);
+              _tieBreakerScoresCache[uid] = tbScoreCount;
+            }
           });
 
           final updateData = <String, dynamic>{};
@@ -1846,9 +1868,15 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             updateData['level${entry.key}Score'] = entry.value;
             updateData['levelScores.Level ${entry.key}'] = entry.value;
           }
-          doc.reference
-              .set(updateData, SetOptions(merge: true))
-              .catchError((_) {});
+          if (hasTbResponse && tbScoreCount > _toInt(data['tieBreakerScore'])) {
+            updateData['tieBreakerScore'] = tbScoreCount;
+            updateData['tie_breaker_score'] = tbScoreCount;
+          }
+          if (updateData.isNotEmpty) {
+            doc.reference
+                .set(updateData, SetOptions(merge: true))
+                .catchError((_) {});
+          }
         }
       }).catchError((_) {}).whenComplete(() {
         _syncingUids.remove(uid);
@@ -1916,8 +1944,18 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> requestDocs,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> scoreDocs,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> participantDocs,
+    Map<String, dynamic> quizData = const {},
   }) {
     final Map<String, ReportContestant> map = {};
+    final rawTieUids = quizData['tieBreakerContestantUids'];
+    final Set<String> sessionTieUids = rawTieUids is List
+        ? rawTieUids
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+        : <String>{};
+    final String sessionTieWinnerUid =
+        (quizData['tieBreakerWinnerUid'] ?? '').toString().trim();
 
     // 1. Join Requests
     for (final doc in requestDocs) {
@@ -2082,19 +2120,52 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
       final existing = map[uid];
       final sumLevels = extractedLevels.values.fold<int>(0, (acc, pts) => acc + pts);
-      final tieBreakerExtra = _toInt(d['tieBreakerScore'] ?? d['tie_breaker_score'] ?? d['tbScore'] ?? d['tieScore']);
-      int effectiveTb = tieBreakerExtra > 0 ? tieBreakerExtra : (existing?.tieBreakerScore ?? 0);
+      final tieBreakerFromDoc = _toInt(
+        d['tieBreakerScore'] ??
+            d['tie_breaker_score'] ??
+            d['tbScore'] ??
+            d['tieScore'],
+      );
+      int tbFromScoredMap = 0;
+      if (d['scoredQuestions'] is Map) {
+        final Set<String> tbKeys = {};
+        (d['scoredQuestions'] as Map).forEach((k, v) {
+          final keyStr = k.toString().toLowerCase();
+          if ((keyStr.startsWith('tb_') || keyStr.contains('tie')) &&
+              _toInt(v) > 0) {
+            tbKeys.add(keyStr);
+          }
+        });
+        tbFromScoredMap = tbKeys.length;
+      }
+      final int tbFromResponses = _tieBreakerScoresCache[uid] ?? 0;
+      int effectiveTb = [
+        tieBreakerFromDoc,
+        tbFromScoredMap,
+        tbFromResponses,
+        existing?.tieBreakerScore ?? 0,
+      ].reduce((a, b) => a > b ? a : b);
+
       int finalTotal = 0;
       if (sumLevels > 0) {
-        finalTotal = sumLevels + (effectiveTb > 0 ? effectiveTb : tieBreakerExtra);
+        finalTotal = sumLevels + effectiveTb;
       } else {
-        finalTotal = total > 0 ? (total + (effectiveTb > 0 ? effectiveTb : tieBreakerExtra)) : 0;
-        if (finalTotal > 0) extractedLevels[1] = finalTotal;
+        finalTotal = total > effectiveTb ? total : (total + effectiveTb);
+        if (finalTotal > 0 && effectiveTb == 0) extractedLevels[1] = finalTotal;
       }
 
       if (effectiveTb <= 0 && finalTotal > sumLevels && sumLevels > 0) {
         effectiveTb = finalTotal - sumLevels;
       }
+
+      final bool didTb = sessionTieUids.contains(uid) ||
+          _tieBreakerParticipantUidsCache.contains(uid) ||
+          effectiveTb > 0 ||
+          d['tieBreakerWon'] == true ||
+          d['tieBreakerResolved'] == true;
+      final bool explicitWonTb =
+          (sessionTieWinnerUid.isNotEmpty && sessionTieWinnerUid == uid) ||
+          d['tieBreakerWon'] == true;
 
       int timeMs = 0;
       final rawTime = d['lastSubmissionTime'] ?? d['updatedAt'] ?? d['answeredAt'];
@@ -2122,6 +2193,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         level3Score: l3,
         levelScores: extractedLevels,
         tieBreakerScore: effectiveTb,
+        didTieBreaker: didTb,
+        wonTieBreaker: explicitWonTb,
         isEliminated: isElim || (existing?.isEliminated ?? false),
         eliminatedLevel: d['eliminatedLevel'] != null ? _toInt(d['eliminatedLevel']) : null,
         status: (d['status'] ?? existing?.status ?? 'active').toString(),
@@ -2131,12 +2204,64 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     }
 
     final list = map.values.toList();
+
+    // Auto-detect tie-breaker winner for any regular-score group that played
+    // a tie breaker when an explicit tieBreakerWon flag wasn't saved yet.
+    final Map<int, List<int>> tbGroupsByRegScore = {};
+    for (int i = 0; i < list.length; i++) {
+      final c = list[i];
+      if (!c.didTieBreaker || c.isEliminated) continue;
+      final reg = (c.totalScore - c.tieBreakerScore).clamp(0, c.totalScore);
+      tbGroupsByRegScore.putIfAbsent(reg, () => []).add(i);
+    }
+    for (final indices in tbGroupsByRegScore.values) {
+      final bool alreadyHasWinner = indices.any((i) => list[i].wonTieBreaker);
+      if (alreadyHasWinner) continue;
+      int bestTb = 0;
+      int? winnerIdx;
+      bool unique = false;
+      for (final i in indices) {
+        final tb = list[i].tieBreakerScore;
+        if (tb > bestTb) {
+          bestTb = tb;
+          winnerIdx = i;
+          unique = true;
+        } else if (tb == bestTb && tb > 0) {
+          unique = false;
+        }
+      }
+      if (winnerIdx != null && unique && bestTb > 0) {
+        final w = list[winnerIdx];
+        list[winnerIdx] = ReportContestant(
+          id: w.id,
+          name: w.name,
+          teamName: w.teamName,
+          members: w.members,
+          school: w.school,
+          totalScore: w.totalScore,
+          level1Score: w.level1Score,
+          level2Score: w.level2Score,
+          level3Score: w.level3Score,
+          levelScores: w.levelScores,
+          tieBreakerScore: w.tieBreakerScore,
+          didTieBreaker: true,
+          wonTieBreaker: true,
+          isEliminated: w.isEliminated,
+          eliminatedLevel: w.eliminatedLevel,
+          status: w.status,
+          submissionTimeMs: w.submissionTimeMs,
+          registeredAt: w.registeredAt,
+        );
+      }
+    }
+
     // Accurate Sorting:
     // 1. Active above eliminated
     // 2. Highest regular-level score first (excludes tie-breaker so locked higher ranks stay locked)
     // 3. Highest tie-breaker score (breaks ties only within the same regular score)
-    // 4. Earliest submission time (speed tiebreaker)
-    // 5. Alphabetical name
+    // 4. Explicit tie-breaker winner above non-winner in the same regular score
+    // 5. Earliest submission time (speed tiebreaker)
+    // 6. Alphabetical name
     list.sort((a, b) {
       if (a.isEliminated != b.isEliminated) {
         return a.isEliminated ? 1 : -1;
@@ -2147,6 +2272,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       if (r != 0) return r;
       final tb = b.tieBreakerScore.compareTo(a.tieBreakerScore);
       if (tb != 0) return tb;
+      if (a.wonTieBreaker != b.wonTieBreaker) {
+        return a.wonTieBreaker ? -1 : 1;
+      }
       if (a.submissionTimeMs > 0 && b.submissionTimeMs > 0) {
         final t = a.submissionTimeMs.compareTo(b.submissionTimeMs);
         if (t != 0) return t;
@@ -2627,6 +2755,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   requestDocs: reqDocs,
                   scoreDocs: scoreDocs,
                   participantDocs: partDocs,
+                  quizData: data,
                 );
 
                 // Participants roster
@@ -3148,6 +3277,44 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               ),
             ),
           ),
+          if (contestant.wonTieBreaker || contestant.didTieBreaker) ...[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: contestant.wonTieBreaker
+                    ? const Color(0xFFDCFCE7)
+                    : const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: contestant.wonTieBreaker
+                      ? const Color(0xFF16A34A)
+                      : const Color(0xFFF59E0B),
+                  width: 0.7,
+                ),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  contestant.wonTieBreaker
+                      ? (contestant.tieBreakerScore > 0
+                          ? 'TB WINNER (+${contestant.tieBreakerScore})'
+                          : 'TB WINNER')
+                      : (contestant.tieBreakerScore > 0
+                          ? 'TIE BREAKER (+${contestant.tieBreakerScore})'
+                          : 'TIE BREAKER'),
+                  style: TextStyle(
+                    fontSize: 7.5,
+                    fontWeight: FontWeight.w900,
+                    color: contestant.wonTieBreaker
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFFB45309),
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -3277,6 +3444,60 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
+                if (c.wonTieBreaker || c.didTieBreaker) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.wonTieBreaker
+                              ? const Color(0xFFDCFCE7)
+                              : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: c.wonTieBreaker
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFFF59E0B),
+                            width: 0.85,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              c.wonTieBreaker
+                                  ? Icons.emoji_events_rounded
+                                  : Icons.balance_rounded,
+                              size: 11,
+                              color: c.wonTieBreaker
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFB45309),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              c.wonTieBreaker
+                                  ? 'TIE BREAKER WINNER • Rank #$rank${c.tieBreakerScore > 0 ? ' (+${c.tieBreakerScore} ${c.tieBreakerScore == 1 ? 'pt' : 'pts'})' : ''}'
+                                  : 'TIE BREAKER${c.tieBreakerScore > 0 ? ' • +${c.tieBreakerScore} ${c.tieBreakerScore == 1 ? 'pt' : 'pts'}' : ' • 0 pts'}',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                color: c.wonTieBreaker
+                                    ? const Color(0xFF15803D)
+                                    : const Color(0xFFB45309),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -4111,6 +4332,8 @@ class ReportContestant {
   final int? eliminatedLevel;
   final String status;
   final int tieBreakerScore;
+  final bool didTieBreaker;
+  final bool wonTieBreaker;
   final int submissionTimeMs;
   final DateTime? registeredAt;
 
@@ -4126,6 +4349,8 @@ class ReportContestant {
     this.level3Score = 0,
     this.levelScores = const {},
     this.tieBreakerScore = 0,
+    this.didTieBreaker = false,
+    this.wonTieBreaker = false,
     this.isEliminated = false,
     this.eliminatedLevel,
     this.status = 'active',
