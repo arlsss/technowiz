@@ -306,6 +306,12 @@ class QuizMasterNavPersistence {
       'technowiz_quizmaster_ranking_is_final';
   static const String readinessLevelKey =
       'technowiz_quizmaster_readiness_level';
+  static const String readinessIsTieBreakerKey =
+      'technowiz_quizmaster_readiness_is_tie_breaker';
+  static const String readinessTieBreakerForKey =
+      'technowiz_quizmaster_readiness_tie_breaker_for';
+  static const String controlIsTieBreakerKey =
+      'technowiz_quizmaster_control_is_tie_breaker';
   static const String submittedQuestionIndexKey =
       'technowiz_quizmaster_submitted_question_index';
 
@@ -320,6 +326,9 @@ class QuizMasterNavPersistence {
     int? rankingLevel,
     bool? rankingIsFinal,
     int? readinessLevel,
+    bool? readinessIsTieBreaker,
+    String? readinessTieBreakerFor,
+    bool? controlIsTieBreaker,
     int? submittedQuestionIndex,
   }) async {
     try {
@@ -332,9 +341,9 @@ class QuizMasterNavPersistence {
         await prefs.remove(quizCodeKey);
       }
 
-      if (resultMode != null) {
-        await prefs.setString(resultModeKey, resultMode);
-      } else if (pageKey != 'quiz_sessions') {
+      if (resultMode != null && resultMode.trim().isNotEmpty) {
+        await prefs.setString(resultModeKey, resultMode.trim());
+      } else if (pageKey == 'quiz_sessions' || pageKey != 'result') {
         await prefs.remove(resultModeKey);
       }
 
@@ -343,12 +352,20 @@ class QuizMasterNavPersistence {
       }
       if (leaderboardShowHistory != null) {
         await prefs.setBool(leaderboardShowHistoryKey, leaderboardShowHistory);
+      } else if (pageKey == 'leaderboard') {
+        await prefs.setBool(leaderboardShowHistoryKey, false);
+      } else if (pageKey == 'leaderboard_history') {
+        await prefs.setBool(leaderboardShowHistoryKey, true);
       }
       if (participantsShowHistory != null) {
         await prefs.setBool(
           participantsShowHistoryKey,
           participantsShowHistory,
         );
+      } else if (pageKey == 'participants' || pageKey == 'contestant') {
+        await prefs.setBool(participantsShowHistoryKey, false);
+      } else if (pageKey == 'participants_history') {
+        await prefs.setBool(participantsShowHistoryKey, true);
       }
       if (rankingLevel != null) {
         await prefs.setInt(rankingLevelKey, rankingLevel);
@@ -359,8 +376,30 @@ class QuizMasterNavPersistence {
       if (readinessLevel != null) {
         await prefs.setInt(readinessLevelKey, readinessLevel);
       }
+      if (readinessIsTieBreaker != null) {
+        await prefs.setBool(readinessIsTieBreakerKey, readinessIsTieBreaker);
+      } else if (pageKey == 'participant_readiness' ||
+          pageKey == 'contestant_readiness') {
+        await prefs.setBool(readinessIsTieBreakerKey, false);
+      }
+      if (readinessTieBreakerFor != null &&
+          readinessTieBreakerFor.trim().isNotEmpty) {
+        await prefs.setString(
+          readinessTieBreakerForKey,
+          readinessTieBreakerFor.trim(),
+        );
+      } else if (readinessIsTieBreaker == false) {
+        await prefs.remove(readinessTieBreakerForKey);
+      }
+      if (controlIsTieBreaker != null) {
+        await prefs.setBool(controlIsTieBreakerKey, controlIsTieBreaker);
+      } else if (pageKey == 'quiz_control') {
+        await prefs.setBool(controlIsTieBreakerKey, false);
+      }
       if (submittedQuestionIndex != null) {
         await prefs.setInt(submittedQuestionIndexKey, submittedQuestionIndex);
+      } else if (pageKey == 'submitted_answers') {
+        await prefs.remove(submittedQuestionIndexKey);
       }
     } catch (_) {}
   }
@@ -390,6 +429,9 @@ class QuizMasterNavPersistence {
       await prefs.remove(rankingLevelKey);
       await prefs.remove(rankingIsFinalKey);
       await prefs.remove(readinessLevelKey);
+      await prefs.remove(readinessIsTieBreakerKey);
+      await prefs.remove(readinessTieBreakerForKey);
+      await prefs.remove(controlIsTieBreakerKey);
       await prefs.remove(submittedQuestionIndexKey);
     } catch (_) {}
     await AuthNavPersistence.clearSession();

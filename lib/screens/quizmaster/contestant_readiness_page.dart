@@ -10,7 +10,7 @@ class ContestantReadinessPage extends StatefulWidget {
   final String quizCode;
   final int startLevel;
   final bool closeParentPagesOnStart;
-  final Future<void> Function() onStartQuiz;
+  final Future<void> Function()? onStartQuiz;
   final Future<void> Function()? onReturnToSessions;
   final bool isTieBreaker;
   final List<String>? tiedContestantUids;
@@ -21,7 +21,7 @@ class ContestantReadinessPage extends StatefulWidget {
     required this.quizCode,
     this.startLevel = 1,
     this.closeParentPagesOnStart = true,
-    required this.onStartQuiz,
+    this.onStartQuiz,
     this.onReturnToSessions,
     this.isTieBreaker = false,
     this.tiedContestantUids,
@@ -37,13 +37,15 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
   String get quizCode => widget.quizCode;
   int get startLevel => widget.startLevel;
   bool get closeParentPagesOnStart => widget.closeParentPagesOnStart;
-  Future<void> Function() get onStartQuiz => widget.onStartQuiz;
+  Future<void> Function()? get onStartQuiz => widget.onStartQuiz;
   Future<void> Function()? get onReturnToSessions => widget.onReturnToSessions;
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
       _sessionDeletionSubscription;
   bool _isExitingDueToDeletion = false;
   bool _isStarting = false;
+  List<String>? _resolvedTiedUids;
+  String? _resolvedTieBreakerFor;
 
   @override
   void initState() {
@@ -58,12 +60,36 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
         .doc(widget.quizCode)
         .snapshots()
         .listen((snapshot) {
+          final data = snapshot.data();
           final isDeleted = !snapshot.exists ||
-              snapshot.data()?['deleted'] == true ||
-              snapshot.data()?['isDeleted'] == true ||
-              snapshot.data()?['status'] == 'deleted';
+              data?['deleted'] == true ||
+              data?['isDeleted'] == true ||
+              data?['status'] == 'deleted';
           if (isDeleted && mounted && !_isExitingDueToDeletion) {
             _handleQuizDeletedByAdmin();
+            return;
+          }
+          if (widget.isTieBreaker && data != null && mounted) {
+            final rawUids = data['tieBreakerContestantUids'];
+            final parsedUids = rawUids is List
+                ? rawUids
+                    .map((e) => e.toString().trim())
+                    .where((e) => e.isNotEmpty)
+                    .toList()
+                : <String>[];
+            final parsedFor = (data['tieBreakerFor'] ?? '').toString().trim();
+            final uidsChanged = parsedUids.isNotEmpty &&
+                (_resolvedTiedUids == null ||
+                    _resolvedTiedUids!.length != parsedUids.length ||
+                    !_resolvedTiedUids!.every(parsedUids.contains));
+            final forChanged =
+                parsedFor.isNotEmpty && parsedFor != _resolvedTieBreakerFor;
+            if (uidsChanged || forChanged) {
+              setState(() {
+                if (parsedUids.isNotEmpty) _resolvedTiedUids = parsedUids;
+                if (parsedFor.isNotEmpty) _resolvedTieBreakerFor = parsedFor;
+              });
+            }
           }
         });
   }
@@ -101,11 +127,12 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
   }
 
   Future<void> _saveCurrentPage() async {
-    if (widget.isTieBreaker) return;
     await QuizMasterNavPersistence.savePage(
       'participant_readiness',
       quizCode: widget.quizCode,
       readinessLevel: widget.startLevel,
+      readinessIsTieBreaker: widget.isTieBreaker,
+      readinessTieBreakerFor: widget.tieBreakerFor ?? _resolvedTieBreakerFor,
     );
   }
 
@@ -352,6 +379,11 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
         .collection('quiz_sessions')
         .doc(quizCode);
 
+    final effectiveTieBreakerFor =
+        (widget.tieBreakerFor != null && widget.tieBreakerFor!.trim().isNotEmpty)
+            ? widget.tieBreakerFor!.trim()
+            : (_resolvedTieBreakerFor ?? '');
+
     return PopScope(
       canPop: false,
       child: Scaffold(
@@ -361,8 +393,8 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
               ? 'Tie Breaker Readiness'
               : 'Contestant Readiness',
           subtitle: widget.isTieBreaker
-              ? (widget.tieBreakerFor != null && widget.tieBreakerFor!.isNotEmpty
-                  ? 'Competing for ${widget.tieBreakerFor}'
+              ? (effectiveTieBreakerFor.isNotEmpty
+                  ? 'Competing for $effectiveTieBreakerFor'
                   : 'Code: $quizCode')
               : 'Code: $quizCode',
           badgeText: widget.isTieBreaker
@@ -401,8 +433,11 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
               final uid = (data['uid'] ?? doc.id).toString();
 
               if (widget.isTieBreaker) {
-                final tiedUids = widget.tiedContestantUids;
-                if (tiedUids != null && tiedUids.isNotEmpty) {
+                final tiedUids = (widget.tiedContestantUids != null &&
+                        widget.tiedContestantUids!.isNotEmpty)
+                    ? widget.tiedContestantUids!
+                    : (_resolvedTiedUids ?? const <String>[]);
+                if (tiedUids.isNotEmpty) {
                   return tiedUids.contains(uid) || tiedUids.contains(doc.id);
                 }
               }
@@ -608,12 +643,15 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
                                   await QuizMasterNavPersistence.savePage(
                                     'quiz_control',
                                     quizCode: widget.quizCode,
+                                    controlIsTieBreaker: true,
                                   );
 
-                                  try {
-                                    await onStartQuiz();
-                                  } catch (e) {
-                                    debugPrint('onStartQuiz error: $e');
+                                  if (onStartQuiz != null) {
+                                    try {
+                                      await onStartQuiz!();
+                                    } catch (e) {
+                                      debugPrint('onStartQuiz error: $e');
+                                    }
                                   }
 
                                   if (!context.mounted) return;
@@ -634,6 +672,8 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
                                   'status': 'waiting',
                                   'eventStatus': 'preparing_to_begin',
                                   'preparedLevel': startLevel,
+                                  'endedLevel': FieldValue.delete(),
+                                  'levelEndedAt': FieldValue.delete(),
                                   'preparationStartedAt':
                                       FieldValue.serverTimestamp(),
                                   'levelStartedAt':
@@ -658,8 +698,20 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
                                 await QuizMasterNavPersistence.savePage(
                                   'quiz_control',
                                   quizCode: widget.quizCode,
+                                  controlIsTieBreaker: false,
                                 );
-                                await onStartQuiz();
+                                if (onStartQuiz != null) {
+                                  await onStartQuiz!();
+                                } else {
+                                  if (!context.mounted) return;
+                                  Navigator.of(context).pushReplacement(
+                                    MaterialPageRoute(
+                                      builder: (_) => QuizControlScreen(
+                                        quizCode: widget.quizCode,
+                                      ),
+                                    ),
+                                  );
+                                }
                               } catch (e) {
                                 debugPrint('Error starting quiz: $e');
                                 if (mounted) {

@@ -1014,6 +1014,14 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       debugPrint('Error activating tie breaker: $e');
     }
 
+    await QuizMasterNavPersistence.savePage(
+      'participant_readiness',
+      quizCode: widget.quizCode,
+      readinessLevel: widget.level,
+      readinessIsTieBreaker: true,
+      readinessTieBreakerFor: tieBreakerFor,
+    );
+
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
@@ -1023,7 +1031,6 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           isTieBreaker: true,
           tiedContestantUids: tiedUids,
           tieBreakerFor: tieBreakerFor,
-          onStartQuiz: () async {},
         ),
       ),
     );

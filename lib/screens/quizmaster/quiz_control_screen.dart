@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 // NOTE: i-adjust ang path kung lahi ang folder sa final_ranking_screen.dart
 // pananglitan: '../quizmaster/final_ranking_screen.dart'
@@ -33,10 +32,6 @@ class QuizControlScreen extends StatefulWidget {
 }
 
 class _QuizControlScreenState extends State<QuizControlScreen> {
-  static const String _quizMasterLastPageKey = 'technowiz_quizmaster_last_page';
-  static const String _quizMasterCurrentQuizCodeKey =
-      'technowiz_quizmaster_current_quiz_code';
-
   static const Color primaryBlue = Color(0xFF1565D8);
   static const Color darkBlue = Color(0xFF0B2E6B);
   static const Color background = Color(0xFFF7F9FC);
@@ -504,6 +499,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       await QuizMasterNavPersistence.savePage(
         'quiz_control',
         quizCode: widget.quizCode,
+        controlIsTieBreaker: _isTieBreakerActive,
       );
     } catch (e) {
       debugPrint('Quiz Master control page save error: $e');
@@ -1677,6 +1673,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         'participant_readiness',
         quizCode: widget.quizCode,
         readinessLevel: nextLevel,
+        readinessIsTieBreaker: false,
       );
 
       if (!mounted) return;
@@ -1763,12 +1760,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       }
 
       // Restore the saved page marker if the Quiz Master returns to controls.
-      final updatedPrefs = await SharedPreferences.getInstance();
-      await updatedPrefs.setString(_quizMasterLastPageKey, 'quiz_control');
-      await updatedPrefs.setString(
-        _quizMasterCurrentQuizCodeKey,
-        widget.quizCode,
-      );
+      await _rememberQuizControlPage();
     } catch (e, stackTrace) {
       _replaceFinalRankingWithReadiness = false;
       debugPrint('START NEXT LEVEL ERROR: $e');

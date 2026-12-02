@@ -50,7 +50,7 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
     await QuizMasterNavPersistence.savePage(
       page,
       quizCode: savedQuizCode ?? _selectedQuizCode ?? widget.quizCode,
-      participantsShowHistory: _showHistory,
+      participantsShowHistory: page == 'participants_history',
     );
   }
 
@@ -563,6 +563,7 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
         if (didPop) return;
         if (_showHistory) {
           setState(() => _showHistory = false);
+          _saveLastPage('participants');
           return;
         }
         if (_isViewingFromHistory) {
@@ -570,6 +571,7 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
             _isViewingFromHistory = false;
             _selectedQuizCode = null;
           });
+          _saveLastPage('participants', savedQuizCode: widget.quizCode);
           return;
         }
       },

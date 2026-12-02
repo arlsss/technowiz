@@ -2842,10 +2842,11 @@ class QuizHistoryScreen extends StatelessWidget {
   // ======================================
 
   Future<void> openQuiz(BuildContext context, String quizCode) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.setString('technowiz_quizmaster_last_page', 'quiz_control');
-    await prefs.setString('technowiz_quizmaster_current_quiz_code', quizCode);
+    await QuizMasterNavPersistence.savePage(
+      'quiz_control',
+      quizCode: quizCode,
+      controlIsTieBreaker: false,
+    );
 
     // Viewing a finished quiz from History keeps its code for restoration.
 
@@ -2858,7 +2859,9 @@ class QuizHistoryScreen extends StatelessWidget {
 
     if (!context.mounted) return;
 
-    await prefs.setString('technowiz_quizmaster_last_page', 'quiz_sessions');
+    await QuizMasterNavPersistence.savePage(
+      embedded ? 'quiz_sessions' : 'history',
+    );
   }
 
   // ======================================
@@ -3023,12 +3026,7 @@ class QuizHistoryScreen extends StatelessWidget {
               return;
             }
 
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setString(
-              'technowiz_quizmaster_last_page',
-              'quiz_sessions',
-            );
-            await prefs.remove('technowiz_quizmaster_current_quiz_code');
+            await QuizMasterNavPersistence.savePage('quiz_sessions');
 
             if (!context.mounted) return;
             if (Navigator.of(context).canPop()) {
@@ -3508,17 +3506,159 @@ class QuizHistoryScreen extends StatelessWidget {
 
 class ParticipantReadinessPage extends StatelessWidget {
   final String quizCode;
-  final Future<void> Function() onStartQuiz;
-  final Future<void> Function() onBeginQuizEvent;
+  final Future<void> Function()? onStartQuiz;
+  final Future<void> Function()? onBeginQuizEvent;
   final Map<String, dynamic>? initialQuizData;
 
   const ParticipantReadinessPage({
     super.key,
     required this.quizCode,
-    required this.onStartQuiz,
-    required this.onBeginQuizEvent,
+    this.onStartQuiz,
+    this.onBeginQuizEvent,
     this.initialQuizData,
   });
+
+  static const int _standaloneReadyCheckDurationSeconds = 15;
+
+  static Future<void> _activateReadyCheckStandalone(
+    BuildContext context,
+    String quizCode,
+  ) async {
+    try {
+      final quizRef = FirebaseFirestore.instance
+          .collection('quiz_sessions')
+          .doc(quizCode);
+      final quizSnapshot = await quizRef.get();
+      if (!quizSnapshot.exists) {
+        if (context.mounted) {
+          showQuizMasterTopNotification(
+            context,
+            'Quiz session not found.',
+            isError: true,
+          );
+        }
+        return;
+      }
+
+      final requestsSnapshot = await quizRef.collection('join_requests').get();
+      final activeParticipants = requestsSnapshot.docs.where((doc) {
+        final status =
+            (doc.data()['status'] ?? '').toString().trim().toLowerCase();
+        return status != 'left' &&
+            status != 'rejected' &&
+            status != 'declined' &&
+            status != 'pending' &&
+            doc.data()['leftQuiz'] != true;
+      }).toList();
+
+      final readyCheckId = DateTime.now().millisecondsSinceEpoch.toString();
+      final batch = FirebaseFirestore.instance.batch();
+
+      for (final participant in activeParticipants) {
+        batch.update(participant.reference, {
+          'ready': false,
+          'readyResponded': false,
+          'readyAt': null,
+          'readyCheckId': readyCheckId,
+          'readyForLevel': 1,
+          'eliminated': false,
+          'isEliminated': false,
+          'contestantDecision': null,
+        });
+      }
+
+      final readyDeadline = Timestamp.fromDate(
+        DateTime.now().add(
+          const Duration(seconds: _standaloneReadyCheckDurationSeconds),
+        ),
+      );
+
+      batch.update(quizRef, {
+        'readyCheckActive': true,
+        'readyCheckId': readyCheckId,
+        'readyCheckType': 'event',
+        'readyCheckStartedAt': FieldValue.serverTimestamp(),
+        'readyCheckDeadline': readyDeadline,
+        'readyCheckDurationSeconds': _standaloneReadyCheckDurationSeconds,
+        'readyCheckCompleted': false,
+        'initialReadyCheckTriggered': true,
+        'countdownActive': false,
+        'countdown': 0,
+        'status': 'waiting',
+        'eventStatus': 'waiting',
+        'currentLevel': 1,
+        'level': 1,
+        'preparedLevel': 1,
+        'currentQuestion': 0,
+        'timer': 0,
+        'isFinished': false,
+        'isCompleted': false,
+        'completed': false,
+        'finished': false,
+      });
+
+      try {
+        final existingScores = await quizRef.collection('scores').get();
+        for (final scoreDoc in existingScores.docs) {
+          batch.delete(scoreDoc.reference);
+        }
+      } catch (err) {
+        debugPrint('Unable to clear scores for new quiz event: $err');
+      }
+
+      await batch.commit();
+
+      Future<void>.delayed(
+        const Duration(seconds: _standaloneReadyCheckDurationSeconds),
+      ).then((_) async {
+        try {
+          final latestSnap = await quizRef.get();
+          final latestData = latestSnap.data();
+          if (!latestSnap.exists || latestData == null) return;
+          if (latestData['readyCheckId']?.toString() != readyCheckId) return;
+
+          final partsSnap = await quizRef.collection('join_requests').get();
+          final autoBatch = FirebaseFirestore.instance.batch();
+          bool hasUpdates = false;
+          for (final doc in partsSnap.docs) {
+            final d = doc.data();
+            final status = (d['status'] ?? '').toString().trim().toLowerCase();
+            final isExcluded = status == 'left' ||
+                status == 'rejected' ||
+                status == 'declined' ||
+                status == 'pending' ||
+                d['leftQuiz'] == true;
+            if (!isExcluded && d['ready'] != true) {
+              autoBatch.update(doc.reference, {
+                'ready': true,
+                'readyResponded': true,
+                'readyAt': FieldValue.serverTimestamp(),
+                'readyCheckId': readyCheckId,
+              });
+              hasUpdates = true;
+            }
+          }
+          autoBatch.update(quizRef, {
+            'readyCheckCompleted': true,
+            'readyCheckActive': false,
+          });
+          if (hasUpdates || latestData['readyCheckActive'] == true) {
+            await autoBatch.commit();
+          }
+        } catch (err) {
+          debugPrint('Standalone auto-ready check error: $err');
+        }
+      });
+    } catch (error) {
+      if (context.mounted) {
+        showQuizMasterTopNotification(
+          context,
+          'Unable to open Contestant Status: $error',
+          isError: true,
+        );
+      }
+    }
+  }
 
   static const Color _primaryBlue = Color(0xFF2196F3);
   static const Color _darkBlue = Color(0xFF164E83);
@@ -4870,31 +5010,39 @@ class ParticipantReadinessPage extends StatelessWidget {
                                   // Starting the quiz event from the overview
                                   // always begins at Level 1, resetting any stale
                                   // state from previous test runs.
-                                  await onBeginQuizEvent();
+                                  if (onBeginQuizEvent != null) {
+                                    await onBeginQuizEvent!();
+                                  } else {
+                                    await _activateReadyCheckStandalone(
+                                      context,
+                                      quizCode,
+                                    );
+                                  }
                                   if (!context.mounted) return;
 
-                                  final prefs =
-                                      await SharedPreferences.getInstance();
-                                  await prefs.setString(
-                                    'technowiz_quizmaster_last_page',
+                                  await QuizMasterNavPersistence.savePage(
                                     'participant_readiness',
-                                  );
-                                  await prefs.setString(
-                                    'technowiz_quizmaster_current_quiz_code',
-                                    quizCode,
+                                    quizCode: quizCode,
+                                    readinessLevel: 1,
+                                    readinessIsTieBreaker: false,
                                   );
                                   if (!context.mounted) return;
 
-                                  Navigator.of(context).push(
+                                  await Navigator.of(context).push(
                                     PageRouteBuilder<void>(
                                       pageBuilder: (_, _, _) =>
                                           ContestantReadinessPage(
                                             quizCode: quizCode,
                                             startLevel: 1,
-                                            onStartQuiz: () async {
-                                              await onStartQuiz();
-                                            },
+                                            onStartQuiz: onStartQuiz != null
+                                                ? () async {
+                                                    await onStartQuiz!();
+                                                  }
+                                                : null,
                                             onReturnToSessions: () async {
+                                              if (!context.mounted) return;
+                                              await QuizMasterNavPersistence
+                                                  .savePage('quiz_sessions');
                                               if (!context.mounted) return;
                                               Navigator.of(
                                                 context,
@@ -4928,6 +5076,12 @@ class ParticipantReadinessPage extends StatelessWidget {
                                           ) => child,
                                     ),
                                   );
+                                  if (context.mounted) {
+                                    await QuizMasterNavPersistence.savePage(
+                                      'quizmaster_overview',
+                                      quizCode: quizCode,
+                                    );
+                                  }
                                 },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: _primaryBlue,

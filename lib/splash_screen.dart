@@ -51,6 +51,7 @@ import 'screens/competitor/waiting_room_screen.dart';
 import 'screens/competitor/quiz_screen.dart';
 
 import 'screens/quizmaster/final_ranking_screen.dart';
+import 'screens/quizmaster/final_tally_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   final bool showSplash;
@@ -394,7 +395,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
     // 1. Dashboard
     if (page == 'dashboard' || page == null || page.isEmpty) {
-      _replaceWith(const QuizMasterDashboard());
+      _replaceWith(const QuizMasterDashboard(restoreLastPage: false));
       return;
     }
 
@@ -404,8 +405,8 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
-    // 3. Quizzes / Quiz Sessions
-    if (page == 'quiz_sessions') {
+    // 3. Quizzes / Quiz Sessions (including resultMode sessions)
+    if (page == 'quiz_sessions' || page == 'result') {
       final savedResultMode =
           prefs.getString(QuizMasterNavPersistence.resultModeKey);
       _replaceWith(QuizSessionsScreen(resultMode: savedResultMode));
@@ -417,9 +418,7 @@ class _SplashScreenState extends State<SplashScreen> {
       final String savedLevel =
           prefs.getString(QuizMasterNavPersistence.leaderboardLevelKey) ??
           'Overall';
-      final bool showHist = (page == 'leaderboard_history') ||
-          (prefs.getBool(QuizMasterNavPersistence.leaderboardShowHistoryKey) ??
-              false);
+      final bool showHist = page == 'leaderboard_history';
       _replaceWith(
         LeaderboardScreen(
           quizCode: quizCode,
@@ -434,9 +433,7 @@ class _SplashScreenState extends State<SplashScreen> {
     if (page == 'participants' ||
         page == 'contestant' ||
         page == 'participants_history') {
-      final bool showHist = (page == 'participants_history') ||
-          (prefs.getBool(QuizMasterNavPersistence.participantsShowHistoryKey) ??
-              false);
+      final bool showHist = page == 'participants_history';
       _replaceWith(
         ManageParticipantsScreen(
           quizCode: quizCode,
@@ -450,7 +447,7 @@ class _SplashScreenState extends State<SplashScreen> {
     if (page == 'submitted_answers') {
       if (quizCode.isNotEmpty) {
         final int? qIndex = prefs.getInt(
-          'technowiz_quizmaster_submitted_question_index',
+          QuizMasterNavPersistence.submittedQuestionIndexKey,
         );
         _replaceWith(
           SubmittedAnswersScreen(quizCode: quizCode, questionIndex: qIndex),
@@ -461,13 +458,33 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
-    // 7. Ranking / Final Ranking
+    // 7. Final Tally
+    if (page == 'tally') {
+      if (quizCode.isNotEmpty) {
+        final int savedLevel =
+            prefs.getInt(QuizMasterNavPersistence.rankingLevelKey) ?? 1;
+        final bool isFinal =
+            prefs.getBool(QuizMasterNavPersistence.rankingIsFinalKey) ?? true;
+        _replaceWith(
+          FinalTallyScreen(
+            quizCode: quizCode,
+            level: savedLevel,
+            isFinal: isFinal,
+          ),
+        );
+        return;
+      }
+      _replaceWith(const QuizSessionsScreen());
+      return;
+    }
+
+    // 8. Ranking / Final Ranking
     if (page == 'ranking' || page == 'final_ranking') {
       if (quizCode.isNotEmpty) {
         final int savedLevel =
-            prefs.getInt('technowiz_quizmaster_ranking_level') ?? 1;
+            prefs.getInt(QuizMasterNavPersistence.rankingLevelKey) ?? 1;
         final bool isFinal =
-            prefs.getBool('technowiz_quizmaster_ranking_is_final') ?? true;
+            prefs.getBool(QuizMasterNavPersistence.rankingIsFinalKey) ?? true;
         _replaceWith(
           FinalRankingScreen(
             quizCode: quizCode,
@@ -481,31 +498,34 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
-    // 8. Contestant Readiness / Overview
-    if (page == 'participant_readiness' ||
-        page == 'contestant_readiness' ||
-        page == 'quizmaster_overview') {
+    // 9. Events Guidelines / Quizmaster Overview
+    if (page == 'quizmaster_overview') {
+      if (quizCode.isNotEmpty) {
+        _replaceWith(ParticipantReadinessPage(quizCode: quizCode));
+        return;
+      }
+      _replaceWith(const QuizSessionsScreen());
+      return;
+    }
+
+    // 10. Contestant Readiness (Normal Level & Tie Breaker Readiness)
+    if (page == 'participant_readiness' || page == 'contestant_readiness') {
       if (quizCode.isNotEmpty) {
         final int savedLevel =
-            prefs.getInt('technowiz_quizmaster_readiness_level') ?? 1;
+            prefs.getInt(QuizMasterNavPersistence.readinessLevelKey) ?? 1;
+        final bool isTieBreaker =
+            prefs.getBool(QuizMasterNavPersistence.readinessIsTieBreakerKey) ??
+            false;
+        final String? tieBreakerFor = prefs.getString(
+          QuizMasterNavPersistence.readinessTieBreakerForKey,
+        );
         _replaceWith(
           ContestantReadinessPage(
             quizCode: quizCode,
             startLevel: savedLevel,
-            onStartQuiz: () async {
-              if (!mounted) return;
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(
-                  builder: (_) => QuizControlScreen(quizCode: quizCode),
-                ),
-              );
-            },
-            onReturnToSessions: () async {
-              if (!mounted) return;
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => const QuizSessionsScreen()),
-              );
-            },
+            closeParentPagesOnStart: false,
+            isTieBreaker: isTieBreaker,
+            tieBreakerFor: tieBreakerFor,
           ),
         );
         return;
@@ -514,16 +534,21 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
-    // 9. History
+    // 11. History
     if (page == 'history') {
       _replaceWith(const QuizHistoryScreen());
       return;
     }
 
-    // 10. Quiz Control (Directly restore quiz control if code exists)
+    // 12. Quiz Control (Directly restore quiz control including Tie Breaker mode)
     if (page == 'quiz_control') {
       if (quizCode.isNotEmpty) {
-        _replaceWith(QuizControlScreen(quizCode: quizCode));
+        final bool isTieBreaker =
+            prefs.getBool(QuizMasterNavPersistence.controlIsTieBreakerKey) ??
+            false;
+        _replaceWith(
+          QuizControlScreen(quizCode: quizCode, isTieBreaker: isTieBreaker),
+        );
         return;
       }
       _replaceWith(const QuizSessionsScreen());
@@ -532,7 +557,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
     // Safe fallback
     await QuizMasterNavPersistence.savePage('dashboard');
-    _replaceWith(const QuizMasterDashboard());
+    _replaceWith(const QuizMasterDashboard(restoreLastPage: false));
   }
 
   Future<void> _restoreAdminPage() async {

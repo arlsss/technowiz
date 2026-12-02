@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'contestant_readiness_page.dart';
 import 'quizmaster_dashboard.dart';
 import 'quizmaster_theme.dart';
 import '../../navigation_persistence.dart';
@@ -595,10 +596,104 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
     if (!mounted || !context.mounted) return;
     final startNextLevel = onStartNextLevel;
     if (startNextLevel == null) {
-      showQuizMasterTopNotification(
-        context,
-        'Unable to open the next-level readiness flow.',
-        isError: true,
+      // Standalone fallback when FinalRankingScreen was restored directly
+      // after a browser refresh without a parent QuizControlScreen callback.
+      final int nextLevel = level + 1;
+      try {
+        final sessionSnap = await _sessionRef.get();
+        final sessionData = sessionSnap.data() ?? <String, dynamic>{};
+        final rawLevelQuestions = sessionData['levelQuestions'];
+        final questionsSnap = await _sessionRef.collection('questions').get();
+
+        int parseQuestionLevel(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+          if (rawLevelQuestions is Map) {
+            for (final entry in rawLevelQuestions.entries) {
+              if (entry.value is List &&
+                  (entry.value as List).any((id) => id.toString() == doc.id)) {
+                final parsedKey = int.tryParse(
+                  entry.key.toString().replaceAll(RegExp(r'[^0-9]'), ''),
+                );
+                if (parsedKey != null && parsedKey > 0) return parsedKey;
+              }
+            }
+          }
+          final d = doc.data();
+          final rawLevel =
+              d['sessionLevel'] ?? d['level'] ?? d['levelNumber'] ?? 1;
+          if (rawLevel is num) return rawLevel.toInt();
+          final parsed = int.tryParse(
+            rawLevel.toString().replaceAll(RegExp(r'[^0-9]'), ''),
+          );
+          return (parsed != null && parsed > 0) ? parsed : 1;
+        }
+
+        int? getOrder(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+          final raw = doc.data()['order'];
+          if (raw is num) return raw.toInt();
+          return int.tryParse(raw?.toString() ?? '');
+        }
+
+        final sortedDocs = [...questionsSnap.docs];
+        sortedDocs.sort((a, b) {
+          final lc = parseQuestionLevel(a).compareTo(parseQuestionLevel(b));
+          if (lc != 0) return lc;
+          final ao = getOrder(a);
+          final bo = getOrder(b);
+          if (ao != null && bo != null && ao != bo) return ao.compareTo(bo);
+          if (ao != null && bo == null) return -1;
+          if (ao == null && bo != null) return 1;
+          return a.id.compareTo(b.id);
+        });
+
+        int? nextQuestionIdx;
+        for (int i = 0; i < sortedDocs.length; i++) {
+          if (parseQuestionLevel(sortedDocs[i]) == nextLevel) {
+            nextQuestionIdx = i;
+            break;
+          }
+        }
+
+        await _sessionRef.update({
+          'status': 'waiting',
+          'eventStatus': 'waiting_for_readiness',
+          'preparedLevel': FieldValue.delete(),
+          'endedLevel': FieldValue.delete(),
+          'levelEndedAt': FieldValue.delete(),
+          if (nextQuestionIdx != null) 'currentQuestion': nextQuestionIdx,
+          'currentLevel': nextLevel,
+          'level': nextLevel,
+          'timer': 0,
+          'countdown': 0,
+          'countdownActive': false,
+          'readyCheckActive': false,
+          'readyCheckType': 'level',
+          'readyCheckTitle': 'Level $nextLevel is about to begin',
+          'readyCheckMessage':
+              'Please review Level $nextLevel instructions and get ready.',
+          'manuallyPaused': false,
+        });
+      } catch (e) {
+        debugPrint('STANDALONE START NEXT LEVEL PREP ERROR: $e');
+      }
+
+      await QuizMasterNavPersistence.savePage(
+        'participant_readiness',
+        quizCode: widget.quizCode,
+        readinessLevel: nextLevel,
+        readinessIsTieBreaker: false,
+      );
+
+      if (!mounted || !context.mounted) return;
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => ContestantReadinessPage(
+            quizCode: widget.quizCode,
+            startLevel: nextLevel,
+            closeParentPagesOnStart: false,
+          ),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+        ),
       );
       return;
     }

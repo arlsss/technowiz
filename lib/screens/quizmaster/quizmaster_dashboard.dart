@@ -92,22 +92,21 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
       late final Widget page;
       switch (savedPage) {
         case 'quiz_sessions':
+        case 'result':
           final savedResultMode = prefs.getString(
             QuizMasterNavPersistence.resultModeKey,
           );
           page = QuizSessionsScreen(resultMode: savedResultMode);
+          break;
+        case 'history':
+          page = const QuizHistoryScreen();
           break;
         case 'leaderboard':
         case 'leaderboard_history':
           final savedLevel =
               prefs.getString(QuizMasterNavPersistence.leaderboardLevelKey) ??
               'Overall';
-          final showHist =
-              (savedPage == 'leaderboard_history') ||
-              (prefs.getBool(
-                    QuizMasterNavPersistence.leaderboardShowHistoryKey,
-                  ) ??
-                  false);
+          final showHist = savedPage == 'leaderboard_history';
           page = LeaderboardScreen(
             quizCode: quizCode,
             initialShowHistory: showHist,
@@ -117,12 +116,7 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
         case 'participants':
         case 'contestant':
         case 'participants_history':
-          final showHist =
-              (savedPage == 'participants_history') ||
-              (prefs.getBool(
-                    QuizMasterNavPersistence.participantsShowHistoryKey,
-                  ) ??
-                  false);
+          final showHist = savedPage == 'participants_history';
           page = ManageParticipantsScreen(
             quizCode: quizCode,
             initialShowHistory: showHist,
@@ -130,34 +124,45 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
           break;
         case 'quiz_control':
           if (quizCode.isNotEmpty) {
-            page = QuizControlScreen(quizCode: quizCode);
+            final isTieBreaker =
+                prefs.getBool(
+                  QuizMasterNavPersistence.controlIsTieBreakerKey,
+                ) ??
+                false;
+            page = QuizControlScreen(
+              quizCode: quizCode,
+              isTieBreaker: isTieBreaker,
+            );
+          } else {
+            page = const QuizSessionsScreen();
+          }
+          break;
+        case 'quizmaster_overview':
+          if (quizCode.isNotEmpty) {
+            page = ParticipantReadinessPage(quizCode: quizCode);
           } else {
             page = const QuizSessionsScreen();
           }
           break;
         case 'participant_readiness':
         case 'contestant_readiness':
-        case 'quizmaster_overview':
           if (quizCode.isNotEmpty) {
             final savedLevel =
                 prefs.getInt(QuizMasterNavPersistence.readinessLevelKey) ?? 1;
+            final isTieBreaker =
+                prefs.getBool(
+                  QuizMasterNavPersistence.readinessIsTieBreakerKey,
+                ) ??
+                false;
+            final tieBreakerFor = prefs.getString(
+              QuizMasterNavPersistence.readinessTieBreakerForKey,
+            );
             page = ContestantReadinessPage(
               quizCode: quizCode,
               startLevel: savedLevel,
-              onStartQuiz: () async {
-                if (!mounted) return;
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => QuizControlScreen(quizCode: quizCode),
-                  ),
-                );
-              },
-              onReturnToSessions: () async {
-                if (!mounted) return;
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(builder: (_) => const QuizSessionsScreen()),
-                );
-              },
+              closeParentPagesOnStart: false,
+              isTieBreaker: isTieBreaker,
+              tieBreakerFor: tieBreakerFor,
             );
           } else {
             page = const QuizSessionsScreen();
@@ -1090,7 +1095,7 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
   }
 
   void openResult(BuildContext context, String type) {
-    _saveLastPage('result', resultMode: type);
+    _saveLastPage('quiz_sessions', resultMode: type);
 
     Navigator.push(
       context,

@@ -88,7 +88,8 @@ class _QuizMasterProfileScreenState extends State<QuizMasterProfileScreen> {
                 } else {
                   nav.pushReplacement(
                     PageRouteBuilder<void>(
-                      pageBuilder: (_, _, _) => const QuizMasterDashboard(),
+                      pageBuilder: (_, _, _) =>
+                          const QuizMasterDashboard(restoreLastPage: false),
                       transitionDuration: Duration.zero,
                       reverseTransitionDuration: Duration.zero,
                       transitionsBuilder:

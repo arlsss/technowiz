@@ -83,7 +83,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       page,
       quizCode: quizCode ?? _activeQuizCode,
       leaderboardLevel: selectedLevel,
-      leaderboardShowHistory: showHistory,
+      leaderboardShowHistory: page == 'leaderboard_history',
     );
   }
 
@@ -247,24 +247,25 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         child: showHistory
             ? LeaderboardHistoryScreen(
                 onBack: () async {
-                  await _savePage('leaderboard', quizCode: _activeQuizCode);
                   if (mounted) setState(() => showHistory = false);
+                  await _savePage('leaderboard', quizCode: _activeQuizCode);
                 },
 
                 onOpenNavigation: () async {
-                  await _savePage('leaderboard', quizCode: _activeQuizCode);
                   if (mounted) setState(() => showHistory = false);
+                  await _savePage('leaderboard', quizCode: _activeQuizCode);
                 },
 
                 onOverview: (quizCode) async {
+                  if (mounted) {
+                    setState(() {
+                      _selectedQuizCode = quizCode;
+                      _isViewingFromHistory = true;
+                      selectedLevel = 'Overall';
+                      showHistory = false;
+                    });
+                  }
                   await _savePage('leaderboard', quizCode: quizCode);
-                  if (!mounted) return;
-                  setState(() {
-                    _selectedQuizCode = quizCode;
-                    _isViewingFromHistory = true;
-                    selectedLevel = 'Overall';
-                    showHistory = false;
-                  });
                 },
               )
             : SafeArea(

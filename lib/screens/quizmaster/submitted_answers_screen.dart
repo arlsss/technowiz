@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'quiz_control_screen.dart';
 import 'quizmaster_theme.dart';
+import '../../navigation_persistence.dart';
 
 class SubmittedAnswersScreen extends StatefulWidget {
   final String quizCode;
@@ -30,25 +31,31 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
   }
 
   Future<void> _saveCurrentPage() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'technowiz_quizmaster_last_page',
-        'submitted_answers',
+    await QuizMasterNavPersistence.savePage(
+      'submitted_answers',
+      quizCode: widget.quizCode,
+      submittedQuestionIndex: widget.questionIndex,
+    );
+  }
+
+  Future<void> _handleBack() async {
+    await QuizMasterNavPersistence.savePage(
+      'quiz_control',
+      quizCode: widget.quizCode,
+    );
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+    } else {
+      nav.pushReplacement(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => QuizControlScreen(quizCode: widget.quizCode),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+        ),
       );
-      await prefs.setString(
-        'technowiz_quizmaster_current_quiz_code',
-        widget.quizCode,
-      );
-      if (widget.questionIndex != null) {
-        await prefs.setInt(
-          'technowiz_quizmaster_submitted_question_index',
-          widget.questionIndex!,
-        );
-      } else {
-        await prefs.remove('technowiz_quizmaster_submitted_question_index');
-      }
-    } catch (_) {}
+    }
   }
 
   // ============================================================
@@ -234,14 +241,22 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: QuizMasterAppBar(
-        title: "Submitted Answers",
-        subtitle: "Code: $quizCode",
-        badgeText: "TECHNOWIZ • ANSWER AUDIT",
-        badgeIcon: Icons.fact_check_rounded,
-      ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleBack();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: QuizMasterAppBar(
+          title: "Submitted Answers",
+          subtitle: "Code: $quizCode",
+          badgeText: "TECHNOWIZ • ANSWER AUDIT",
+          badgeIcon: Icons.fact_check_rounded,
+          onBack: _handleBack,
+        ),
       body: QuizMasterCircuitBackground(
         child: FutureBuilder<QuerySnapshot>(
           future: FirebaseFirestore.instance.collection('questions').get(),
@@ -791,6 +806,7 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
           );
         },
       ),
+    ),
     ),
   );
 }
