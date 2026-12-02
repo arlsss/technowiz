@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,13 +18,17 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="TechNoWiz Quiz Competition Platform">
+  <meta name="theme-color" content="#7C3AED">
 
-  <!-- iOS meta tags & icons -->
+  <!-- Android / iOS PWA meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="TechNoWiz">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/Icon-192.png">
+  <link rel="apple-touch-icon" sizes="512x512" href="icons/Icon-512.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
@@ -37,6 +41,85 @@
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet">
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Sharp" rel="stylesheet">
+
+  <!-- PWA Install Bridge (Android/Desktop beforeinstallprompt + iOS standalone detection) -->
+  <script>
+    (function () {
+      var deferredPrompt = null;
+      var installed = false;
+
+      function checkStandalone() {
+        try {
+          return (
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.matchMedia('(display-mode: minimal-ui)').matches ||
+            window.navigator.standalone === true
+          );
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function checkIos() {
+        try {
+          var ua = window.navigator.userAgent || '';
+          var isIosDevice = /iphone|ipad|ipod/i.test(ua);
+          var isIpadOs =
+            navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+          return isIosDevice || isIpadOs;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredPrompt = e;
+        window.dispatchEvent(new CustomEvent('technowiz-pwa-change'));
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installed = true;
+        deferredPrompt = null;
+        window.dispatchEvent(new CustomEvent('technowiz-pwa-change'));
+      });
+
+      window.technowizPwa = {
+        isStandalone: function () {
+          return installed || checkStandalone();
+        },
+        isIos: function () {
+          return checkIos();
+        },
+        canInstall: function () {
+          return deferredPrompt !== null && !installed && !checkStandalone();
+        },
+        promptInstall: function () {
+          if (!deferredPrompt) {
+            return Promise.resolve('unavailable');
+          }
+          var promptEvent = deferredPrompt;
+          deferredPrompt = null;
+          return promptEvent
+            .prompt()
+            .then(function () {
+              return promptEvent.userChoice;
+            })
+            .then(function (choice) {
+              var outcome = choice && choice.outcome ? choice.outcome : 'dismissed';
+              if (outcome === 'accepted') {
+                installed = true;
+              }
+              window.dispatchEvent(new CustomEvent('technowiz-pwa-change'));
+              return outcome;
+            })
+            .catch(function () {
+              return 'unavailable';
+            });
+        }
+      };
+    })();
+  </script>
 </head>
 <body>
   <!--

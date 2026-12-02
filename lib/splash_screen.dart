@@ -92,20 +92,31 @@ class _SplashScreenState extends State<SplashScreen> {
     final bool hasCachedSession = cachedUid != null && cachedUid.isNotEmpty;
 
     // 2. Resolve FirebaseAuth user cleanly, ignoring transient initial null events
-    // while IndexedDB/local persistence finishes hydrating on Web/mobile reload.
+    // while IndexedDB/local persistence finishes hydrating on Web/PWA/mobile reload.
     User? user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       try {
         user = await FirebaseAuth.instance
             .authStateChanges()
             .firstWhere((u) => u != null)
-            .timeout(Duration(milliseconds: hasCachedSession ? 4500 : 1800));
+            .timeout(Duration(milliseconds: hasCachedSession ? 6000 : 2500));
       } catch (_) {
         user = FirebaseAuth.instance.currentUser;
       }
     }
 
     Future<void> Function() navigateAction = _goToLogin;
+
+    // Give slow mobile PWA cold boots one final check after the minimum splash time
+    // if a cached session exists and user was still null.
+    if (user == null && hasCachedSession) {
+      final int preElapsed = DateTime.now().difference(startTime).inMilliseconds;
+      final int preWait = 2500 - preElapsed;
+      if (preWait > 0) {
+        await Future.delayed(Duration(milliseconds: preWait));
+      }
+      user = FirebaseAuth.instance.currentUser;
+    }
 
     if (user == null) {
       debugPrint('❌ NO USER → DESTINATION IS LOGIN');

@@ -20,6 +20,7 @@ import 'published_winners_dialog.dart';
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
 import '../../services/user_presence_service.dart';
+import '../../services/pwa_install_service.dart';
 
 class CompetitorDashboard extends StatefulWidget {
   final String? initialPage;
@@ -6385,6 +6386,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                 ),
               ),
             ),
+            const PwaInstallChip(accentColor: primaryGreen),
           ],
         );
       },

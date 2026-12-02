@@ -189,6 +189,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     try {
+      if (kIsWeb) {
+        try {
+          await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
+      }
+
       final UserCredential userCredential =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: email,
@@ -364,6 +370,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     try {
       UserCredential userCredential;
       if (kIsWeb) {
+        try {
+          await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
         final GoogleAuthProvider googleProvider = GoogleAuthProvider();
         googleProvider.addScope('email');
         googleProvider.addScope('profile');

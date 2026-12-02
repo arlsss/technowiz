@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'quizmaster/quizmaster_dashboard.dart';
 import 'competitor/competitor_dashboard.dart';
 import '../navigation_persistence.dart';
 import '../services/user_presence_service.dart';
+import '../services/pwa_install_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool clearCredentials;
@@ -42,6 +44,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool obscurePassword = true;
   bool rememberMe = false;
   bool isLoadingSavedCredentials = true;
+  bool _isRestoringSession = false;
+  StreamSubscription<User?>? _authRestoreSub;
 
   final Map<String, String> _savedAccounts = <String, String>{};
   static const FlutterSecureStorage secureStorage = FlutterSecureStorage();
@@ -62,6 +66,86 @@ class _LoginScreenState extends State<LoginScreen> {
       });
     } else {
       loadSavedCredentials();
+    }
+
+    // If Firebase finishes restoring a persisted local session after landing on
+    // LoginScreen (e.g., slow mobile PWA cold start), restore the user straight
+    // back into their signed-in account automatically.
+    if (!widget.clearCredentials) {
+      _authRestoreSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+        if (user != null && !isLoading && !_isRestoringSession && mounted) {
+          _restoreExistingSignedInUser(user);
+        }
+      });
+    }
+  }
+
+  Future<void> _restoreExistingSignedInUser(User user) async {
+    if (_isRestoringSession || isLoading) return;
+    _isRestoringSession = true;
+    try {
+      String role = '';
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get()
+            .timeout(const Duration(seconds: 5));
+        if (doc.exists) {
+          final data = doc.data() ?? {};
+          final bool isBlocked =
+              data['isBlocked'] == true ||
+              (data['status']?.toString().trim().toLowerCase() == 'blocked');
+          if (isBlocked) {
+            await AuthNavPersistence.clearSession();
+            await FirebaseAuth.instance.signOut();
+            return;
+          }
+          role = (data['role'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z]'), '');
+        }
+      } catch (_) {}
+
+      if (role.isEmpty) {
+        role = (await AuthNavPersistence.getRole(forUid: user.uid)) ?? '';
+      }
+
+      if (!mounted || isLoading) return;
+
+      if (role == 'admin') {
+        UserPresenceService.instance.setOnline(user.uid);
+        await AuthNavPersistence.saveSession(uid: user.uid, role: 'admin');
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const AdminDashboard(restoreLastPage: true),
+          ),
+        );
+      } else if (role == 'quizmaster') {
+        UserPresenceService.instance.setOnline(user.uid);
+        await AuthNavPersistence.saveSession(uid: user.uid, role: 'quizmaster');
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const QuizMasterDashboard(restoreLastPage: true),
+          ),
+        );
+      } else if (role == 'contestant' || role == 'competitor') {
+        UserPresenceService.instance.setOnline(user.uid);
+        await AuthNavPersistence.saveSession(uid: user.uid, role: 'contestant');
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const CompetitorDashboard()),
+        );
+      }
+    } finally {
+      _isRestoringSession = false;
     }
   }
 
@@ -259,6 +343,12 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
 
+      if (kIsWeb) {
+        try {
+          await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
+      }
+
       final UserCredential userCredential = await FirebaseAuth.instance
           .signInWithEmailAndPassword(email: emailToUse, password: rawPassword);
 
@@ -387,6 +477,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       UserCredential userCredential;
       if (kIsWeb) {
+        try {
+          await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
         final GoogleAuthProvider googleProvider = GoogleAuthProvider();
         googleProvider.addScope('email');
         googleProvider.addScope('profile');
@@ -898,6 +991,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _authRestoreSub?.cancel();
     emailController.dispose();
     emailFocusNode.dispose();
     passwordController.dispose();
@@ -1531,6 +1625,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     ],
                   ),
                 ),
+
+                // 8. Install App (PWA) button on mobile/desktop web browsers
+                const PwaInstallButton(),
               ],
             ),
           ),
