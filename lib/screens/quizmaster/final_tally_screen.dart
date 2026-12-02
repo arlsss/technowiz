@@ -143,6 +143,10 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
   final Set<String> _tieResolvedUids = {};
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
       _sessionDeletionSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _questionsSubscription;
+  bool _hasAdminTieBreakerQuestions = false;
+  bool _tieBreakerCheckLoaded = false;
   bool _isExitingDueToDeletion = false;
 
   @override
@@ -157,6 +161,33 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
     _requestsStream = _sessionRef.collection('join_requests').snapshots();
     _scoresStream = _sessionRef.collection('scores').snapshots();
     _contestsStream = _sessionRef.collection('contest_requests').snapshots();
+
+    _questionsSubscription = _sessionRef.collection('questions').snapshots().listen(
+      (snapshot) {
+        final hasTb = snapshot.docs.any((doc) {
+          final data = doc.data();
+          final isTB = data['isTieBreaker'] == true;
+          final sLvl =
+              (data['sessionLevel'] ?? '').toString().trim().toLowerCase();
+          return isTB ||
+              sLvl == 'tie breaker' ||
+              sLvl == 'tiebreaker' ||
+              sLvl == 'tie_breaker';
+        });
+        if (mounted &&
+            (hasTb != _hasAdminTieBreakerQuestions || !_tieBreakerCheckLoaded)) {
+          setState(() {
+            _hasAdminTieBreakerQuestions = hasTb;
+            _tieBreakerCheckLoaded = true;
+          });
+        }
+      },
+      onError: (_) {
+        if (mounted && !_tieBreakerCheckLoaded) {
+          setState(() => _tieBreakerCheckLoaded = true);
+        }
+      },
+    );
 
     _sessionDeletionSubscription = _sessionStream.listen((snapshot) {
       if (snapshot.exists && snapshot.data() != null) {
@@ -299,11 +330,46 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
   @override
   void dispose() {
     _sessionDeletionSubscription?.cancel();
+    _questionsSubscription?.cancel();
     for (final sub in _responseSubs.values) {
       sub.cancel();
     }
     _responseSubs.clear();
     super.dispose();
+  }
+
+  bool _hasConfiguredTieBreaker(Map<String, dynamic> sessionData) {
+    if (_hasAdminTieBreakerQuestions) return true;
+    final lq = sessionData['levelQuestions'];
+    if (lq is Map) {
+      for (final entry in lq.entries) {
+        final k = entry.key.toString().trim().toLowerCase();
+        if (k == 'tie breaker' || k == 'tiebreaker' || k == 'tie_breaker') {
+          if (entry.value is List && (entry.value as List).isNotEmpty) {
+            return true;
+          }
+        }
+      }
+    }
+    final tbList = sessionData['tieBreakerQuestions'];
+    if (tbList is List && tbList.isNotEmpty) return true;
+    final rawQs = sessionData['questions'];
+    if (rawQs is List) {
+      for (final q in rawQs) {
+        if (q is Map) {
+          final isTB = q['isTieBreaker'] == true;
+          final sLvl =
+              (q['sessionLevel'] ?? '').toString().trim().toLowerCase();
+          if (isTB ||
+              sLvl == 'tie breaker' ||
+              sLvl == 'tiebreaker' ||
+              sLvl == 'tie_breaker') {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   void _ensureResponseSubscription(String uid) {
@@ -1832,6 +1898,11 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                           }
                           if (maxLevel < 1) maxLevel = 1;
 
+                          final bool hasAdminTieBreaker =
+                              _hasConfiguredTieBreaker(sessionData);
+                          final bool canPublish = !hasAnyTie ||
+                              (_tieBreakerCheckLoaded && !hasAdminTieBreaker);
+
                           return Column(
                             children: [
                               // Top Summary Banner
@@ -1839,6 +1910,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 totalContestants: rankedList.length,
                                 totalQuestions: totalQuizQuestions,
                                 hasAnyTie: hasAnyTie,
+                                hasAdminTieBreaker: hasAdminTieBreaker,
                               ),
 
                               // Table Area (Scrollable)
@@ -1872,6 +1944,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                               _buildBottomActionBar(
                                 rankedList,
                                 hasAnyTie: hasAnyTie,
+                                canPublish: canPublish,
                               ),
                             ],
                           );
@@ -1896,6 +1969,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
     required int totalContestants,
     required int totalQuestions,
     required bool hasAnyTie,
+    required bool hasAdminTieBreaker,
   }) {
     return Container(
       width: double.infinity,
@@ -1992,7 +2066,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Tie detected in scores! Tap "TIE BREAKER" below to review.',
+                      (_tieBreakerCheckLoaded && !hasAdminTieBreaker)
+                          ? 'Tie detected, but Admin did not set Tie Breaker questions. You can now tap "${widget.isFinal ? 'PUBLISH WINNERS' : 'LEVEL RESULTS'}" or review via "TIE BREAKER".'
+                          : 'Tie detected in scores! Tap "TIE BREAKER" below to review.',
                       style: TextStyle(
                         color: Colors.amber.shade900,
                         fontWeight: FontWeight.w700,
@@ -2540,6 +2616,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
   Widget _buildBottomActionBar(
     List<ContestantTally> contestants, {
     required bool hasAnyTie,
+    required bool canPublish,
   }) {
     return Container(
       width: double.infinity,
@@ -2602,12 +2679,12 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           ),
           const SizedBox(width: 12),
 
-          // PUBLISH WINNERS BUTTON: Clickable only when there is NO tie
+          // PUBLISH WINNERS BUTTON: Clickable when there is NO tie OR when Admin did not set Tie Breaker questions
           Expanded(
             child: SizedBox(
               height: 48,
               child: ElevatedButton.icon(
-                onPressed: !hasAnyTie
+                onPressed: canPublish
                     ? (widget.isFinal
                         ? _confirmFinishQuiz
                         : () async {
@@ -2633,22 +2710,22 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                       ? Icons.emoji_events_rounded
                       : Icons.skip_next_rounded,
                   size: 20,
-                  color: !hasAnyTie ? Colors.white : const Color(0xFF94A3B8),
+                  color: canPublish ? Colors.white : const Color(0xFF94A3B8),
                 ),
                 label: Text(
                   widget.isFinal ? 'PUBLISH WINNERS' : 'LEVEL RESULTS',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
-                    color: !hasAnyTie ? Colors.white : const Color(0xFF94A3B8),
+                    color: canPublish ? Colors.white : const Color(0xFF94A3B8),
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: !hasAnyTie
+                  backgroundColor: canPublish
                       ? QuizMasterColors.primaryBlue
                       : const Color(0xFFE2E8F0),
                   foregroundColor:
-                      !hasAnyTie ? Colors.white : const Color(0xFF94A3B8),
+                      canPublish ? Colors.white : const Color(0xFF94A3B8),
                   disabledBackgroundColor: const Color(0xFFE2E8F0),
                   disabledForegroundColor: const Color(0xFF94A3B8),
                   elevation: 0,
