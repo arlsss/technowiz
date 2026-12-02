@@ -70,11 +70,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
+      final savedPage = prefs.getString(AdminNavPersistence.lastPageKey);
       if (!widget.initialShowHistory &&
-          prefs.containsKey(AdminNavPersistence.leaderboardShowHistoryKey)) {
-        showHistory =
-            prefs.getBool(AdminNavPersistence.leaderboardShowHistoryKey) ??
-                false;
+          savedPage == 'admin_leaderboard_history') {
+        showHistory = true;
       }
       if (widget.initialLevel == null &&
           prefs.containsKey(AdminNavPersistence.leaderboardLevelKey)) {

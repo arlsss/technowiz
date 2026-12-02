@@ -66,6 +66,7 @@ class NavigationPersistence {
 class AdminNavPersistence {
   static const String lastPageKey = 'technowiz_admin_last_page';
   static const String detailQuizCodeKey = 'technowiz_admin_detail_quiz_code';
+  static const String detailSelectedLevelKey = 'technowiz_admin_detail_selected_level';
   static const String historyQuizCodeKey = 'technowiz_admin_history_quiz_code';
   static const String historyQuizTitleKey = 'technowiz_admin_history_quiz_title';
   static const String historyQuizDateKey = 'technowiz_admin_history_quiz_date';
@@ -76,11 +77,15 @@ class AdminNavPersistence {
   static const String leaderboardShowHistoryKey = 'technowiz_admin_leaderboard_show_history';
   static const String reportTabKey = 'technowiz_admin_report_tab';
   static const String reportQuizCodeKey = 'technowiz_admin_report_quiz_code';
+  static const String manageUsersFilterKey = 'technowiz_admin_manage_users_filter';
+  static const String questionListFilterKey = 'technowiz_admin_question_list_filter';
+  static const String quizSessionsFilterKey = 'technowiz_admin_quiz_sessions_filter';
 
   /// Saves the current Admin page and any optional contextual identifiers.
   static Future<void> savePage(
     String pageKey, {
     String? detailQuizCode,
+    String? detailSelectedLevel,
     String? historyQuizCode,
     String? historyQuizTitle,
     String? historyQuizDate,
@@ -91,6 +96,9 @@ class AdminNavPersistence {
     bool? leaderboardShowHistory,
     String? reportTab,
     String? reportQuizCode,
+    String? manageUsersFilter,
+    String? questionListFilter,
+    String? quizSessionsFilter,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -100,6 +108,11 @@ class AdminNavPersistence {
         await prefs.setString(detailQuizCodeKey, detailQuizCode);
       } else if (pageKey != 'quiz_session_detail') {
         await prefs.remove(detailQuizCodeKey);
+        await prefs.remove(detailSelectedLevelKey);
+      }
+
+      if (detailSelectedLevel != null && detailSelectedLevel.isNotEmpty) {
+        await prefs.setString(detailSelectedLevelKey, detailSelectedLevel);
       }
 
       if (historyQuizCode != null && historyQuizCode.isNotEmpty) {
@@ -125,6 +138,8 @@ class AdminNavPersistence {
       }
       if (leaderboardShowHistory != null) {
         await prefs.setBool(leaderboardShowHistoryKey, leaderboardShowHistory);
+      } else if (pageKey == 'leaderboard') {
+        await prefs.setBool(leaderboardShowHistoryKey, false);
       }
       if (reportTab != null && reportTab.isNotEmpty) {
         await prefs.setString(reportTabKey, reportTab);
@@ -132,8 +147,29 @@ class AdminNavPersistence {
       if (reportQuizCode != null && reportQuizCode.isNotEmpty) {
         await prefs.setString(reportQuizCodeKey, reportQuizCode);
       }
+      if (manageUsersFilter != null && manageUsersFilter.isNotEmpty) {
+        await prefs.setString(manageUsersFilterKey, manageUsersFilter);
+      }
+      if (questionListFilter != null && questionListFilter.isNotEmpty) {
+        await prefs.setString(questionListFilterKey, questionListFilter);
+      }
+      if (quizSessionsFilter != null && quizSessionsFilter.isNotEmpty) {
+        await prefs.setString(quizSessionsFilterKey, quizSessionsFilter);
+      }
     } catch (_) {
       // SharedPreferences failures should not crash the UI
+    }
+  }
+
+  /// Retrieves any saved Admin navigation string preference cleanly.
+  static Future<String?> getString(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final value = prefs.getString(key);
+      return (value == null || value.trim().isEmpty) ? null : value.trim();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -155,6 +191,7 @@ class AdminNavPersistence {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(lastPageKey);
       await prefs.remove(detailQuizCodeKey);
+      await prefs.remove(detailSelectedLevelKey);
       await prefs.remove(historyQuizCodeKey);
       await prefs.remove(historyQuizTitleKey);
       await prefs.remove(historyQuizDateKey);
@@ -165,6 +202,9 @@ class AdminNavPersistence {
       await prefs.remove(leaderboardShowHistoryKey);
       await prefs.remove(reportTabKey);
       await prefs.remove(reportQuizCodeKey);
+      await prefs.remove(manageUsersFilterKey);
+      await prefs.remove(questionListFilterKey);
+      await prefs.remove(quizSessionsFilterKey);
     } catch (_) {}
     await AuthNavPersistence.clearSession();
   }

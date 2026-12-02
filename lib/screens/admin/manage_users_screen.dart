@@ -31,7 +31,20 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
   @override
   void initState() {
     super.initState();
-    AdminNavPersistence.savePage('manage_users');
+    _restoreFilterAndSave();
+  }
+
+  Future<void> _restoreFilterAndSave() async {
+    final savedFilter = await AdminNavPersistence.getString(
+      AdminNavPersistence.manageUsersFilterKey,
+    );
+    if (savedFilter != null && mounted) {
+      setState(() => _selectedFilter = savedFilter);
+    }
+    await AdminNavPersistence.savePage(
+      'manage_users',
+      manageUsersFilter: _selectedFilter,
+    );
   }
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -47,6 +60,10 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
         _selectedFilter = filterKey;
       }
     });
+    AdminNavPersistence.savePage(
+      'manage_users',
+      manageUsersFilter: _selectedFilter,
+    );
   }
 
   // =========================================================

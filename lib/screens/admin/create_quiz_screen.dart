@@ -96,6 +96,9 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
       return;
     }
 
+    // Always record return to Quiz Sessions before popping or replacing so
+    // refreshing after going back never bounces back to Create Quiz.
+    AdminNavPersistence.savePage('quiz_sessions');
     final navigator = Navigator.of(context);
 
     if (navigator.canPop()) {
@@ -104,7 +107,6 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
     }
 
     // Return to Quiz Sessions / Admin Dashboard safely
-    AdminNavPersistence.savePage('quiz_sessions');
     navigator.pushReplacement(
       adminPageRoute<void>(const ManageQuizSessionsScreen()),
     );

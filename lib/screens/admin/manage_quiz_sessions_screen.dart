@@ -3,7 +3,6 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'admin_dashboard.dart';
 import 'create_quiz_screen.dart';
@@ -84,7 +83,20 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
   @override
   void initState() {
     super.initState();
-    AdminNavPersistence.savePage('quiz_sessions');
+    _restoreFilterAndSave();
+  }
+
+  Future<void> _restoreFilterAndSave() async {
+    final savedFilter = await AdminNavPersistence.getString(
+      AdminNavPersistence.quizSessionsFilterKey,
+    );
+    if (savedFilter != null && mounted) {
+      setState(() => _sessionStatusFilter = savedFilter);
+    }
+    await AdminNavPersistence.savePage(
+      'quiz_sessions',
+      quizSessionsFilter: _sessionStatusFilter,
+    );
   }
   static const Color primaryPurple = AdminThemeColors.primary;
   static const Color backgroundColor = AdminThemeColors.background;
@@ -111,6 +123,10 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
           setState(() {
             _sessionStatusFilter = isSelected ? 'All' : filterKey;
           });
+          AdminNavPersistence.savePage(
+            'quiz_sessions',
+            quizSessionsFilter: _sessionStatusFilter,
+          );
         },
         borderRadius: BorderRadius.circular(16),
         child: Container(
@@ -1002,17 +1018,18 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
   }
 
   Future<void> _openCreateQuiz() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'technowiz_admin_last_page',
-      'create_quiz',
-    );
-    await prefs.remove('technowiz_admin_detail_quiz_code');
+    await AdminNavPersistence.savePage('create_quiz');
 
     if (!mounted) return;
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const CreateQuizScreen()),
     );
+    if (mounted) {
+      await AdminNavPersistence.savePage(
+        'quiz_sessions',
+        quizSessionsFilter: _sessionStatusFilter,
+      );
+    }
   }
 
   Widget _emptyState() {
@@ -1233,9 +1250,21 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   // =========================================================
 
   Future<void> _rememberDetailPage() async {
+    final savedQuizCode = await AdminNavPersistence.getString(
+      AdminNavPersistence.detailQuizCodeKey,
+    );
+    if (savedQuizCode == widget.quizCode) {
+      final savedLevel = await AdminNavPersistence.getString(
+        AdminNavPersistence.detailSelectedLevelKey,
+      );
+      if (savedLevel != null && savedLevel.isNotEmpty && mounted) {
+        setState(() => selectedLevel = savedLevel);
+      }
+    }
     await AdminNavPersistence.savePage(
       'quiz_session_detail',
       detailQuizCode: widget.quizCode,
+      detailSelectedLevel: selectedLevel,
     );
   }
 
@@ -2429,6 +2458,11 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         levelDifficultyController.clear();
         levelQuestionType = 'Multiple Choice';
       });
+      AdminNavPersistence.savePage(
+        'quiz_session_detail',
+        detailQuizCode: widget.quizCode,
+        detailSelectedLevel: level,
+      );
 
       final String notificationMessage;
       if (isEditingExisting) {
@@ -3113,6 +3147,11 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                       selectedLevel = level;
                       questionSearchController.clear();
                     });
+                    AdminNavPersistence.savePage(
+                      'quiz_session_detail',
+                      detailQuizCode: widget.quizCode,
+                      detailSelectedLevel: level,
+                    );
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(

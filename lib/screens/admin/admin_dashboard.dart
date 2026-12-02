@@ -220,6 +220,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
             page = const QuestionListScreen();
           }
           break;
+        case 'quiz_leaderboard':
+          final lbCode =
+              prefs.getString(AdminNavPersistence.leaderboardQuizCodeKey);
+          if (lbCode != null && lbCode.isNotEmpty) {
+            page = AdminQuizLeaderboardScreen(quizCode: lbCode);
+          } else {
+            page = const AdminLeaderboardScreen();
+          }
+          break;
         default:
           await AdminNavPersistence.savePage('dashboard');
           return;

@@ -70,7 +70,7 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
   @override
   void initState() {
     super.initState();
-    AdminNavPersistence.savePage('question_list');
+    _restoreFilterAndSave();
 
     _questionsStream = FirebaseFirestore.instance
         .collection('questions')
@@ -79,6 +79,19 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     searchController.addListener(() {
       setState(() {});
     });
+  }
+
+  Future<void> _restoreFilterAndSave() async {
+    final savedFilter = await AdminNavPersistence.getString(
+      AdminNavPersistence.questionListFilterKey,
+    );
+    if (savedFilter != null && mounted) {
+      setState(() => selectedFilter = savedFilter);
+    }
+    await AdminNavPersistence.savePage(
+      'question_list',
+      questionListFilter: selectedFilter,
+    );
   }
 
   @override
@@ -490,6 +503,10 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
         setState(() {
           selectedFilter = title;
         });
+        AdminNavPersistence.savePage(
+          'question_list',
+          questionListFilter: selectedFilter,
+        );
       },
 
       borderRadius: BorderRadius.circular(9),
@@ -553,6 +570,10 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
         setState(() {
           selectedFilter = isSelected ? 'All' : filterKey;
         });
+        AdminNavPersistence.savePage(
+          'question_list',
+          questionListFilter: selectedFilter,
+        );
       },
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
