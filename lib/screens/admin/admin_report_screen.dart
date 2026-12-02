@@ -2840,7 +2840,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     quizTitle: quizTitle,
                   ),
                   icon: const Icon(Icons.workspace_premium_rounded, size: 16),
-                  label: const Text('Print Top 3 Certificates'),
+                  label: const Text('Print Certificates'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: BorderSide(color: Colors.white.withValues(alpha: 0.4)),
