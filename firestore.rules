@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // HELPER FUNCTIONS (Role-Based Access Control via users/{uid})
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userRole() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : '';
+    }
+
+    function isAdmin() {
+      return userRole() in ['Admin', 'admin', 'ADMIN', 'Administrator', 'administrator'];
+    }
+
+    function isQuizMaster() {
+      return userRole() in ['Quizmaster', 'Quiz Master', 'quizmaster', 'quiz master', 'QUIZMASTER'];
+    }
+
+    function isStaff() {
+      return isAdmin() || isQuizMaster();
+    }
+
+    // =========================================================================
+    // USERS COLLECTION
+    // =========================================================================
+    match /users/{uid} {
+      // Signed-in users can read profiles; allow single-doc query (limit <= 1)
+      // for username-to-email lookup on the Login screen before sign-in.
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() || (request.query.limit != null && request.query.limit <= 1);
+
+      // Users can create their own profile during registration / Google sign-in.
+      allow create: if isOwner(uid);
+
+      // Users can update their own profile (but CANNOT escalate their role).
+      // Admins can update or delete any user account.
+      allow update: if isAdmin() || (
+        isOwner(uid) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // SECURE QUESTION BANK (Top-Level `questions` Collection)
+    // Strictly restricted to Administrators (CRUD) & Quiz Masters (Read).
+    // Contestants are COMPLETELY BLOCKED from reading or modifying questions.
+    // =========================================================================
+    match /questions/{questionId} {
+      allow read: if isStaff();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Admin-configured Question Bank levels
+    match /levels/{levelId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /quiz_levels/{levelId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // =========================================================================
+    // QUIZ SESSIONS & LIVE COMPETITION SUBCOLLECTIONS
+    // =========================================================================
+    match /quiz_sessions/{quizCode} {
+      // All signed-in roles can read active/published/finished quiz sessions.
+      allow read: if isSignedIn();
+      // Only Admin and Quiz Master can create, configure, publish, control, or delete sessions.
+      allow create, update, delete: if isStaff();
+
+      // Assigned session questions: Contestants can read during sessions,
+      // but ONLY Admin & Quiz Master can create, edit, or delete them.
+      match /questions/{questionId} {
+        allow read: if isSignedIn();
+        allow create, update, delete: if isStaff();
+      }
+
+      // Join Requests / Lobby / Readiness:
+      // Contestants can create/update ONLY their own join request; Staff manage all.
+      match /join_requests/{uid} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(uid) || isStaff();
+        allow delete: if isOwner(uid) || isStaff();
+      }
+
+      match /participants/{uid} {
+        allow read: if isSignedIn();
+        allow create, update, delete: if isOwner(uid) || isStaff();
+      }
+
+      match /contestants/{uid} {
+        allow read: if isSignedIn();
+        allow create, update, delete: if isOwner(uid) || isStaff();
+      }
+
+      // Live Scores (Leaderboard reads all; Contestant writes own score; Staff manage all)
+      match /scores/{uid} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(uid) || isStaff();
+        allow delete: if isStaff();
+      }
+
+      // Submitted Answers (Private to the owning Contestant + Admin/Quiz Master)
+      match /answers/{uid} {
+        allow read, write: if isOwner(uid) || isStaff();
+
+        match /responses/{responseId} {
+          allow read, write: if isOwner(uid) || isStaff();
+        }
+      }
+
+      // Contest Answer / Live Appeals
+      match /contest_requests/{requestId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+        allow update, delete: if isStaff();
+      }
+    }
+
+    // =========================================================================
+    // OFFICIAL REPORTS & CERTIFICATE SIGNATORIES
+    // =========================================================================
+    match /quiz_reports/{reportId} {
+      allow read: if isStaff();
+      allow write: if isStaff();
+    }
+
+    // =========================================================================
+    // NOTIFICATIONS
+    // =========================================================================
+    match /notifications/{notifId} {
+      allow read, create: if isSignedIn();
+      allow update, delete: if isStaff() || (isSignedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    match /admin_notifications/{notifId} {
+      allow read, update, delete: if isStaff();
+      allow create: if isSignedIn();
+    }
+
+    // Default deny for any unknown collection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
