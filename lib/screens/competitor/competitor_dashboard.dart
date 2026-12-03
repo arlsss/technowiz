@@ -3813,6 +3813,9 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       required String fallbackName,
       required String fallbackTeamName,
       required int score,
+      int regularScore = 0,
+      int tieBreakerScore = 0,
+      bool isEliminated = false,
       List<String> fallbackTeamMembers = const [],
       String fallbackPhotoUrl = '',
     }) {
@@ -3859,6 +3862,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         grouped[key] = {
           'displayName': isTeam ? teamName : personalName,
           'score': score,
+          'regularScore': regularScore,
+          'tieBreakerScore': tieBreakerScore,
+          'eliminated': isEliminated,
+          'isEliminated': isEliminated,
           'isTeam': isTeam,
           'teamMembers': isTeam ? members : <String>[],
           'uid': uid,
@@ -3867,6 +3874,14 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         };
       } else {
         existing['score'] = _scoreToInt(existing['score']) + score;
+        existing['regularScore'] =
+            _scoreToInt(existing['regularScore']) + regularScore;
+        existing['tieBreakerScore'] =
+            _scoreToInt(existing['tieBreakerScore']) + tieBreakerScore;
+        if (isEliminated) {
+          existing['eliminated'] = true;
+          existing['isEliminated'] = true;
+        }
 
         if (isTeam && members.isNotEmpty) {
           final currentMembers = List<String>.from(
@@ -3892,6 +3907,60 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
           existing['photoUrl'] = photoUrl;
         }
       }
+    }
+
+    int extractTieBreakerScore(Map<String, dynamic> data) {
+      final direct = _scoreToInt(
+        data['tieBreakerScore'] ??
+            data['tie_breaker_score'] ??
+            data['tbScore'] ??
+            data['tieScore'],
+      );
+      int scoredTbCount = 0;
+      if (data['scoredQuestions'] is Map) {
+        final Set<String> tbKeys = {};
+        (data['scoredQuestions'] as Map).forEach((k, v) {
+          final ks = k.toString();
+          if (ks.startsWith('tb_') && _scoreToInt(v) > 0) {
+            final m = RegExp(r'q(\d+)$').firstMatch(ks);
+            tbKeys.add(m != null ? 'tb_q${m.group(1)}' : ks);
+          }
+        });
+        scoredTbCount = tbKeys.length;
+      }
+      return direct > scoredTbCount ? direct : scoredTbCount;
+    }
+
+    int extractRegularScore(
+      Map<String, dynamic> data,
+      int totalScore,
+      int tbScore,
+    ) {
+      int scoredLvlSum = 0;
+      if (data['scoredQuestions'] is Map) {
+        (data['scoredQuestions'] as Map).forEach((k, v) {
+          if (k.toString().startsWith('lvl_')) {
+            final pts = _scoreToInt(v);
+            if (pts > 0) scoredLvlSum += pts;
+          }
+        });
+      }
+      if (scoredLvlSum > 0) return scoredLvlSum;
+
+      int levelSum = 0;
+      for (int l = 1; l <= 20; l++) {
+        levelSum += _scoreToInt(data['level${l}Score'] ?? data['level_$l']);
+      }
+      if (data['levelScores'] is Map) {
+        int mapSum = 0;
+        for (final v in (data['levelScores'] as Map).values) {
+          mapSum += _scoreToInt(v);
+        }
+        if (mapSum > levelSum) levelSum = mapSum;
+      }
+      if (levelSum > 0) return levelSum;
+
+      return (totalScore - tbScore).clamp(0, totalScore);
     }
 
     // Approved/joined contestants are included even when their score is 0.
@@ -3947,9 +4016,23 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       final isTeam = teamName.isNotEmpty;
       final key = isTeam ? 'team:${teamName.toLowerCase()}' : 'solo:$uid';
 
-      final score = _scoreToInt(data['score']);
+      final score = _scoreToInt(data['totalScore'] ?? data['score']);
+      final tbScore = extractTieBreakerScore(data);
+      final regScore = extractRegularScore(data, score, tbScore);
+      final effectiveTotal =
+          (regScore + tbScore) > score ? (regScore + tbScore) : score;
+      final isElim = data['eliminated'] == true ||
+          data['isEliminated'] == true ||
+          (data['status'] ?? '').toString().toLowerCase() == 'eliminated';
+
       if (grouped.containsKey(key)) {
-        grouped[key]!['score'] = score;
+        grouped[key]!['score'] = effectiveTotal;
+        grouped[key]!['regularScore'] = regScore;
+        grouped[key]!['tieBreakerScore'] = tbScore;
+        if (isElim) {
+          grouped[key]!['eliminated'] = true;
+          grouped[key]!['isEliminated'] = true;
+        }
         if (grouped[key]!['photoUrl'] == null ||
             grouped[key]!['photoUrl'].toString().trim().isEmpty) {
           final p = (user['photoUrl'] ??
@@ -3980,7 +4063,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
           uid: uid,
           fallbackName: name,
           fallbackTeamName: teamName,
-          score: score,
+          score: effectiveTotal,
+          regularScore: regScore,
+          tieBreakerScore: tbScore,
+          isEliminated: isElim,
           fallbackTeamMembers: scoreMembers,
           fallbackPhotoUrl: docPhoto,
         );
@@ -4000,10 +4086,14 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       if (aElim != bElim) {
         return aElim ? 1 : -1;
       }
-      final scoreCompare = _scoreToInt(
-        b['score'],
-      ).compareTo(_scoreToInt(a['score']));
-      if (scoreCompare != 0) return scoreCompare;
+      final regCompare = _scoreToInt(
+        b['regularScore'],
+      ).compareTo(_scoreToInt(a['regularScore']));
+      if (regCompare != 0) return regCompare;
+      final tbCompare = _scoreToInt(
+        b['tieBreakerScore'],
+      ).compareTo(_scoreToInt(a['tieBreakerScore']));
+      if (tbCompare != 0) return tbCompare;
       return (a['displayName']?.toString() ?? '').toLowerCase().compareTo(
         (b['displayName']?.toString() ?? '').toLowerCase(),
       );
@@ -4034,19 +4124,53 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       }
     }
 
-    // Group active rows by score
-    final Map<int, List<Map<String, dynamic>>> scoreGroups = {};
-    for (final row in activeRows) {
-      final score = _scoreToInt(row['score']);
-      scoreGroups.putIfAbsent(score, () => []).add(row);
+    int regularOf(Map<String, dynamic> row) {
+      final total = _scoreToInt(row['score']);
+      final tb = _scoreToInt(row['tieBreakerScore']);
+      if (row.containsKey('regularScore')) {
+        return _scoreToInt(row['regularScore']);
+      }
+      return (total - tb).clamp(0, total);
     }
 
-    final sortedScores = scoreGroups.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
+    // Sort strictly by regularScore DESC, then tieBreakerScore DESC.
+    // Tie-breaker points ONLY resolve ties within the same regularScore
+    // and can NEVER tie with or overtake a higher locked rank.
+    activeRows.sort((a, b) {
+      final regCompare = regularOf(b).compareTo(regularOf(a));
+      if (regCompare != 0) return regCompare;
+      final tbCompare = _scoreToInt(
+        b['tieBreakerScore'],
+      ).compareTo(_scoreToInt(a['tieBreakerScore']));
+      if (tbCompare != 0) return tbCompare;
+      return (a['displayName']?.toString() ?? '').toLowerCase().compareTo(
+        (b['displayName']?.toString() ?? '').toLowerCase(),
+      );
+    });
+
+    // Group ONLY consecutive rows with BOTH equal regularScore AND equal tieBreakerScore
     final List<_PodiumTierData> tiers = [];
     int currentRank = 1;
-    for (final score in sortedScores) {
-      final group = scoreGroups[score]!;
+    int idx = 0;
+    while (idx < activeRows.length) {
+      final first = activeRows[idx];
+      final firstReg = regularOf(first);
+      final firstTb = _scoreToInt(first['tieBreakerScore']);
+      final firstDisplayScore = _scoreToInt(first['score']);
+
+      final group = <Map<String, dynamic>>[first];
+      int j = idx + 1;
+      while (j < activeRows.length) {
+        final next = activeRows[j];
+        if (regularOf(next) == firstReg &&
+            _scoreToInt(next['tieBreakerScore']) == firstTb) {
+          group.add(next);
+          j++;
+        } else {
+          break;
+        }
+      }
+
       final isTied = group.length > 1;
       for (final item in group) {
         item['rank'] = currentRank;
@@ -4054,17 +4178,19 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       }
       tiers.add(_PodiumTierData(
         rank: currentRank,
-        score: score,
+        score: firstDisplayScore,
         entries: group,
         isTied: isTied,
       ));
-      currentRank++;
+      currentRank += group.length;
+      idx = j;
     }
 
-    // Top 3 tiers go to podium
+    // Top 3 rank slots (rank <= 3) go to podium
     final Set<String> top3Ids = {};
-    for (int i = 0; i < tiers.length && i < 3; i++) {
-      for (final e in tiers[i].entries) {
+    for (final t in tiers) {
+      if (t.rank > 3) continue;
+      for (final e in t.entries) {
         final id = e['uid']?.toString() ?? e['displayName']?.toString() ?? '';
         if (id.isNotEmpty) top3Ids.add(id);
       }
@@ -4834,7 +4960,13 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         rowLevelScore += uidLevelScores[u] ?? 0;
       }
 
-      levelRows.add({...base, 'score': rowLevelScore, 'level': selectedLevel});
+      levelRows.add({
+        ...base,
+        'score': rowLevelScore,
+        'regularScore': rowLevelScore,
+        'tieBreakerScore': 0,
+        'level': selectedLevel,
+      });
     }
 
     levelRows.sort((a, b) {
@@ -5236,9 +5368,16 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
   }
 
   Widget _buildPodiumCard(List<_PodiumTierData> tiers) {
-    final first = tiers.isNotEmpty ? tiers[0] : null;
-    final second = tiers.length > 1 ? tiers[1] : null;
-    final third = tiers.length > 2 ? tiers[2] : null;
+    _PodiumTierData? tierForRank(int targetRank) {
+      for (final t in tiers) {
+        if (t.rank == targetRank) return t;
+      }
+      return null;
+    }
+
+    final first = tierForRank(1);
+    final second = tierForRank(2);
+    final third = tierForRank(3);
 
     return Container(
       width: double.infinity,
