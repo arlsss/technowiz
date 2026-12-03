@@ -4739,6 +4739,8 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
         toolbarHeight: kAdminAppBarHeight,
         foregroundColor: _textDark,
         elevation: 0,
+        centerTitle: false,
+        titleSpacing: 0,
         automaticallyImplyLeading: false,
         leading: IconButton(
           tooltip: _selectionMode
