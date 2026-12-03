@@ -2474,9 +2474,17 @@ class _AdminFinishedQuizResultsScreenState
     extends State<AdminFinishedQuizResultsScreen> {
   final ScrollController _tabsScrollController = ScrollController();
 
+  static const int _tieBreakerLevelKey = -1;
+
+  List<int?> get _allTabs => <int?>[
+        null,
+        ..._levels.map((l) => l.number),
+        if (_hasTieBreaker) _tieBreakerLevelKey,
+      ];
+
   void _scrollToSelectedTab() {
     if (!_tabsScrollController.hasClients) return;
-    final allTabs = <int?>[null, ..._levels.map((l) => l.number)];
+    final allTabs = _allTabs;
     final idx = allTabs.indexOf(_selectedLevel);
     if (idx >= 0) {
       final targetOffset = (idx * 135.0) - 20.0;
@@ -2491,7 +2499,7 @@ class _AdminFinishedQuizResultsScreenState
   }
 
   void _selectNextTab() {
-    final allTabs = <int?>[null, ..._levels.map((l) => l.number)];
+    final allTabs = _allTabs;
     final idx = allTabs.indexOf(_selectedLevel);
     if (idx < allTabs.length - 1) {
       setState(() => _selectedLevel = allTabs[idx + 1]);
@@ -2500,7 +2508,7 @@ class _AdminFinishedQuizResultsScreenState
   }
 
   void _selectPrevTab() {
-    final allTabs = <int?>[null, ..._levels.map((l) => l.number)];
+    final allTabs = _allTabs;
     final idx = allTabs.indexOf(_selectedLevel);
     if (idx > 0) {
       setState(() => _selectedLevel = allTabs[idx - 1]);
@@ -2528,10 +2536,13 @@ class _AdminFinishedQuizResultsScreenState
   String? _error;
   Map<String, dynamic> _session = {};
   List<_HistoryLevel> _levels = [];
+  bool _hasTieBreaker = false;
+  _HistoryLevel? _tieBreakerLevel;
+  String _tieBreakerWinnerName = '';
   List<_HistoryContestant> _contestants = [];
   int _questionCount = 0;
 
-  /// null = all levels, otherwise the selected level number.
+  /// null = all levels, _tieBreakerLevelKey = Tie Breaker, otherwise level number.
   int? _selectedLevel;
   final Set<String> _expanded = {};
 
@@ -2590,7 +2601,15 @@ class _AdminFinishedQuizResultsScreenState
     return null;
   }
 
+  static bool _isTieBreakerQuestion(Map<String, dynamic> data) {
+    if (data['isTieBreaker'] == true) return true;
+    final sLvl =
+        (data['sessionLevel'] ?? data['level'] ?? '').toString().trim().toLowerCase();
+    return sLvl.contains('tie');
+  }
+
   static int _levelOfQuestion(Map<String, dynamic> question) {
+    if (_isTieBreakerQuestion(question)) return _tieBreakerLevelKey;
     return _asInt(question['sessionLevel'] ?? question['level']) ?? 1;
   }
 
@@ -2672,7 +2691,11 @@ class _AdminFinishedQuizResultsScreenState
         ref.collection('scores').get(),
         ref.collection('join_requests').get(),
       ]);
-      final questions = _sortQuestions(snapshots[0].docs);
+      final allQuestions = _sortQuestions(snapshots[0].docs);
+      final tieBreakerQuestions =
+          allQuestions.where(_isTieBreakerQuestion).toList();
+      final questions =
+          allQuestions.where((q) => !_isTieBreakerQuestion(q)).toList();
       final scoreDocs = snapshots[1].docs;
       final joinDocs = snapshots[2].docs;
 
@@ -2703,6 +2726,7 @@ class _AdminFinishedQuizResultsScreenState
 
       final levelNumbers = <int>{};
       final contestants = <_HistoryContestant>[];
+      bool anyContestantHadTieBreaker = false;
 
       for (int i = 0; i < idList.length; i++) {
         final uid = idList[i];
@@ -2733,32 +2757,40 @@ class _AdminFinishedQuizResultsScreenState
         for (final responseDoc in responseSnaps[i].docs) {
           final rd = responseDoc.data();
 
+          final bool isTbResp = responseDoc.id.toLowerCase().startsWith('tb_') ||
+              _isTieBreakerQuestion(rd);
+
           int? qIndex;
-          final match = RegExp(r'^question_(\d+)$').firstMatch(responseDoc.id);
+          final match = RegExp(r'^(?:question_|tb_q?)(\d+)$', caseSensitive: false)
+              .firstMatch(responseDoc.id);
           if (match != null) qIndex = int.tryParse(match.group(1)!);
           qIndex ??= _asInt(rd['questionIndex']);
           final qNumberRaw = _asInt(rd['questionNumber']);
           if (qIndex == null && qNumberRaw != null) qIndex = qNumberRaw - 1;
           final qNumber = qNumberRaw ?? (qIndex != null ? qIndex + 1 : null);
 
+          final questionPool = isTbResp ? tieBreakerQuestions : questions;
           final question =
-              (qIndex != null && qIndex >= 0 && qIndex < questions.length)
-              ? questions[qIndex]
+              (qIndex != null && qIndex >= 0 && qIndex < questionPool.length)
+              ? questionPool[qIndex]
               : const <String, dynamic>{};
 
-          final level =
-              _asInt(rd['level'] ?? rd['sessionLevel']) ??
-              (question.isNotEmpty ? _levelOfQuestion(question) : 1);
+          final level = isTbResp
+              ? _tieBreakerLevelKey
+              : (_asInt(rd['level'] ?? rd['sessionLevel']) ??
+                  (question.isNotEmpty ? _levelOfQuestion(question) : 1));
 
           final isCorrect =
               rd['isCorrect'] == true ||
               rd['answerStatus']?.toString().toLowerCase() == 'correct' ||
               rd['contestStatus']?.toString().toLowerCase() == 'approved';
-          final int levelConfigPts = (session['levelSettings'] is Map
-                  ? (_asInt((session['levelSettings'] as Map)['Level $level']?['pointsPerCorrectAnswer']) ??
-                      _asInt((session['levelSettings'] as Map)['$level']?['pointsPerCorrectAnswer']))
-                  : null) ??
-              (_asNum(rd['points'])?.toInt() ?? level);
+          final int levelConfigPts = isTbResp
+              ? 1
+              : ((session['levelSettings'] is Map
+                      ? (_asInt((session['levelSettings'] as Map)['Level $level']?['pointsPerCorrectAnswer']) ??
+                          _asInt((session['levelSettings'] as Map)['$level']?['pointsPerCorrectAnswer']))
+                      : null) ??
+                  (_asNum(rd['points'])?.toInt() ?? level));
           final points = isCorrect ? levelConfigPts : 0;
 
           final tally = tallies.putIfAbsent(level, () => _LevelTally());
@@ -2768,12 +2800,17 @@ class _AdminFinishedQuizResultsScreenState
           } else {
             tally.wrong++;
           }
-          levelNumbers.add(level);
+          if (isTbResp) {
+            anyContestantHadTieBreaker = true;
+          } else {
+            levelNumbers.add(level);
+          }
 
           answers.add(
             _HistoryAnswer(
               number: qNumber ?? answers.length + 1,
               level: level,
+              isTieBreaker: isTbResp,
               question: _pick([
                 _text(question, const ['question', 'questionText', 'title']),
                 _text(rd, const ['question', 'questionText']),
@@ -2788,7 +2825,27 @@ class _AdminFinishedQuizResultsScreenState
             ),
           );
         }
-        answers.sort((a, b) => a.number.compareTo(b.number));
+        answers.sort((a, b) {
+          if (a.isTieBreaker != b.isTieBreaker) return a.isTieBreaker ? 1 : -1;
+          return a.number.compareTo(b.number);
+        });
+
+        final int dbTbScore = _asInt(
+              _raw(score, const ['tieBreakerScore', 'tie_breaker_score', 'tbScore']) ??
+                  _raw(join, const ['tieBreakerScore', 'tie_breaker_score']),
+            ) ??
+            0;
+        final int effectiveTbScore =
+            dbTbScore > (tallies[_tieBreakerLevelKey]?.points ?? 0)
+                ? dbTbScore
+                : (tallies[_tieBreakerLevelKey]?.points ?? 0);
+        if (effectiveTbScore > 0) {
+          anyContestantHadTieBreaker = true;
+          tallies.putIfAbsent(_tieBreakerLevelKey, () => _LevelTally());
+          if (tallies[_tieBreakerLevelKey]!.points < effectiveTbScore) {
+            tallies[_tieBreakerLevelKey]!.points = effectiveTbScore;
+          }
+        }
 
         final eliminated = _isEliminatedFlag(score) || _isEliminatedFlag(join);
         int? eliminatedLevel;
@@ -2805,12 +2862,16 @@ class _AdminFinishedQuizResultsScreenState
                   'decisionLevel',
                 ]),
           );
-          // Older records may not store the level: use the last level the
+          // Older records may not store the level: use the last regular level the
           // contestant answered in.
-          if (eliminatedLevel == null && tallies.isNotEmpty) {
-            eliminatedLevel = tallies.keys.reduce((a, b) => a > b ? a : b);
+          final regularLevels =
+              tallies.keys.where((k) => k > 0).toList();
+          if (eliminatedLevel == null && regularLevels.isNotEmpty) {
+            eliminatedLevel = regularLevels.reduce((a, b) => a > b ? a : b);
           }
-          if (eliminatedLevel != null) levelNumbers.add(eliminatedLevel);
+          if (eliminatedLevel != null && eliminatedLevel > 0) {
+            levelNumbers.add(eliminatedLevel);
+          }
         }
 
         contestants.add(
@@ -2818,6 +2879,7 @@ class _AdminFinishedQuizResultsScreenState
             uid: uid,
             name: name,
             score: _scoreOf(score),
+            tieBreakerScore: effectiveTbScore,
             isEliminated: eliminated,
             eliminatedLevel: eliminatedLevel,
             tallies: tallies,
@@ -2848,13 +2910,21 @@ class _AdminFinishedQuizResultsScreenState
       if (rawLevels is List) {
         for (final level in rawLevels) {
           final n = _asInt(level);
-          if (n != null) levelNumbers.add(n);
+          if (n != null && n > 0) levelNumbers.add(n);
         }
       }
       final settingsByLevel = <int, Map<String, dynamic>>{};
+      Map<String, dynamic>? tieBreakerSettings;
       settings.forEach((key, value) {
+        final keyLower = key.toString().trim().toLowerCase();
+        if (keyLower.contains('tie')) {
+          if (value is Map) {
+            tieBreakerSettings = Map<String, dynamic>.from(value);
+          }
+          return;
+        }
         final n = _asInt(key);
-        if (n != null) {
+        if (n != null && n > 0) {
           levelNumbers.add(n);
           if (value is Map) {
             settingsByLevel[n] = Map<String, dynamic>.from(value);
@@ -2862,7 +2932,8 @@ class _AdminFinishedQuizResultsScreenState
         }
       });
       for (final q in questions) {
-        levelNumbers.add(_levelOfQuestion(q));
+        final lvl = _levelOfQuestion(q);
+        if (lvl > 0) levelNumbers.add(lvl);
       }
 
       final sortedLevels = levelNumbers.toList()..sort();
@@ -2885,13 +2956,51 @@ class _AdminFinishedQuizResultsScreenState
         );
       }).toList();
 
+      final tieBreakerWinnerName = _text(session, const [
+        'tieBreakerWinnerName',
+        'tieBreakerWinner',
+      ]);
+      final bool hasLevelQuestionsTb = session['levelQuestions'] is Map &&
+          (session['levelQuestions'] as Map).entries.any((e) =>
+              e.key.toString().toLowerCase().contains('tie') &&
+              e.value is List &&
+              (e.value as List).isNotEmpty);
+      final bool hasTieBreaker = tieBreakerQuestions.isNotEmpty ||
+          hasLevelQuestionsTb ||
+          anyContestantHadTieBreaker ||
+          session['tieBreakerActive'] == true ||
+          session['tieBreakerRank'] != null ||
+          tieBreakerWinnerName.isNotEmpty;
+
+      _HistoryLevel? tieBreakerLevel;
+      if (hasTieBreaker) {
+        final tbCfg = tieBreakerSettings ?? const <String, dynamic>{};
+        final tbTimer = _asInt(tbCfg['timerSeconds']) ??
+            _asInt(session['tieBreakerTimerSeconds']);
+        final hasTbTimer = tbTimer != null && tbTimer > 0;
+        tieBreakerLevel = _HistoryLevel(
+          number: _tieBreakerLevelKey,
+          timerSeconds: hasTbTimer ? tbTimer : _defaultTimerSeconds,
+          timerIsDefault: !hasTbTimer,
+          pointsPerCorrect: _asInt(tbCfg['pointsPerCorrectAnswer']) ?? 1,
+          difficulty: _text(tbCfg, const ['difficulty']).isNotEmpty
+              ? _text(tbCfg, const ['difficulty'])
+              : 'Sudden Death',
+          questionCount: tieBreakerQuestions.length,
+        );
+      }
+
       if (!mounted) return;
       setState(() {
         _session = session;
         _levels = levels;
+        _hasTieBreaker = hasTieBreaker;
+        _tieBreakerLevel = tieBreakerLevel;
+        _tieBreakerWinnerName = tieBreakerWinnerName;
         _contestants = contestants;
-        _questionCount = questions.length;
+        _questionCount = allQuestions.length;
         if (_selectedLevel != null &&
+            !(_selectedLevel == _tieBreakerLevelKey && hasTieBreaker) &&
             !levels.any((l) => l.number == _selectedLevel)) {
           _selectedLevel = null;
         }
@@ -2993,6 +3102,8 @@ class _AdminFinishedQuizResultsScreenState
         toolbarHeight: kAdminAppBarHeight,
         foregroundColor: _dark,
         elevation: 0,
+        centerTitle: false,
+        titleSpacing: 0,
         automaticallyImplyLeading: false,
         leading: IconButton(
           tooltip: 'Back',
@@ -3090,7 +3201,7 @@ class _AdminFinishedQuizResultsScreenState
               _sectionTitle(
                 Icons.timer_rounded,
                 'LEVEL TIMERS & RULES',
-                '${_levels.length} level${_levels.length == 1 ? '' : 's'}',
+                '${_levels.length} level${_levels.length == 1 ? '' : 's'}${_hasTieBreaker ? ' + Tie Breaker' : ''}',
               ),
               const SizedBox(height: 8),
               _buildLevelCards(),
@@ -3216,6 +3327,13 @@ class _AdminFinishedQuizResultsScreenState
                 color: const Color(0xFF059669),
                 background: const Color(0xFFECFDF5),
               ),
+              if (_hasTieBreaker)
+                _chip(
+                  icon: Icons.balance_rounded,
+                  label: 'TIE BREAKER',
+                  color: const Color(0xFFB45309),
+                  background: const Color(0xFFFFFBEB),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -3451,7 +3569,7 @@ class _AdminFinishedQuizResultsScreenState
   }
 
   Widget _buildLevelCards() {
-    if (_levels.isEmpty) {
+    if (_levels.isEmpty && _tieBreakerLevel == null) {
       return _emptyBox('No level settings were saved for this quiz.');
     }
     return LayoutBuilder(
@@ -3468,9 +3586,131 @@ class _AdminFinishedQuizResultsScreenState
           children: [
             for (final level in _levels)
               SizedBox(width: itemWidth, child: _levelCard(level)),
+            if (_tieBreakerLevel != null)
+              SizedBox(
+                width: itemWidth,
+                child: _tieBreakerCard(_tieBreakerLevel!),
+              ),
           ],
         );
       },
+    );
+  }
+
+  Widget _tieBreakerCard(_HistoryLevel tb) {
+    final tbParticipants = _contestants
+        .where((c) =>
+            c.tallies.containsKey(_tieBreakerLevelKey) || c.tieBreakerScore > 0)
+        .length;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: _cardDecoration(
+        color: const Color(0xFFFFFBEB),
+        border: const Color(0xFFFCD34D),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+            ),
+            child: const Text(
+              'TB',
+              style: TextStyle(
+                color: Color(0xFFB45309),
+                fontWeight: FontWeight.w900,
+                fontSize: 15,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Tie Breaker',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF78350F),
+                      ),
+                    ),
+                    _miniTag(
+                      tb.difficulty.isNotEmpty ? tb.difficulty : 'Sudden Death',
+                      const Color(0xFFB45309),
+                      const Color(0xFFFEF3C7),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.timer_rounded,
+                          size: 13, color: Color(0xFFB45309)),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          '${tb.timerSeconds} seconds per question'
+                          '${tb.timerIsDefault ? ' (default)' : ''}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 3,
+                  children: [
+                    _levelFact(
+                      Icons.quiz_outlined,
+                      '${tb.questionCount} question${tb.questionCount == 1 ? '' : 's'}',
+                    ),
+                    _levelFact(
+                      Icons.bolt_rounded,
+                      '+${tb.pointsPerCorrect ?? 1} pt / correct',
+                    ),
+                    if (tbParticipants > 0)
+                      _levelFact(
+                        Icons.people_outline_rounded,
+                        '$tbParticipants competed',
+                      ),
+                    if (_tieBreakerWinnerName.isNotEmpty)
+                      _levelFact(
+                        Icons.emoji_events_outlined,
+                        'Winner: $_tieBreakerWinnerName',
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -3825,6 +4065,11 @@ class _AdminFinishedQuizResultsScreenState
             tab('All Levels', null),
             for (final level in _levels)
               tab('Level ${level.number} • ${level.timerSeconds}s', level.number),
+            if (_hasTieBreaker)
+              tab(
+                'Tie Breaker${_tieBreakerLevel != null ? ' • ${_tieBreakerLevel!.timerSeconds}s' : ''}',
+                _tieBreakerLevelKey,
+              ),
           ],
         ),
       ),
@@ -3833,7 +4078,19 @@ class _AdminFinishedQuizResultsScreenState
 
   Widget _buildContestantCardsSection() {
     final level = _selectedLevel;
-    final list = level == null ? _contestants : _playedLevel(level);
+    final bool isTbTab = level == _tieBreakerLevelKey;
+    final list = level == null
+        ? _contestants
+        : isTbTab
+            ? (() {
+                final tbList = _contestants
+                    .where((c) =>
+                        c.tallies.containsKey(_tieBreakerLevelKey) ||
+                        c.tieBreakerScore > 0)
+                    .toList();
+                return tbList.isNotEmpty ? tbList : _finalists;
+              })()
+            : _playedLevel(level);
 
     if (list.isEmpty) {
       return GestureDetector(
@@ -3849,7 +4106,9 @@ class _AdminFinishedQuizResultsScreenState
         child: _emptyBox(
           level == null
               ? 'No contestant records found for this quiz.'
-              : 'No contestant played Level $level.',
+              : isTbTab
+                  ? 'No contestant tie-breaker records found for this quiz.'
+                  : 'No contestant played Level $level.',
         ),
       );
     }
@@ -3878,13 +4137,19 @@ class _AdminFinishedQuizResultsScreenState
 
   Widget _contestantCard(int rank, _HistoryContestant c, int? level) {
     final expanded = _expanded.contains(c.uid);
+    final bool isTbTab = level == _tieBreakerLevelKey;
     final correct = level == null ? c.totalCorrect : (c.tallies[level]?.correct ?? 0);
     final wrong = level == null ? c.totalWrong : (c.tallies[level]?.wrong ?? 0);
-    final points = level == null ? c.score : (c.tallies[level]?.points ?? 0);
+    final points = level == null
+        ? c.score
+        : isTbTab
+            ? c.tieBreakerScore
+            : (c.tallies[level]?.points ?? 0);
     final answers = level == null
         ? c.answers
         : c.answers.where((a) => a.level == level).toList();
-    final eliminatedHere = level != null && c.isEliminated && c.eliminatedLevel == level;
+    final eliminatedHere =
+        level != null && !isTbTab && c.isEliminated && c.eliminatedLevel == level;
 
     return Container(
       decoration: _cardDecoration(
@@ -3930,7 +4195,11 @@ class _AdminFinishedQuizResultsScreenState
                       ),
                     ),
                     Text(
-                      level == null ? 'TOTAL POINTS' : 'LEVEL $level POINTS',
+                      level == null
+                          ? 'TOTAL POINTS'
+                          : isTbTab
+                              ? 'TIE BREAKER PTS'
+                              : 'LEVEL $level POINTS',
                       style: const TextStyle(
                         color: _muted,
                         fontSize: 8.5,
@@ -3998,13 +4267,17 @@ class _AdminFinishedQuizResultsScreenState
                       ),
                   ],
                 ),
-                if (level == null && _levels.isNotEmpty) ...[
+                if (level == null && (_levels.isNotEmpty || _hasTieBreaker)) ...[
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
                       for (final l in _levels) _levelTallyChip(c, l.number),
+                      if (_hasTieBreaker &&
+                          (c.tallies.containsKey(_tieBreakerLevelKey) ||
+                              c.tieBreakerScore > 0))
+                        _tieBreakerTallyChip(c),
                     ],
                   ),
                 ],
@@ -4139,6 +4412,56 @@ class _AdminFinishedQuizResultsScreenState
     );
   }
 
+  Widget _tieBreakerTallyChip(_HistoryContestant c) {
+    final tally = c.tallies[_tieBreakerLevelKey];
+    final hasResp = (tally?.correct ?? 0) > 0 || (tally?.wrong ?? 0) > 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            const TextSpan(
+              text: 'TB  ',
+              style: TextStyle(
+                color: Color(0xFFB45309),
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            if (hasResp) ...[
+              TextSpan(
+                text: '${tally?.correct ?? 0}✓  ',
+                style: const TextStyle(
+                  color: _green,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              TextSpan(
+                text: '${tally?.wrong ?? 0}✗',
+                style: const TextStyle(
+                  color: _red,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ] else
+              TextSpan(
+                text: '+${c.tieBreakerScore} pt${c.tieBreakerScore == 1 ? '' : 's'}',
+                style: const TextStyle(
+                  color: Color(0xFFB45309),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+          ],
+        ),
+        style: const TextStyle(fontSize: 10.5),
+      ),
+    );
+  }
+
   Widget _answerRow(_HistoryAnswer a) {
     final color = a.isCorrect ? _green : _red;
     return Container(
@@ -4166,7 +4489,7 @@ class _AdminFinishedQuizResultsScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Q${a.number} • Level ${a.level}'
+                  'Q${a.number} • ${a.isTieBreaker ? 'Tie Breaker' : 'Level ${a.level}'}'
                   '${a.question.isEmpty ? '' : ' — ${a.question}'}',
                   style: const TextStyle(
                     fontSize: 11.5,
@@ -4246,6 +4569,7 @@ class _HistoryAnswer {
   const _HistoryAnswer({
     required this.number,
     required this.level,
+    this.isTieBreaker = false,
     required this.question,
     required this.selected,
     required this.correctAnswer,
@@ -4255,6 +4579,7 @@ class _HistoryAnswer {
 
   final int number;
   final int level;
+  final bool isTieBreaker;
   final String question;
   final String selected;
   final String correctAnswer;
@@ -4267,6 +4592,7 @@ class _HistoryContestant {
     required this.uid,
     required this.name,
     required this.score,
+    this.tieBreakerScore = 0,
     required this.isEliminated,
     required this.eliminatedLevel,
     required this.tallies,
@@ -4276,6 +4602,7 @@ class _HistoryContestant {
   final String uid;
   final String name;
   final int score;
+  final int tieBreakerScore;
   final bool isEliminated;
   final int? eliminatedLevel;
   final Map<int, _LevelTally> tallies;
