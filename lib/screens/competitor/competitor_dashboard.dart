@@ -4101,11 +4101,67 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     return result;
   }
 
+  bool _canDeclareCompetitorRankings({
+    required Map<String, dynamic> sessionData,
+    required List<Map<String, dynamic>> rows,
+  }) {
+    if (rows.isEmpty) return false;
+
+    final bool hasAnyScore = rows.any((r) => _scoreToInt(r['score']) > 0);
+    if (!hasAnyScore) return false;
+
+    final status = (sessionData['status'] ?? '').toString().trim().toLowerCase();
+    if (status == 'finished' ||
+        status == 'completed' ||
+        status == 'ended' ||
+        status == 'level_pause' ||
+        status == 'contest_review' ||
+        status == 'tie_breaker' ||
+        status == 'tie_breaker_ended') {
+      return true;
+    }
+
+    final int currentLevel = _scoreToInt(sessionData['currentLevel'] ?? 1);
+    final int currentQuestion = _scoreToInt(sessionData['currentQuestion'] ?? 0);
+    final bool answerRevealed = sessionData['showResult'] == true ||
+        sessionData['answerRevealed'] == true ||
+        sessionData['showAnswer'] == true;
+    final int timerLeft = _scoreToInt(sessionData['timer'] ?? 0);
+
+    if (currentLevel <= 1 &&
+        currentQuestion == 0 &&
+        !answerRevealed &&
+        (status == 'waiting' ||
+            status == 'published' ||
+            status == 'countdown' ||
+            status == 'paused' ||
+            (status == 'active' && timerLeft > 0))) {
+      return false;
+    }
+
+    return true;
+  }
+
   _LeaderboardProcessedData _processLeaderboardData(
-    List<Map<String, dynamic>> rows,
-  ) {
+    List<Map<String, dynamic>> rows, {
+    bool rankingsDeclared = true,
+  }) {
     if (rows.isEmpty) {
       return const _LeaderboardProcessedData(tiers: [], tableRows: []);
+    }
+
+    if (!rankingsDeclared) {
+      final unrankedRows = rows.map((row) {
+        final copy = Map<String, dynamic>.from(row);
+        copy['rank'] = 0;
+        copy['isTied'] = false;
+        copy['isEliminated'] =
+            row['eliminated'] == true ||
+            row['isEliminated'] == true ||
+            (row['status'] ?? '').toString().toLowerCase() == 'eliminated';
+        return copy;
+      }).toList();
+      return _LeaderboardProcessedData(tiers: const [], tableRows: unrankedRows);
     }
 
     // Partition into active vs eliminated
@@ -4185,21 +4241,28 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       idx = j;
     }
 
-    // Top 3 rank slots (rank <= 3) go to podium
+    // Top 3 rank slots (rank <= 3 and score > 0) go to podium
     final Set<String> top3Ids = {};
+    final List<_PodiumTierData> podiumTiers = [];
     for (final t in tiers) {
-      if (t.rank > 3) continue;
-      for (final e in t.entries) {
-        final id = e['uid']?.toString() ?? e['displayName']?.toString() ?? '';
-        if (id.isNotEmpty) top3Ids.add(id);
+      if (t.rank <= 3 && t.score > 0) {
+        podiumTiers.add(t);
+        for (final e in t.entries) {
+          final id = e['uid']?.toString() ?? e['displayName']?.toString() ?? '';
+          if (id.isNotEmpty) top3Ids.add(id);
+        }
       }
     }
 
-    // Table rows: active contestants from rank 4+ and eliminated contestants
+    // Table rows: active contestants outside podium (rank 4+ or 0 pts) and eliminated contestants
     final tableRows = <Map<String, dynamic>>[];
     for (final row in activeRows) {
       final id = row['uid']?.toString() ?? row['displayName']?.toString() ?? '';
       if (!top3Ids.contains(id)) {
+        if (_scoreToInt(row['score']) <= 0) {
+          row['rank'] = 0;
+          row['isTied'] = false;
+        }
         tableRows.add(row);
       }
     }
@@ -4210,7 +4273,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       tableRows.add(row);
     }
 
-    return _LeaderboardProcessedData(tiers: tiers, tableRows: tableRows);
+    return _LeaderboardProcessedData(tiers: podiumTiers, tableRows: tableRows);
   }
 
   Widget _buildRankTrophyBadge(
@@ -4230,11 +4293,30 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         ),
         alignment: Alignment.center,
         child: Text(
-          '$rank',
+          rank > 0 ? '$rank' : '—',
           style: const TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w900,
             color: Color(0xFFDC2626),
+          ),
+        ),
+      );
+    } else if (rank <= 0) {
+      badge = Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xFFF8FAFC),
+          border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+        ),
+        alignment: Alignment.center,
+        child: const Text(
+          '—',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF64748B),
           ),
         ),
       );
@@ -5326,6 +5408,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                     isLive: isLive,
                     isWaiting: isWaiting,
                     levelTitle: 'Overall',
+                    sessionData: session.data() ?? const <String, dynamic>{},
                   );
                 },
               );
@@ -5357,6 +5440,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                     _leaderboardSelectedLevel!,
                     session.data(),
                   ),
+                  sessionData: session.data() ?? const <String, dynamic>{},
                 );
               },
             );
@@ -5366,10 +5450,14 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     );
   }
 
-  Widget _buildPodiumCard(List<_PodiumTierData> tiers) {
+  Widget _buildPodiumCard(
+    List<_PodiumTierData> tiers, {
+    bool rankingsDeclared = true,
+  }) {
     _PodiumTierData? tierForRank(int targetRank) {
+      if (!rankingsDeclared) return null;
       for (final t in tiers) {
-        if (t.rank == targetRank) return t;
+        if (t.rank == targetRank && t.score > 0) return t;
       }
       return null;
     }
@@ -5419,13 +5507,17 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: lightGreen,
+                  color: rankingsDeclared
+                      ? lightGreen
+                      : const Color(0xFFFEF3C7),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Text(
-                  'TOP 3 PODIUM',
+                child: Text(
+                  rankingsDeclared ? 'TOP 3 PODIUM' : 'PENDING',
                   style: TextStyle(
-                    color: primaryGreen,
+                    color: rankingsDeclared
+                        ? primaryGreen
+                        : const Color(0xFFB45309),
                     fontSize: 8.5,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.4,
@@ -5434,6 +5526,38 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               ),
             ],
           ),
+          if (!rankingsDeclared) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: Color(0xFFD97706),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Rankings will appear once Question 1 is completed and contestants earn points.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -5752,6 +5876,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     required bool isLive,
     required bool isWaiting,
     required String levelTitle,
+    required Map<String, dynamic> sessionData,
   }) {
     if (rows.isEmpty) {
       return Container(
@@ -5786,13 +5911,23 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       );
     }
 
-    final processed = _processLeaderboardData(rows);
+    final rankingsDeclared = _canDeclareCompetitorRankings(
+      sessionData: sessionData,
+      rows: rows,
+    );
+    final processed = _processLeaderboardData(
+      rows,
+      rankingsDeclared: rankingsDeclared,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (rows.isNotEmpty) ...[
-          _buildPodiumCard(processed.tiers),
+          _buildPodiumCard(
+            processed.tiers,
+            rankingsDeclared: rankingsDeclared,
+          ),
           const SizedBox(height: 16),
         ],
         Container(

@@ -615,38 +615,54 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                                       ),
                                     ),
                                   ],
-                                  _buildLiveRankingHeroCard(
-                                    context: context,
-                                    quizTitle: quizTitle,
-                                    quizCode: effectiveCode,
-                                    status: rawStatus,
-                                    entries: entries,
-                                    allSessions: isViewingHistoryQuiz
-                                        ? [chosenDoc!]
-                                        : activeSessions,
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _levelSelector(quizData: quizData),
-                                  const SizedBox(height: 16),
-                                  if (entries.isEmpty)
-                                    _waitingLiveStandingsCard()
-                                  else ...[
-                                    _sectionHeader(
-                                      'Top Performers',
-                                      'Leading contestants in this competition.',
-                                      Icons.emoji_events_rounded,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    _podium(entries),
-                                    const SizedBox(height: 20),
-                                    _sectionHeader(
-                                      'Contestant Standings',
-                                      'Scores and ranking of all contestants.',
-                                      Icons.format_list_numbered_rounded,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    _rankingList(entries),
-                                  ],
+                                  ...() {
+                                    final rankingsDeclared = _canDeclareRankings(
+                                      quizData: quizData,
+                                      entries: entries,
+                                      isViewingHistory: isViewingHistoryQuiz,
+                                    );
+                                    return [
+                                      _buildLiveRankingHeroCard(
+                                        context: context,
+                                        quizTitle: quizTitle,
+                                        quizCode: effectiveCode,
+                                        status: rawStatus,
+                                        entries: entries,
+                                        allSessions: isViewingHistoryQuiz
+                                            ? [chosenDoc!]
+                                            : activeSessions,
+                                        rankingsDeclared: rankingsDeclared,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      _levelSelector(quizData: quizData),
+                                      const SizedBox(height: 16),
+                                      if (entries.isEmpty)
+                                        _waitingLiveStandingsCard()
+                                      else ...[
+                                        _sectionHeader(
+                                          'Top Performers',
+                                          'Leading contestants in this competition.',
+                                          Icons.emoji_events_rounded,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        _podium(
+                                          entries,
+                                          rankingsDeclared: rankingsDeclared,
+                                        ),
+                                        const SizedBox(height: 20),
+                                        _sectionHeader(
+                                          'Contestant Standings',
+                                          'Scores and ranking of all contestants.',
+                                          Icons.format_list_numbered_rounded,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        _rankingList(
+                                          entries,
+                                          rankingsDeclared: rankingsDeclared,
+                                        ),
+                                      ],
+                                    ];
+                                  }(),
                                 ],
                               ),
                             ),
@@ -807,6 +823,52 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   // LIVE RANKING HERO CARD
   // ================================================================
 
+  bool _canDeclareRankings({
+    required Map<String, dynamic> quizData,
+    required List<_LeaderboardEntry> entries,
+    required bool isViewingHistory,
+  }) {
+    if (entries.isEmpty) return false;
+
+    // Do not declare rankings while everyone is still at 0 pts.
+    final bool hasAnyScore = entries.any((e) => e.score > 0);
+    if (!hasAnyScore) return false;
+
+    if (isViewingHistory) return true;
+
+    final status = (quizData['status'] ?? '').toString().trim().toLowerCase();
+    if (status == 'finished' ||
+        status == 'completed' ||
+        status == 'ended' ||
+        status == 'level_pause' ||
+        status == 'contest_review' ||
+        status == 'tie_breaker' ||
+        status == 'tie_breaker_ended') {
+      return true;
+    }
+
+    // Do not declare Rank 1 while Question 1 (index 0 of Level 1) is still ongoing.
+    final int currentLevel = _toInt(quizData['currentLevel'] ?? 1);
+    final int currentQuestion = _toInt(quizData['currentQuestion'] ?? 0);
+    final bool answerRevealed = quizData['showResult'] == true ||
+        quizData['answerRevealed'] == true ||
+        quizData['showAnswer'] == true;
+    final int timerLeft = _toInt(quizData['timer'] ?? 0);
+
+    if (currentLevel <= 1 &&
+        currentQuestion == 0 &&
+        !answerRevealed &&
+        (status == 'waiting' ||
+            status == 'published' ||
+            status == 'countdown' ||
+            status == 'paused' ||
+            (status == 'active' && timerLeft > 0))) {
+      return false;
+    }
+
+    return true;
+  }
+
   Widget _buildLiveRankingHeroCard({
     required BuildContext context,
     required String quizTitle,
@@ -814,6 +876,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     required String status,
     required List<_LeaderboardEntry> entries,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> allSessions,
+    bool rankingsDeclared = true,
   }) {
     final isLive =
         status == 'active' ||
@@ -821,12 +884,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         status == 'started' ||
         status == 'waiting';
 
-    final topLeaderName = entries.isNotEmpty
-        ? entries.first.name
-        : 'Waiting for contestants...';
-    final topScore = entries.isNotEmpty
-        ? '${entries.first.score} pts'
-        : '0 pts';
+    final topLeaderName = !rankingsDeclared
+        ? 'Waiting for scores...'
+        : (entries.isNotEmpty
+            ? entries.first.name
+            : 'Waiting for contestants...');
+    final topScore = !rankingsDeclared
+        ? '-- pts'
+        : (entries.isNotEmpty ? '${entries.first.score} pts' : '0 pts');
 
     return Container(
       width: double.infinity,
@@ -1814,13 +1879,22 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     return tiers;
   }
 
-  Widget _podium(List<_LeaderboardEntry> entries) {
-    final tiers = _buildRankTiers(entries);
-    final first = tiers.isNotEmpty ? tiers[0] : null;
+  Widget _podium(
+    List<_LeaderboardEntry> entries, {
+    required bool rankingsDeclared,
+  }) {
+    final tiers = rankingsDeclared ? _buildRankTiers(entries) : const <_LeaderboardRankTier>[];
 
-    final second = tiers.length > 1 ? tiers[1] : null;
+    _LeaderboardRankTier? tierForPodiumRank(int targetRank) {
+      for (final t in tiers) {
+        if (t.rank == targetRank && t.score > 0) return t;
+      }
+      return null;
+    }
 
-    final third = tiers.length > 2 ? tiers[2] : null;
+    final first = tierForPodiumRank(1);
+    final second = tierForPodiumRank(2);
+    final third = tierForPodiumRank(3);
 
     return Container(
       width: double.infinity,
@@ -1881,18 +1955,22 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
 
                 decoration: BoxDecoration(
-                  color: lightPurple,
+                  color: rankingsDeclared
+                      ? lightPurple
+                      : const Color(0xFFFEF3C7),
 
                   borderRadius: BorderRadius.circular(18),
                 ),
 
-                child: const Text(
-                  'TOP 3',
+                child: Text(
+                  rankingsDeclared ? 'TOP 3' : 'PENDING',
 
                   style: TextStyle(
-                    color: primaryPurple,
+                    color: rankingsDeclared
+                        ? primaryPurple
+                        : const Color(0xFFB45309),
 
-                    fontSize: 7,
+                    fontSize: 7.5,
 
                     fontWeight: FontWeight.w900,
 
@@ -1902,6 +1980,39 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
               ),
             ],
           ),
+
+          if (!rankingsDeclared) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: Color(0xFFD97706),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Rankings will appear once Question 1 is completed and contestants earn points.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: 20),
 
@@ -2080,11 +2191,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         // SCORE
         // ==========================================================
         Text(
-          hasEntries ? '$score pts' : '0 pts',
-          style: const TextStyle(
+          hasEntries ? '$score pts' : '-- pts',
+          style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.w800,
-            color: primaryPurple,
+            color: hasEntries ? primaryPurple : textMuted,
           ),
         ),
 
@@ -2791,34 +2902,45 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   // RANKING LIST
   // ================================================================
 
-  Widget _rankingList(List<_LeaderboardEntry> entries) {
+  Widget _rankingList(
+    List<_LeaderboardEntry> entries, {
+    required bool rankingsDeclared,
+  }) {
     if (entries.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    final tiers = _buildRankTiers(entries);
-    final Set<String> top3Ids = {};
-    final Map<String, int> rankMap = {};
-    final Map<String, bool> tieMap = {};
-    for (int i = 0; i < tiers.length; i++) {
-      final tier = tiers[i];
-      for (final e in tier.entries) {
-        final key = e.id.isNotEmpty ? e.id : e.name;
-        rankMap[key] = tier.rank;
-        tieMap[key] = tier.isTied;
-        if (i < 3) {
-          top3Ids.add(key);
+    final List<({_LeaderboardEntry entry, int rank, bool isTied})> standingsEntries = [];
+
+    if (!rankingsDeclared) {
+      // Before Question 1 finishes / before anyone earns points, list joined
+      // contestants as unranked (rank = 0 -> '—') without declaring a #1 leader.
+      for (final entry in entries) {
+        standingsEntries.add((entry: entry, rank: 0, isTied: false));
+      }
+    } else {
+      final tiers = _buildRankTiers(entries);
+      final Set<String> top3Ids = {};
+      final Map<String, int> rankMap = {};
+      final Map<String, bool> tieMap = {};
+      for (final tier in tiers) {
+        for (final e in tier.entries) {
+          final key = e.id.isNotEmpty ? e.id : e.name;
+          rankMap[key] = tier.rank;
+          tieMap[key] = tier.isTied;
+          if (tier.rank <= 3 && tier.score > 0) {
+            top3Ids.add(key);
+          }
         }
       }
-    }
 
-    final standingsEntries = <({_LeaderboardEntry entry, int rank, bool isTied})>[];
-    for (final entry in entries) {
-      final key = entry.id.isNotEmpty ? entry.id : entry.name;
-      final rank = rankMap[key] ?? (tiers.length + 1);
-      final isTied = tieMap[key] == true;
-      if (!top3Ids.contains(key) || entry.eliminated) {
-        standingsEntries.add((entry: entry, rank: rank, isTied: isTied));
+      for (final entry in entries) {
+        final key = entry.id.isNotEmpty ? entry.id : entry.name;
+        final rank = entry.score > 0 ? (rankMap[key] ?? (tiers.length + 1)) : 0;
+        final isTied = entry.score > 0 && tieMap[key] == true;
+        if (!top3Ids.contains(key) || entry.eliminated) {
+          standingsEntries.add((entry: entry, rank: rank, isTied: isTied));
+        }
       }
     }
 
@@ -2877,9 +2999,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   // ================================================================
 
   Widget _rankingItem(_LeaderboardEntry entry, int rank, {bool isTied = false}) {
+    final bool isUnranked = rank <= 0;
     final bool isFirst = rank == 1;
     final bool isSecond = rank == 2;
-    final bool isTop3 = rank <= 3;
+    final bool isTop3 = rank >= 1 && rank <= 3;
     final bool isTop10 = rank >= 4 && rank <= 10;
 
     Widget leadingWidget;
@@ -2896,11 +3019,30 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         ),
         alignment: Alignment.center,
         child: Text(
-          '$rank',
+          isUnranked ? '—' : '$rank',
           style: const TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w900,
             color: Color(0xFFDC2626),
+          ),
+        ),
+      );
+    } else if (isUnranked) {
+      leadingWidget = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
+        ),
+        alignment: Alignment.center,
+        child: const Text(
+          '—',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+            color: Color(0xFF64748B),
           ),
         ),
       );
