@@ -1762,7 +1762,10 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   // ADD QUESTIONS
   // =========================================================
 
-  Future<void> openAddQuestions(String level) async {
+  Future<void> openAddQuestions(
+    String level, {
+    String? allowedQuestionType,
+  }) async {
     if (_isQuizStartedOrOngoing(_latestQuizData)) {
       showMessage(
         'This quiz has already started. Questions cannot be added or modified.',
@@ -1779,6 +1782,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
           quizCode: widget.quizCode,
           level: level,
           initialSelectedIds: isAddingLevel ? _pendingLevelQuestionIds : null,
+          allowedQuestionType: allowedQuestionType,
         );
       },
     );
@@ -2333,6 +2337,26 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
           levelSettings[level] is Map
               ? Map<String, dynamic>.from(levelSettings[level] as Map)
               : <String, dynamic>{};
+
+      // Filter out any staged questions that no longer match a specific
+      // level question type (Mixed / All allows every question type).
+      final String targetTypeKey = _normalizeLevelQuestionTypeKey(
+        newQuestionType,
+      );
+      if (targetTypeKey != 'all' && _pendingLevelQuestionIds.isNotEmpty) {
+        _pendingLevelQuestionIds.removeWhere((id) {
+          final qData = _pendingQuestionsCache[id];
+          if (qData == null) return false;
+          final qTypeKey = _normalizeLevelQuestionTypeKey(
+            (qData['questionType'] ??
+                    qData['type'] ??
+                    qData['question_type'] ??
+                    '')
+                .toString(),
+          );
+          return qTypeKey != targetTypeKey;
+        });
+      }
 
       // Track exactly what changed when editing an existing level so the
       // notification states what was modified and where.
@@ -3930,8 +3954,10 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                                       ),
                                     ),
                                     FilledButton.icon(
-                                      onPressed: () =>
-                                          openAddQuestions(currentEditingTargetLevel),
+                                      onPressed: () => openAddQuestions(
+                                        currentEditingTargetLevel,
+                                        allowedQuestionType: levelQuestionType,
+                                      ),
                                       icon: const Icon(Icons.add_rounded, size: 16),
                                       label: const Text('ADD QUESTION'),
                                       style: FilledButton.styleFrom(
@@ -4122,8 +4148,40 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                                 ),
                               ],
                               onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => levelQuestionType = val);
+                                if (val == null) return;
+                                final targetTypeKey =
+                                    _normalizeLevelQuestionTypeKey(val);
+                                int removedCount = 0;
+
+                                setState(() {
+                                  levelQuestionType = val;
+
+                                  if (targetTypeKey != 'all' &&
+                                      _pendingLevelQuestionIds.isNotEmpty) {
+                                    final beforeCount =
+                                        _pendingLevelQuestionIds.length;
+                                    _pendingLevelQuestionIds.removeWhere((id) {
+                                      final qData = _pendingQuestionsCache[id];
+                                      if (qData == null) return false;
+                                      final qTypeKey =
+                                          _normalizeLevelQuestionTypeKey(
+                                        (qData['questionType'] ??
+                                                qData['type'] ??
+                                                qData['question_type'] ??
+                                                '')
+                                            .toString(),
+                                      );
+                                      return qTypeKey != targetTypeKey;
+                                    });
+                                    removedCount = beforeCount -
+                                        _pendingLevelQuestionIds.length;
+                                  }
+                                });
+
+                                if (removedCount > 0) {
+                                  showMessage(
+                                    'Removed $removedCount question(s) that do not match ${_questionTypeDisplayLabel(targetTypeKey)}.',
+                                  );
                                 }
                               },
                             ),
@@ -5449,10 +5507,70 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
 // CREATE QUESTION DIALOG
 // ============================================================================
 
+String _normalizeLevelQuestionTypeKey(String? raw) {
+  final value = (raw ?? '').trim().toLowerCase();
+  if (value.isEmpty ||
+      value == 'all' ||
+      value == 'mixed' ||
+      value == 'mixed / all' ||
+      value == 'mixed/all') {
+    return 'all';
+  }
+  if (value == 'multiple choice' ||
+      value == 'multiple_choice' ||
+      value == 'multiplechoice') {
+    return 'multipleChoice';
+  }
+  if (value == 'true/false' ||
+      value == 'true / false' ||
+      value == 'true false' ||
+      value == 'true_false' ||
+      value == 'true or false' ||
+      value == 'truefalse') {
+    return 'trueFalse';
+  }
+  if (value == 'fill in the blank' ||
+      value == 'fill-in-the-blank' ||
+      value == 'fill_in_the_blank' ||
+      value == 'fill in blank' ||
+      value == 'fillintheblank' ||
+      value == 'fillblank' ||
+      value == 'blank') {
+    return 'fillBlank';
+  }
+  if (value == 'identification') {
+    return 'identification';
+  }
+  if (value == 'enumerate' || value == 'enumeration') {
+    return 'enumeration';
+  }
+  return value;
+}
+
+String _questionTypeDisplayLabel(String normalizedKey) {
+  switch (normalizedKey) {
+    case 'multipleChoice':
+      return 'Multiple Choice';
+    case 'identification':
+      return 'Identification';
+    case 'trueFalse':
+      return 'True / False';
+    case 'fillBlank':
+      return 'Fill in the Blank';
+    default:
+      return 'Mixed / All';
+  }
+}
+
 class CreateQuestionDialog extends StatefulWidget {
   final String level;
+  final String? lockedQuestionType;
 
-  const CreateQuestionDialog({super.key, required this.level});
+  const CreateQuestionDialog({
+    super.key,
+    required this.level,
+    this.lockedQuestionType,
+  });
 
   @override
   State<CreateQuestionDialog> createState() => _CreateQuestionDialogState();
@@ -5480,6 +5598,31 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
   String correctAnswer = 'A';
   String trueFalseAnswer = 'True';
   bool saving = false;
+
+  bool get _isTypeLocked {
+    final normalized = _normalizeLevelQuestionTypeKey(widget.lockedQuestionType);
+    return normalized != 'all' &&
+        const [
+          'multipleChoice',
+          'identification',
+          'trueFalse',
+          'fillBlank',
+        ].contains(normalized);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final normalized = _normalizeLevelQuestionTypeKey(widget.lockedQuestionType);
+    if (const [
+      'multipleChoice',
+      'identification',
+      'trueFalse',
+      'fillBlank',
+    ].contains(normalized)) {
+      questionType = normalized;
+    }
+  }
 
   @override
   void dispose() {
@@ -5645,7 +5788,11 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
   Widget _typeSelector() {
     return DropdownButtonFormField<String>(
       initialValue: questionType,
-      decoration: inputDecoration('Select question type'),
+      decoration: inputDecoration('Select question type').copyWith(
+        helperText: _isTypeLocked
+            ? 'Locked to ${_questionTypeDisplayLabel(questionType)} by level settings'
+            : null,
+      ),
       items: const [
         DropdownMenuItem(
           value: 'multipleChoice',
@@ -5664,7 +5811,7 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
           child: Text('Fill in the Blank'),
         ),
       ],
-      onChanged: saving
+      onChanged: (saving || _isTypeLocked)
           ? null
           : (value) {
               if (value != null) {
@@ -5933,12 +6080,14 @@ class AddQuestionsDialog extends StatefulWidget {
   final String quizCode;
   final String level;
   final Set<String>? initialSelectedIds;
+  final String? allowedQuestionType;
 
   const AddQuestionsDialog({
     super.key,
     required this.quizCode,
     required this.level,
     this.initialSelectedIds,
+    this.allowedQuestionType,
   });
 
   @override
@@ -5959,16 +6108,26 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
   final ValueNotifier<Set<String>> selectedIdsNotifier =
       ValueNotifier<Set<String>>(<String>{});
 
+  // Tracks each loaded question's normalized type so locked-type levels
+  // never retain or submit mismatched question types.
+  final Map<String, String> _docTypesById = {};
+
   // Questions already assigned to another level of the same quiz session.
   // These questions must not appear in this level's picker.
   final Set<String> assignedToOtherLevels = {};
 
   bool loadingExisting = true;
 
+  String get _lockedType =>
+      _normalizeLevelQuestionTypeKey(widget.allowedQuestionType);
+
+  bool get _isTypeLocked => _lockedType != 'all';
+
   @override
   void initState() {
     super.initState();
 
+    selectedType = _lockedType;
     _loadExisting();
 
     searchController.addListener(() {
@@ -6102,36 +6261,21 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                 data['type'] ??
                 data['question_type'] ??
                 'multipleChoice')
-            .toString()
-            .trim()
-            .toLowerCase();
+            .toString();
+    return _normalizeLevelQuestionTypeKey(raw);
+  }
 
-    if (raw == 'multiple choice' ||
-        raw == 'multiple_choice' ||
-        raw == 'multiplechoice') {
-      return 'multipleChoice';
-    }
-    if (raw == 'true/false' ||
-        raw == 'true false' ||
-        raw == 'true_false' ||
-        raw == 'true or false' ||
-        raw == 'truefalse') {
-      return 'trueFalse';
-    }
-    if (raw == 'fill in the blank' ||
-        raw == 'fill-in-the-blank' ||
-        raw == 'fill_in_the_blank' ||
-        raw == 'fill in blank' ||
-        raw == 'fillintheblank' ||
-        raw == 'fillblank' ||
-        raw == 'blank') {
-      return 'fillBlank';
-    }
-    if (raw == 'identification') {
-      return 'identification';
-    }
-    if (raw == 'enumerate' || raw == 'enumeration') return 'enumeration';
-    return raw;
+  void _confirmAddSelected() {
+    final Set<String> validSelectedIds = _isTypeLocked
+        ? selectedIds
+              .where(
+                (id) =>
+                    !_docTypesById.containsKey(id) ||
+                    _docTypesById[id] == _lockedType,
+              )
+              .toSet()
+        : Set<String>.from(selectedIds);
+    Navigator.pop(context, validSelectedIds);
   }
 
   Widget _questionTypeChip(String value, String label, IconData icon) {
@@ -6239,11 +6383,13 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                         ),
                                       ),
                                       const SizedBox(height: 3),
-                                      const Text(
-                                        'Choose questions for this quiz session',
+                                      Text(
+                                        _isTypeLocked
+                                            ? 'Showing ${_questionTypeDisplayLabel(_lockedType)} questions only'
+                                            : 'Choose questions for this quiz session',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           color: Colors.grey,
                                           fontSize: 10,
                                         ),
@@ -6268,6 +6414,9 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                     barrierDismissible: false,
                                     builder: (_) => CreateQuestionDialog(
                                       level: widget.level,
+                                      lockedQuestionType: _isTypeLocked
+                                          ? _lockedType
+                                          : null,
                                     ),
                                   );
 
@@ -6324,9 +6473,11 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                     ),
                                   ),
                                   const SizedBox(height: 3),
-                                  const Text(
-                                    'Choose questions for this quiz session',
-                                    style: TextStyle(
+                                  Text(
+                                    _isTypeLocked
+                                        ? 'Showing ${_questionTypeDisplayLabel(_lockedType)} questions only'
+                                        : 'Choose questions for this quiz session',
+                                    style: const TextStyle(
                                       color: Colors.grey,
                                       fontSize: 11,
                                     ),
@@ -6339,8 +6490,12 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                 final createdId = await showDialog<String>(
                                   context: context,
                                   barrierDismissible: false,
-                                  builder: (_) =>
-                                      CreateQuestionDialog(level: widget.level),
+                                  builder: (_) => CreateQuestionDialog(
+                                    level: widget.level,
+                                    lockedQuestionType: _isTypeLocked
+                                        ? _lockedType
+                                        : null,
+                                  ),
                                 );
 
                                 if (!mounted || createdId == null) return;
@@ -6348,6 +6503,9 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                 setState(() {
                                   selectedIds.add(createdId);
                                 });
+                                selectedIdsNotifier.value = Set<String>.from(
+                                  selectedIds,
+                                );
 
                                 searchController.clear();
                               },
@@ -6384,52 +6542,88 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(context).copyWith(
-                          dragDevices: {
-                            PointerDeviceKind.touch,
-                            PointerDeviceKind.mouse,
-                            PointerDeviceKind.trackpad,
-                            PointerDeviceKind.stylus,
-                          },
-                          scrollbars: false,
-                        ),
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(
-                            parent: AlwaysScrollableScrollPhysics(),
+                      if (_isTypeLocked)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3E9FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: primaryPurple.withAlpha(80),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              _questionTypeChip('all', 'All', Icons.apps_rounded),
-                              const SizedBox(width: 7),
-                              _questionTypeChip(
-                                'multipleChoice',
-                                'Multiple Choice',
-                                Icons.radio_button_checked_rounded,
+                              const Icon(
+                                Icons.filter_alt_rounded,
+                                size: 16,
+                                color: primaryPurple,
                               ),
-                              const SizedBox(width: 7),
-                              _questionTypeChip(
-                                'identification',
-                                'Identification',
-                                Icons.badge_outlined,
-                              ),
-                              const SizedBox(width: 7),
-                              _questionTypeChip(
-                                'trueFalse',
-                                'True / False',
-                                Icons.check_circle_outline_rounded,
-                              ),
-                              const SizedBox(width: 7),
-                              _questionTypeChip(
-                                'fillBlank',
-                                'Fill in the Blank',
-                                Icons.edit_note_rounded,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Level Question Type: ${_questionTypeDisplayLabel(_lockedType)} only',
+                                  style: const TextStyle(
+                                    color: primaryPurple,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
+                        )
+                      else
+                        ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(context).copyWith(
+                            dragDevices: {
+                              PointerDeviceKind.touch,
+                              PointerDeviceKind.mouse,
+                              PointerDeviceKind.trackpad,
+                              PointerDeviceKind.stylus,
+                            },
+                            scrollbars: false,
+                          ),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(
+                              parent: AlwaysScrollableScrollPhysics(),
+                            ),
+                            child: Row(
+                              children: [
+                                _questionTypeChip('all', 'All', Icons.apps_rounded),
+                                const SizedBox(width: 7),
+                                _questionTypeChip(
+                                  'multipleChoice',
+                                  'Multiple Choice',
+                                  Icons.radio_button_checked_rounded,
+                                ),
+                                const SizedBox(width: 7),
+                                _questionTypeChip(
+                                  'identification',
+                                  'Identification',
+                                  Icons.badge_outlined,
+                                ),
+                                const SizedBox(width: 7),
+                                _questionTypeChip(
+                                  'trueFalse',
+                                  'True / False',
+                                  Icons.check_circle_outline_rounded,
+                                ),
+                                const SizedBox(width: 7),
+                                _questionTypeChip(
+                                  'fillBlank',
+                                  'Fill in the Blank',
+                                  Icons.edit_note_rounded,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: searchController,
@@ -6482,6 +6676,36 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
 
                       final docs = snapshot.data?.docs ?? [];
 
+                      _docTypesById.clear();
+                      for (final doc in docs) {
+                        _docTypesById[doc.id] = questionType(doc.data());
+                      }
+
+                      // When locked to a specific type, prune any previously
+                      // selected IDs that do not match the required type so
+                      // the selection count matches only valid questions.
+                      if (_isTypeLocked) {
+                        final invalidSelected = selectedIds
+                            .where(
+                              (id) =>
+                                  _docTypesById.containsKey(id) &&
+                                  _docTypesById[id] != _lockedType,
+                            )
+                            .toList();
+                        if (invalidSelected.isNotEmpty) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted) return;
+                            selectedIds.removeAll(invalidSelected);
+                            selectedIdsNotifier.value = Set<String>.from(
+                              selectedIds,
+                            );
+                          });
+                        }
+                      }
+
+                      final String activeTypeFilter =
+                          _isTypeLocked ? _lockedType : selectedType;
+
                       // Show available questions in one list.
                       // The question bank's own level/difficulty is not used
                       // to categorize the questions in this dialog.
@@ -6498,17 +6722,19 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                         final matchesSearch =
                             search.isEmpty || question.contains(search);
                         final matchesType =
-                            selectedType == 'all' ||
-                            questionType(data) == selectedType;
+                            activeTypeFilter == 'all' ||
+                            questionType(data) == activeTypeFilter;
 
                         return matchesSearch && matchesType;
                       }).toList();
 
                       if (filtered.isEmpty) {
-                        return const Center(
+                        return Center(
                           child: Text(
-                            'No questions found.',
-                            style: TextStyle(color: Colors.grey),
+                            _isTypeLocked
+                                ? 'No ${_questionTypeDisplayLabel(_lockedType)} questions found.'
+                                : 'No questions found.',
+                            style: const TextStyle(color: Colors.grey),
                           ),
                         );
                       }
@@ -6636,9 +6862,7 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: ElevatedButton.icon(
-                                        onPressed: () {
-                                          Navigator.pop(context, selectedIds);
-                                        },
+                                        onPressed: _confirmAddSelected,
                                         icon: const Icon(
                                           Icons.check_rounded,
                                           size: 18,
@@ -6670,9 +6894,7 @@ class _AddQuestionsDialogState extends State<AddQuestionsDialog> {
                                 ),
                                 const SizedBox(width: 10),
                                 ElevatedButton.icon(
-                                  onPressed: () {
-                                    Navigator.pop(context, selectedIds);
-                                  },
+                                  onPressed: _confirmAddSelected,
                                   icon: const Icon(Icons.check_rounded),
                                   label: const Text('ADD SELECTED'),
                                   style: ElevatedButton.styleFrom(
