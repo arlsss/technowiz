@@ -14,6 +14,12 @@
     "description": "TechNoWiz Quiz Competition Platform",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
+    "related_applications": [
+        {
+            "platform": "webapp",
+            "url": "https://nowiz-mu.vercel.app/manifest.json"
+        }
+    ],
     "icons": [
         {
             "src": "icons/Icon-192.png",

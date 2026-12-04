@@ -42,17 +42,179 @@
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Sharp" rel="stylesheet">
 
-  <!-- PWA Install Bridge (Android/Desktop beforeinstallprompt + iOS standalone detection) -->
+  <!-- PWA Auto-Install Popup Styles -->
+  <style>
+    #tw-install-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483646;
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px;
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      animation: twFadeIn 0.22s ease-out;
+    }
+    @media (min-width: 600px) {
+      #tw-install-backdrop {
+        align-items: center;
+      }
+    }
+    #tw-install-backdrop.tw-visible {
+      display: flex;
+    }
+    #tw-install-card {
+      width: 100%;
+      max-width: 390px;
+      background: #ffffff;
+      border-radius: 22px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      border: 1px solid #ede9fe;
+      overflow: hidden;
+      animation: twSlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .tw-install-accent {
+      height: 5px;
+      background: linear-gradient(90deg, #7C3AED 0%, #2563EB 100%);
+    }
+    .tw-install-body {
+      padding: 20px 20px 18px;
+    }
+    .tw-install-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+    .tw-install-icon {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      object-fit: cover;
+      box-shadow: 0 8px 18px rgba(124, 58, 237, 0.22);
+      flex-shrink: 0;
+      background: #f5f3ff;
+    }
+    .tw-install-title {
+      margin: 0 0 3px;
+      font-size: 18px;
+      font-weight: 800;
+      color: #1e1b4b;
+      letter-spacing: -0.2px;
+    }
+    .tw-install-badge {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #7C3AED;
+      background: #f3e8ff;
+      padding: 2px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.3px;
+    }
+    .tw-install-desc {
+      margin: 0 0 16px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: #475569;
+    }
+    .tw-ios-steps {
+      display: none;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      font-size: 12.5px;
+      color: #334155;
+      line-height: 1.55;
+    }
+    .tw-ios-steps.tw-visible {
+      display: block;
+    }
+    .tw-ios-steps div + div {
+      margin-top: 6px;
+    }
+    .tw-install-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .tw-btn-later {
+      flex: 1;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1.2px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tw-btn-install {
+      flex: 1.4;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 8px 18px rgba(124, 58, 237, 0.3);
+    }
+    .tw-btn-install:active,
+    .tw-btn-later:active {
+      transform: scale(0.98);
+    }
+    #tw-install-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      z-index: 2147483647;
+      background: #16a34a;
+      color: #ffffff;
+      padding: 12px 18px;
+      border-radius: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 12px 28px rgba(22, 163, 74, 0.35);
+      display: none;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+    #tw-install-toast.tw-visible {
+      display: block;
+      animation: twFadeIn 0.2s ease-out;
+    }
+    @keyframes twFadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes twSlideUp {
+      from { opacity: 0; transform: translateY(22px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+  </style>
+
+  <!-- PWA Install Bridge + Auto Install Popup (Android/Desktop Chrome + iOS Safari) -->
   <script>
     (function () {
       var deferredPrompt = null;
       var installed = false;
+      var DISMISS_KEY = 'technowiz_pwa_popup_dismissed';
 
       function checkStandalone() {
         try {
           return (
             window.matchMedia('(display-mode: standalone)').matches ||
             window.matchMedia('(display-mode: minimal-ui)').matches ||
+            window.matchMedia('(display-mode: fullscreen)').matches ||
             window.navigator.standalone === true
           );
         } catch (_) {
@@ -72,16 +234,185 @@
         }
       }
 
+      function wasDismissedThisSession() {
+        try {
+          return window.sessionStorage.getItem(DISMISS_KEY) === '1';
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function markDismissedThisSession() {
+        try {
+          window.sessionStorage.setItem(DISMISS_KEY, '1');
+        } catch (_) {}
+      }
+
+      function checkInstalledRelatedApps() {
+        try {
+          if (typeof navigator.getInstalledRelatedApps === 'function') {
+            return navigator.getInstalledRelatedApps().then(function (apps) {
+              return Array.isArray(apps) && apps.length > 0;
+            }).catch(function () {
+              return false;
+            });
+          }
+        } catch (_) {}
+        return Promise.resolve(false);
+      }
+
+      function hidePopup() {
+        var backdrop = document.getElementById('tw-install-backdrop');
+        if (backdrop) {
+          backdrop.classList.remove('tw-visible');
+        }
+      }
+
+      function showToast(message) {
+        var toast = document.getElementById('tw-install-toast');
+        if (!toast) return;
+        toast.textContent = message;
+        toast.classList.add('tw-visible');
+        setTimeout(function () {
+          toast.classList.remove('tw-visible');
+        }, 4000);
+      }
+
+      function showPopup(isIosMode) {
+        if (installed || checkStandalone() || wasDismissedThisSession()) {
+          return;
+        }
+        var backdrop = document.getElementById('tw-install-backdrop');
+        var installBtn = document.getElementById('tw-btn-install');
+        var laterBtn = document.getElementById('tw-btn-later');
+        var iosSteps = document.getElementById('tw-ios-steps');
+        var desc = document.getElementById('tw-install-desc');
+        if (!backdrop || !installBtn || !laterBtn) return;
+
+        if (isIosMode) {
+          if (iosSteps) iosSteps.classList.add('tw-visible');
+          if (desc) {
+            desc.textContent = 'Add TechNoWiz to your Home Screen for quick, full-screen access:';
+          }
+          installBtn.style.display = 'none';
+          laterBtn.textContent = 'Got it';
+        } else {
+          if (iosSteps) iosSteps.classList.remove('tw-visible');
+          if (desc) {
+            desc.textContent = 'Install the TechNoWiz app on your device for faster access and a full-screen quiz experience.';
+          }
+          installBtn.style.display = '';
+          laterBtn.textContent = 'Not now';
+        }
+
+        backdrop.classList.add('tw-visible');
+      }
+
+      function wirePopupButtons() {
+        var installBtn = document.getElementById('tw-btn-install');
+        var laterBtn = document.getElementById('tw-btn-later');
+        var backdrop = document.getElementById('tw-install-backdrop');
+
+        if (laterBtn && !laterBtn.dataset.wired) {
+          laterBtn.dataset.wired = '1';
+          laterBtn.addEventListener('click', function () {
+            markDismissedThisSession();
+            hidePopup();
+          });
+        }
+
+        if (backdrop && !backdrop.dataset.wired) {
+          backdrop.dataset.wired = '1';
+          backdrop.addEventListener('click', function (ev) {
+            if (ev.target === backdrop) {
+              markDismissedThisSession();
+              hidePopup();
+            }
+          });
+        }
+
+        if (installBtn && !installBtn.dataset.wired) {
+          installBtn.dataset.wired = '1';
+          installBtn.addEventListener('click', function () {
+            if (!deferredPrompt) {
+              hidePopup();
+              return;
+            }
+            var promptEvent = deferredPrompt;
+            deferredPrompt = null;
+            hidePopup();
+            promptEvent
+              .prompt()
+              .then(function () {
+                return promptEvent.userChoice;
+              })
+              .then(function (choice) {
+                var outcome = choice && choice.outcome ? choice.outcome : 'dismissed';
+                if (outcome === 'accepted') {
+                  installed = true;
+                  showToast('Installing TechNoWiz! You can open it anytime from your Home Screen.');
+                } else {
+                  markDismissedThisSession();
+                }
+                window.dispatchEvent(new CustomEvent('technowiz-pwa-change'));
+              })
+              .catch(function () {
+                hidePopup();
+              });
+          });
+        }
+      }
+
+      function scheduleInstallPopup() {
+        if (!deferredPrompt || installed || checkStandalone() || wasDismissedThisSession()) {
+          return;
+        }
+        checkInstalledRelatedApps().then(function (alreadyInstalled) {
+          if (alreadyInstalled || installed || checkStandalone() || !deferredPrompt) {
+            return;
+          }
+          setTimeout(function () {
+            wirePopupButtons();
+            if (deferredPrompt && !installed && !checkStandalone()) {
+              showPopup(false);
+            }
+          }, 700);
+        });
+      }
+
+      // Chrome / Edge / Android: fires ONLY when TechNoWiz is NOT installed
+      // (and automatically fires again if the user uninstalls the app and reopens the link!)
       window.addEventListener('beforeinstallprompt', function (e) {
         e.preventDefault();
         deferredPrompt = e;
+        installed = false;
         window.dispatchEvent(new CustomEvent('technowiz-pwa-change'));
+
+        if (document.readyState !== 'loading') {
+          scheduleInstallPopup();
+        }
       });
 
       window.addEventListener('appinstalled', function () {
         installed = true;
         deferredPrompt = null;
+        hidePopup();
+        showToast('TechNoWiz installed successfully!');
         window.dispatchEvent(new CustomEvent('technowiz-pwa-change'));
+      });
+
+      // Run once DOM is ready: handles early beforeinstallprompt & iOS Safari fallback
+      window.addEventListener('DOMContentLoaded', function () {
+        wirePopupButtons();
+        if (deferredPrompt) {
+          scheduleInstallPopup();
+        } else if (checkIos() && !checkStandalone() && !wasDismissedThisSession()) {
+          setTimeout(function () {
+            if (!checkStandalone() && !installed) {
+              showPopup(true);
+            }
+          }, 1200);
+        }
       });
 
       window.technowizPwa = {
@@ -100,6 +431,7 @@
           }
           var promptEvent = deferredPrompt;
           deferredPrompt = null;
+          hidePopup();
           return promptEvent
             .prompt()
             .then(function () {
@@ -122,6 +454,34 @@
   </script>
 </head>
 <body>
+  <!-- Automatic Install TechNoWiz Popup (shown only when app is NOT installed) -->
+  <div id="tw-install-backdrop" role="dialog" aria-modal="true" aria-labelledby="tw-install-title">
+    <div id="tw-install-card">
+      <div class="tw-install-accent"></div>
+      <div class="tw-install-body">
+        <div class="tw-install-header">
+          <img class="tw-install-icon" src="icons/Icon-192.png" alt="TechNoWiz Logo" />
+          <div>
+            <h2 id="tw-install-title" class="tw-install-title">Install TechNoWiz</h2>
+            <span class="tw-install-badge">OFFICIAL QUIZ APP</span>
+          </div>
+        </div>
+        <p id="tw-install-desc" class="tw-install-desc">
+          Install the TechNoWiz app on your device for faster access and a full-screen quiz experience.
+        </p>
+        <div id="tw-ios-steps" class="tw-ios-steps">
+          <div><strong>1.</strong> Tap the <strong>Share</strong> button (↑) at the bottom of Safari.</div>
+          <div><strong>2.</strong> Scroll down and tap <strong>"Add to Home Screen"</strong>, then tap <strong>"Add"</strong>.</div>
+        </div>
+        <div class="tw-install-actions">
+          <button id="tw-btn-later" type="button" class="tw-btn-later">Not now</button>
+          <button id="tw-btn-install" type="button" class="tw-btn-install">Install App</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="tw-install-toast" role="status" aria-live="polite"></div>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
