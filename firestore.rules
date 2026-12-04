@@ -110,8 +110,7 @@ service cloud.firestore {
       // Live Scores (Leaderboard reads all; Contestant writes own score; Staff manage all)
       match /scores/{uid} {
         allow read: if isSignedIn();
-        allow create, update: if isOwner(uid) || isStaff();
-        allow delete: if isStaff();
+        allow create, update, delete: if isOwner(uid) || isStaff();
       }
 
       // Submitted Answers (Private to the owning Contestant + Admin/Quiz Master)

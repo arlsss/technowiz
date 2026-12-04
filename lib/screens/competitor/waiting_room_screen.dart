@@ -815,9 +815,13 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
       batch.delete(requestRef);
 
-      batch.delete(scoreRef);
-
       await batch.commit();
+
+      // Best-effort cleanup of any pre-existing score doc for this contestant;
+      // do not block leaving if Firestore rules restrict deleting scores.
+      try {
+        await scoreRef.delete();
+      } catch (_) {}
 
       if (!mounted) return;
 
