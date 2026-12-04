@@ -1672,10 +1672,9 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
         value: "$totalQuizzes",
         icon: Icons.quiz_rounded,
         badgeText: liveQuizzes > 0 ? "$liveQuizzes LIVE" : "ACTIVE HUB",
-        subtitle: "Tap to manage quiz sessions",
+        subtitle: "Active & scheduled quiz sessions",
         primaryColor: const Color(0xFF168BEB),
         secondaryColor: const Color(0xFF0F4C81),
-        onTap: () => openQuizSessions(context),
       ),
 
       _StatData(
@@ -1686,7 +1685,6 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
         subtitle: "Registered contestants & teams",
         primaryColor: const Color(0xFF0284C7),
         secondaryColor: const Color(0xFF075985),
-        onTap: () => _openManageParticipants(context),
       ),
     ];
 
@@ -1744,13 +1742,8 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: stat.onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Stack(
-              children: [
+        child: Stack(
+          children: [
                 // Top accent gradient bar
                 Positioned(
                   top: 0,
@@ -1910,13 +1903,6 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
                                     ),
                                   ),
                                 ),
-                                Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: mobile ? 11 : 13,
-                                  color: stat.primaryColor.withValues(
-                                    alpha: 0.6,
-                                  ),
-                                ),
                               ],
                             ),
                           ],
@@ -1927,8 +1913,6 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
                 ),
               ],
             ),
-          ),
-        ),
       ),
     );
   }
@@ -2595,16 +2579,9 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            openQuizSessions(context);
-          },
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
               children: [
                 // Icon Container
                 Container(
@@ -2695,17 +2672,9 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
                 ),
                 const SizedBox(width: 10),
                 _statusBadge(badgeText, normalized),
-                const SizedBox(width: 8),
-                const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 12,
-                  color: Color(0xFF94A3B8),
-                ),
               ],
             ),
           ),
-        ),
-      ),
     );
   }
 
@@ -2958,7 +2927,6 @@ class _StatData {
   final String subtitle;
   final Color primaryColor;
   final Color secondaryColor;
-  final VoidCallback? onTap;
 
   const _StatData({
     required this.title,
@@ -2968,6 +2936,5 @@ class _StatData {
     required this.subtitle,
     required this.primaryColor,
     required this.secondaryColor,
-    this.onTap,
   });
 }
