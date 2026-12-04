@@ -407,6 +407,32 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     return type == filter;
   }
 
+  List<String> _extractAcceptedAnswers(Map<String, dynamic> data) {
+    final result = <String>[];
+    final seen = <String>{};
+
+    void addVal(dynamic value) {
+      if (value == null) return;
+      if (value is List) {
+        for (final item in value) {
+          addVal(item);
+        }
+        return;
+      }
+      final text = value.toString().trim();
+      if (text.isEmpty) return;
+      if (seen.add(text.toLowerCase())) {
+        result.add(text);
+      }
+    }
+
+    addVal(data['correctAnswers']);
+    addVal(data['acceptedAnswers']);
+    addVal(data['correctAnswer']);
+    addVal(data['answer']);
+    return result;
+  }
+
   bool matchesSearch(Map<String, dynamic> data) {
     final search = searchController.text.trim().toLowerCase();
 
@@ -419,10 +445,14 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     final type = data['questionType']?.toString().toLowerCase() ?? '';
 
     final answer = data['correctAnswer']?.toString().toLowerCase() ?? '';
+    final acceptedCombined = _extractAcceptedAnswers(
+      data,
+    ).join(' ').toLowerCase();
 
     return question.contains(search) ||
         type.contains(search) ||
-        answer.contains(search);
+        answer.contains(search) ||
+        acceptedCombined.contains(search);
   }
 
   // ============================================================
@@ -992,6 +1022,8 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     final bool isMultipleChoice =
         questionType.toLowerCase() == 'multiple choice';
 
+    final List<String> acceptedAnswers = _extractAcceptedAnswers(data);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
 
@@ -1203,51 +1235,107 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                 ),
               ),
 
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
+              child: acceptedAnswers.length > 1
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              color: Color(0xFF16A34A),
+                              size: 19,
+                            ),
+                            SizedBox(width: 9),
+                            Text(
+                              'Accepted Answers:',
+                              style: TextStyle(
+                                color: Color(0xFF15803D),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: List.generate(acceptedAnswers.length, (i) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: const Color(0xFF86EFAC),
+                                ),
+                              ),
+                              child: Text(
+                                '${i + 1}. ${acceptedAnswers[i]}',
+                                style: const TextStyle(
+                                  color: Color(0xFF166534),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_rounded,
 
-                    color: Color(0xFF16A34A),
+                          color: Color(0xFF16A34A),
 
-                    size: 19,
-                  ),
+                          size: 19,
+                        ),
 
-                  const SizedBox(width: 9),
+                        const SizedBox(width: 9),
 
-                  Expanded(
-                    child: RichText(
-                      text: TextSpan(
-                        children: [
-                          const TextSpan(
-                            text: 'Correct Answer: ',
+                        Expanded(
+                          child: RichText(
+                            text: TextSpan(
+                              children: [
+                                const TextSpan(
+                                  text: 'Correct Answer: ',
 
-                            style: TextStyle(
-                              color: Color(0xFF15803D),
+                                  style: TextStyle(
+                                    color: Color(0xFF15803D),
 
-                              fontSize: 12,
+                                    fontSize: 12,
 
-                              fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+
+                                TextSpan(
+                                  text: acceptedAnswers.isNotEmpty
+                                      ? acceptedAnswers.first
+                                      : (correctAnswer.isEmpty
+                                            ? '-'
+                                            : correctAnswer),
+
+                                  style: const TextStyle(
+                                    color: Color(0xFF166534),
+
+                                    fontSize: 12,
+
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-
-                          TextSpan(
-                            text: correctAnswer.isEmpty ? '-' : correctAnswer,
-
-                            style: const TextStyle(
-                              color: Color(0xFF166534),
-
-                              fontSize: 12,
-
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
 
           if (isMultipleChoice) ...[

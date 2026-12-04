@@ -3483,6 +3483,36 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     }
 
     final data = _questions[_currentQuestion].data() as Map<String, dynamic>;
+    final qType = (data['questionType'] ?? data['type'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    if (qType == 'identification') {
+      final all = <String>[];
+      final seen = <String>{};
+      void addVal(dynamic v) {
+        if (v == null) return;
+        if (v is List) {
+          for (final item in v) {
+            addVal(item);
+          }
+          return;
+        }
+        final t = v.toString().trim();
+        if (t.isNotEmpty && seen.add(t.toLowerCase())) {
+          all.add(t);
+        }
+      }
+
+      addVal(data['correctAnswers']);
+      addVal(data['acceptedAnswers']);
+      addVal(data['correctAnswer']);
+      addVal(data['answer']);
+      if (all.isNotEmpty) {
+        return all.join(' / ');
+      }
+    }
+
     final value =
         data['correctAnswer'] ?? data['correctAnswers'] ?? data['answer'];
 

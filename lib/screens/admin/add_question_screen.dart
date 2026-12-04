@@ -669,10 +669,20 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
       }
 
       if (questionType == "Identification") {
-        final answers = getIdentificationAnswers();
+        final rawAnswers = getIdentificationAnswers();
+        final seen = <String>{};
+        final answers = <String>[];
+        for (final ans in rawAnswers) {
+          final key = ans.toLowerCase();
+          if (seen.add(key)) {
+            answers.add(ans);
+          }
+        }
 
         questionData.addAll({
           'correctAnswers': answers,
+
+          'acceptedAnswers': answers,
 
           'correctAnswer': answers.first,
 

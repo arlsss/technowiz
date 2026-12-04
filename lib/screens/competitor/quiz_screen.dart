@@ -1498,6 +1498,33 @@ class _QuizScreenState extends State<QuizScreen> {
   // ==========================================================
 
   String getCorrectAnswer(Map<String, dynamic> question) {
+    final qType = getQuestionType(question).toLowerCase();
+    if (qType == 'identification') {
+      final all = <String>[];
+      final seen = <String>{};
+      void addVal(dynamic v) {
+        if (v == null) return;
+        if (v is List) {
+          for (final item in v) {
+            addVal(item);
+          }
+          return;
+        }
+        final t = v.toString().trim();
+        if (t.isNotEmpty && seen.add(t.toLowerCase())) {
+          all.add(t);
+        }
+      }
+
+      addVal(question['correctAnswers']);
+      addVal(question['acceptedAnswers']);
+      addVal(question['correctAnswer']);
+      addVal(question['answer']);
+      if (all.isNotEmpty) {
+        return all.join(' / ');
+      }
+    }
+
     final rawValue = question['correctAnswer'];
 
     if (rawValue is List) {
@@ -1578,6 +1605,31 @@ class _QuizScreenState extends State<QuizScreen> {
     addAnswer(question['alternateAnswers']);
 
     return accepted.toList();
+  }
+
+  List<String> _rawAcceptedAnswersList(Map<String, dynamic> question) {
+    final items = <String>[];
+    final seen = <String>{};
+    void addRaw(dynamic value) {
+      if (value == null) return;
+      if (value is List) {
+        for (final item in value) {
+          addRaw(item);
+        }
+        return;
+      }
+      final raw = value.toString().trim();
+      if (raw.isNotEmpty && seen.add(raw.toLowerCase())) {
+        items.add(raw);
+      }
+    }
+
+    addRaw(question['correctAnswers']);
+    addRaw(question['acceptedAnswers']);
+    addRaw(question['alternateAnswers']);
+    addRaw(question['correctAnswer']);
+    addRaw(question['answer']);
+    return items;
   }
 
   // ==========================================================
@@ -1676,7 +1728,20 @@ class _QuizScreenState extends State<QuizScreen> {
       return matchedIndices.length == correctItems.length;
     }
 
-    // Direct check against resolved correct answer first (handles exact text, options text, normalization)
+    // Check every Admin-configured accepted answer directly first
+    // (critical for Identification questions with multiple accepted answers).
+    for (final rawAccepted in _rawAcceptedAnswersList(question)) {
+      if (_isAnswerMatch(submittedAnswer, rawAccepted)) {
+        return true;
+      }
+      for (final variant in getExpandedAnswerVariants(rawAccepted)) {
+        if (_isAnswerMatch(submittedAnswer, variant)) {
+          return true;
+        }
+      }
+    }
+
+    // Direct check against resolved correct answer (handles options text, normalization)
     final correctAnswer = getCorrectAnswer(question);
     if (_isAnswerMatch(submittedAnswer, correctAnswer)) {
       return true;

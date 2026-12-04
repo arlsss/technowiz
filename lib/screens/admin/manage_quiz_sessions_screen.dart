@@ -32,6 +32,40 @@ class _ResponsiveUI {
 }
 
 String _resolveQuestionAnswer(Map<String, dynamic> data) {
+  final qType = (data['questionType'] ?? data['type'] ?? '')
+      .toString()
+      .trim()
+      .toLowerCase();
+
+  // For Identification / Enumeration, show ALL saved accepted answers.
+  if (qType == 'identification' ||
+      qType == 'enumeration' ||
+      qType == 'enumerate') {
+    final all = <String>[];
+    final seen = <String>{};
+    void addVal(dynamic v) {
+      if (v == null) return;
+      if (v is List) {
+        for (final item in v) {
+          addVal(item);
+        }
+        return;
+      }
+      final t = v.toString().trim();
+      if (t.isNotEmpty && seen.add(t.toLowerCase())) {
+        all.add(t);
+      }
+    }
+
+    addVal(data['correctAnswers']);
+    addVal(data['acceptedAnswers']);
+    addVal(data['correctAnswer']);
+    addVal(data['answer']);
+    if (all.isNotEmpty) {
+      return all.join(qType == 'identification' ? ' / ' : ', ');
+    }
+  }
+
   final raw = (data['correctAnswer'] ??
           data['answer'] ??
           data['correctOption'] ??
@@ -1917,6 +1951,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
 
             'correctAnswers':
                 data['correctAnswers'] ??
+                data['acceptedAnswers'] ??
                 (data['correctAnswer'] is List
                     ? data['correctAnswer']
                     : data['correctAnswer'] != null
@@ -1925,6 +1960,15 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                     ? data['answer']
                     : data['answer'] != null
                     ? [data['answer']]
+                    : []),
+
+            'acceptedAnswers':
+                data['acceptedAnswers'] ??
+                data['correctAnswers'] ??
+                (data['correctAnswer'] is List
+                    ? data['correctAnswer']
+                    : data['correctAnswer'] != null
+                    ? [data['correctAnswer']]
                     : []),
 
             'correctAnswer':

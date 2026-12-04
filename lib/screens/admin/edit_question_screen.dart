@@ -71,6 +71,8 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
           .trim()
           .toLowerCase();
 
+  bool get _isIdentificationType => _questionType.contains('identification');
+
   bool get _isTrueFalseType =>
       _questionType.contains('true') && _questionType.contains('false');
 
@@ -80,6 +82,33 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
       _questionType.contains('fill in the blank') ||
       _questionType.contains('fill-in-the-blank') ||
       _questionType.contains('fill blank');
+
+  List<String> _initialAcceptedAnswers() {
+    final result = <String>[];
+    final seen = <String>{};
+
+    void addVal(dynamic value) {
+      if (value == null) return;
+      if (value is List) {
+        for (final item in value) {
+          addVal(item);
+        }
+        return;
+      }
+      final text = value.toString().trim();
+      if (text.isEmpty) return;
+      if (seen.add(text.toLowerCase())) {
+        result.add(text);
+      }
+    }
+
+    addVal(widget.questionData['correctAnswers']);
+    addVal(widget.questionData['acceptedAnswers']);
+    addVal(widget.questionData['correctAnswer']);
+    addVal(widget.questionData['answer']);
+    addVal(widget.questionData['acceptedAnswer']);
+    return result;
+  }
 
   @override
   void initState() {
@@ -93,17 +122,27 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
       text: widget.questionData['question']?.toString() ?? '',
     );
 
+    final initialAccepted = _isIdentificationType
+        ? _initialAcceptedAnswers()
+        : const <String>[];
+
     optionAController = TextEditingController(
-      text:
-          (widget.questionData['answer'] ??
-                  widget.questionData['acceptedAnswer'] ??
-                  widget.questionData['optionA'] ??
-                  '')
-              .toString(),
+      text: _isIdentificationType
+          ? (initialAccepted.isNotEmpty ? initialAccepted[0] : '')
+          : (_isWrittenAnswerType
+                ? (widget.questionData['correctAnswer'] ??
+                          widget.questionData['answer'] ??
+                          widget.questionData['acceptedAnswer'] ??
+                          widget.questionData['optionA'] ??
+                          '')
+                      .toString()
+                : (widget.questionData['optionA'] ?? '').toString()),
     );
 
     optionBController = TextEditingController(
-      text: widget.questionData['optionB']?.toString() ?? '',
+      text: _isIdentificationType
+          ? (initialAccepted.length > 1 ? initialAccepted[1] : '')
+          : (widget.questionData['optionB']?.toString() ?? ''),
     );
 
     optionCController = TextEditingController(
@@ -145,7 +184,16 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
   }
 
   Future<void> updateQuestion() async {
-    final missingAnswer = _isWrittenAnswerType
+    final List<String> identificationAnswers = _isIdentificationType
+        ? [
+            optionAController.text.trim(),
+            optionBController.text.trim(),
+          ].where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+
+    final missingAnswer = _isIdentificationType
+        ? identificationAnswers.isEmpty
+        : _isWrittenAnswerType
         ? optionAController.text.trim().isEmpty
         : _isTrueFalseType
         ? !['A', 'B'].contains(correctAnswer)
@@ -162,30 +210,82 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
     setState(() => isUpdating = true);
 
     try {
+      final Map<String, dynamic> updatePayload = {
+        'question': questionController.text.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      if (_isIdentificationType) {
+        final seen = <String>{};
+        final deduped = <String>[];
+        for (final ans in identificationAnswers) {
+          if (seen.add(ans.toLowerCase())) {
+            deduped.add(ans);
+          }
+        }
+        updatePayload.addAll({
+          'correctAnswers': deduped,
+          'acceptedAnswers': deduped,
+          'correctAnswer': deduped.first,
+          'answer': deduped.first,
+          'optionA': '',
+          'optionB': '',
+          'optionC': '',
+          'optionD': '',
+        });
+      } else if (_isWrittenAnswerType) {
+        final writtenText = optionAController.text.trim();
+        final writtenList = _questionType.contains('enumeration')
+            ? writtenText
+                  .split(RegExp(r'[,;\n]'))
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList()
+            : [writtenText];
+        updatePayload.addAll({
+          'correctAnswers': writtenList,
+          'acceptedAnswers': writtenList,
+          'correctAnswer': writtenText,
+          'answer': writtenText,
+          'optionA': '',
+          'optionB': '',
+          'optionC': '',
+          'optionD': '',
+        });
+      } else if (_isTrueFalseType) {
+        final tfAnswer = correctAnswer == 'B' ? 'False' : 'True';
+        updatePayload.addAll({
+          'optionA': 'True',
+          'optionB': 'False',
+          'optionC': '',
+          'optionD': '',
+          'correctAnswer': tfAnswer,
+          'correctAnswers': [tfAnswer],
+        });
+      } else {
+        final optA = optionAController.text.trim();
+        final optB = optionBController.text.trim();
+        final optC = optionCController.text.trim();
+        final optD = optionDController.text.trim();
+        final correctText = correctAnswer == 'B'
+            ? optB
+            : (correctAnswer == 'C'
+                  ? optC
+                  : (correctAnswer == 'D' ? optD : optA));
+        updatePayload.addAll({
+          'optionA': optA,
+          'optionB': optB,
+          'optionC': optC,
+          'optionD': optD,
+          'correctAnswer': correctAnswer,
+          'correctAnswers': [correctText],
+        });
+      }
+
       await FirebaseFirestore.instance
           .collection('questions')
           .doc(widget.questionId)
-          .update({
-            'question': questionController.text.trim(),
-
-            'optionA': _isTrueFalseType
-                ? 'True'
-                : optionAController.text.trim(),
-
-            'optionB': _isTrueFalseType
-                ? 'False'
-                : (_isWrittenAnswerType ? '' : optionBController.text.trim()),
-
-            'optionC': _isWrittenAnswerType || _isTrueFalseType
-                ? ''
-                : optionCController.text.trim(),
-
-            'optionD': _isWrittenAnswerType || _isTrueFalseType
-                ? ''
-                : optionDController.text.trim(),
-
-            'correctAnswer': correctAnswer,
-          });
+          .update(updatePayload);
 
       if (!mounted) return;
 
@@ -760,7 +860,20 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
 
               const SizedBox(height: 18),
 
-              if (_isWrittenAnswerType) ...[
+              if (_isIdentificationType) ...[
+                _textField(
+                  controller: optionAController,
+                  label: 'Accepted Answer 1 *',
+                  hint: 'Enter first accepted answer...',
+                ),
+                const SizedBox(height: 12),
+                _textField(
+                  controller: optionBController,
+                  label: 'Accepted Answer 2 (Optional)',
+                  hint: 'Enter second accepted answer...',
+                ),
+                const SizedBox(height: 12),
+              ] else if (_isWrittenAnswerType) ...[
                 _textField(
                   controller: optionAController,
                   label: _questionType.contains('enumeration')
