@@ -6773,9 +6773,17 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const Text(
-                    'WELCOME BACK,',
-                    style: TextStyle(
+                  Text(
+                    () {
+                      final rawCount = profileData['loginCount'];
+                      final int? count = rawCount is num
+                          ? rawCount.toInt()
+                          : int.tryParse(rawCount?.toString() ?? '');
+                      return (count != null && count <= 1)
+                          ? 'WELCOME,'
+                          : 'WELCOME BACK,';
+                    }(),
+                    style: const TextStyle(
                       color: Color(0xFFA7F3D0),
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,

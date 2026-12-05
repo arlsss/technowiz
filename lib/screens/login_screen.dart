@@ -393,6 +393,16 @@ class _LoginScreenState extends State<LoginScreen> {
           userData["fullName"]?.toString() ??
           userData["displayName"]?.toString();
 
+      final dynamic existingLoginCount = userData["loginCount"];
+      try {
+        await FirebaseFirestore.instance.collection("users").doc(uid).update({
+          "loginCount": existingLoginCount is num
+              ? existingLoginCount.toInt() + 1
+              : 2,
+          "lastLogin": FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+
       await setUserOnline(uid);
       await createLoginNotification(
         uid: uid,
@@ -576,6 +586,7 @@ class _LoginScreenState extends State<LoginScreen> {
           "photoUrl": googleUser.photoURL ?? "",
           "score": 0,
           "status": "Online",
+          "loginCount": 1,
           "createdAt": FieldValue.serverTimestamp(),
           "lastLogin": FieldValue.serverTimestamp(),
         };
@@ -671,9 +682,13 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         role = userData["role"]?.toString() ?? "Contestant";
 
-        // Update online status and photo if available
+        // Update online status, loginCount, and photo if available
+        final dynamic existingLoginCount = userData["loginCount"];
         final Map<String, dynamic> updateData = {
           "status": "Online",
+          "loginCount": existingLoginCount is num
+              ? existingLoginCount.toInt() + 1
+              : 2,
           "lastLogin": FieldValue.serverTimestamp(),
         };
         if (googleUser.photoURL != null &&

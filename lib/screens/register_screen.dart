@@ -218,6 +218,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         "role": role,
         "isOnline": true,
         "status": "Online",
+        "loginCount": 0,
         "lastSeen": FieldValue.serverTimestamp(),
         "createdAt": FieldValue.serverTimestamp(),
       };
@@ -434,9 +435,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
         final Map<String, dynamic> userData = userDoc.data() ?? {};
         role = userData["role"]?.toString() ?? selectedRole;
 
+        final dynamic existingLoginCount = userData["loginCount"];
         final Map<String, dynamic> updateData = {
           "isOnline": true,
           "status": "Online",
+          "loginCount": existingLoginCount is num
+              ? existingLoginCount.toInt() + 1
+              : 2,
           "lastSeen": FieldValue.serverTimestamp(),
           "lastLogin": FieldValue.serverTimestamp(),
         };
@@ -462,6 +467,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           "score": 0,
           "isOnline": true,
           "status": "Online",
+          "loginCount": 1,
           "lastSeen": FieldValue.serverTimestamp(),
           "createdAt": FieldValue.serverTimestamp(),
           "lastLogin": FieldValue.serverTimestamp(),
