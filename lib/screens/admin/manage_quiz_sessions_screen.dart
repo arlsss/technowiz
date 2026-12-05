@@ -415,6 +415,7 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
   // =========================================================
 
   Future<bool> deleteQuiz(BuildContext context, String quizCode) async {
+    bool isOngoing = false;
     try {
       final firestore = FirebaseFirestore.instance;
       final snap = await firestore.collection('quiz_sessions').doc(quizCode).get();
@@ -426,19 +427,12 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
               data['isCompleted'] == true ||
               st == 'finished' ||
               st == 'completed');
-      final isOngoing = pub &&
+      isOngoing = pub &&
           !isFin &&
           (data['startedAt'] != null ||
               data['levelStartedAt'] != null ||
               data['isStarted'] == true ||
               (st.isNotEmpty && st != 'waiting'));
-      if (isOngoing) {
-        showMessage(
-          'Cannot delete quiz "$quizCode" while it is currently in progress.',
-          error: true,
-        );
-        return false;
-      }
     } catch (_) {}
 
     if (!context.mounted) return false;
@@ -451,14 +445,14 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: Colors.red, size: 28),
-              SizedBox(width: 10),
+              const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 28),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Delete Quiz?',
-                  style: TextStyle(
+                  isOngoing ? 'Delete Ongoing Quiz?' : 'Delete Quiz?',
+                  style: const TextStyle(
                     color: textDark,
                     fontWeight: FontWeight.bold,
                   ),
@@ -467,9 +461,12 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
             ],
           ),
           content: Text(
-            'Delete quiz session "$quizCode"?\n\n'
-            'This will also remove its assigned questions, '
-            'join requests, and scores.',
+            isOngoing
+                ? 'Quiz session "$quizCode" is currently ongoing.\n\n'
+                    'Are you sure you want to delete it? This will stop the active session and permanently remove its assigned questions, join requests, and scores.'
+                : 'Delete quiz session "$quizCode"?\n\n'
+                    'This will also remove its assigned questions, '
+                    'join requests, and scores.',
             style: const TextStyle(color: Colors.grey, height: 1.45),
           ),
           actions: [
@@ -664,42 +661,20 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
                 ],
               );
 
-              final String rawSt = status.trim().toLowerCase();
-              final bool isCardFinished = published &&
-                  (data['isFinished'] == true ||
-                      data['isCompleted'] == true ||
-                      rawSt == 'finished' ||
-                      rawSt == 'completed');
-              final bool isCardOngoing = published &&
-                  !isCardFinished &&
-                  (data['startedAt'] != null ||
-                      data['levelStartedAt'] != null ||
-                      data['isStarted'] == true ||
-                      (rawSt.isNotEmpty && rawSt != 'waiting'));
-
               final actions = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    tooltip: isCardOngoing
-                        ? 'Quiz in progress (delete locked)'
-                        : 'Delete',
+                    tooltip: 'Delete',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
                       minWidth: 38,
                       minHeight: 38,
                     ),
-                    onPressed: isCardOngoing
-                        ? () => showMessage(
-                              'Cannot delete quiz "$quizCode" while it is currently in progress.',
-                              error: true,
-                            )
-                        : () => deleteQuiz(context, quizCode),
-                    icon: Icon(
+                    onPressed: () => deleteQuiz(context, quizCode),
+                    icon: const Icon(
                       Icons.delete_outline_rounded,
-                      color: isCardOngoing
-                          ? const Color(0xFFD1D5DB)
-                          : const Color(0xFFEF4444),
+                      color: Color(0xFFEF4444),
                       size: 19,
                     ),
                   ),
