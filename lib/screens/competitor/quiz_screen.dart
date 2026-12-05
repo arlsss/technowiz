@@ -10642,16 +10642,18 @@ class _QuizScreenState extends State<QuizScreen> {
           }
 
           // ==================================================
-          // QUIZ MASTER CLICKED END LEVEL
+          // QUIZ MASTER CLICKED END LEVEL EARLY
           // ==================================================
-          // Show a clear notice that the current level has ended with a
-          // button for the contestant to view their points for that level.
+          // Show the "Level Has Ended" notice ONLY when the Quiz Master ended
+          // the level early before all questions in the level were completed.
+          final bool levelEndedEarly = quizData['levelEndedEarly'] == true;
           final int? endedLevelValue = int.tryParse(
             quizData['endedLevel']?.toString() ?? '',
           );
           final int activeLevelForEndedCheck =
               _currentQuestionLevel > 0 ? _currentQuestionLevel : currentLevel;
           final bool isCurrentLevelEnded =
+              levelEndedEarly &&
               endedLevelValue != null &&
               endedLevelValue > 0 &&
               (endedLevelValue == currentLevel ||

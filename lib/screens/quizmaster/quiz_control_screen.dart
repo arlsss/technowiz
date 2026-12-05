@@ -1441,6 +1441,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       'eventStatus': 'countdown',
       'preparedLevel': FieldValue.delete(),
       'endedLevel': FieldValue.delete(),
+      'levelEndedEarly': FieldValue.delete(),
       'levelEndedAt': FieldValue.delete(),
       'currentQuestion': questionIndex,
       if (currentQId != null) ...{
@@ -1546,21 +1547,24 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   // END CURRENT LEVEL AND OPEN ELIMINATION DIRECTLY
   // ============================================================
 
-  Future<void> _endLevelAndOpenElimination() async {
+  Future<void> _endLevelAndOpenElimination({bool endedEarly = false}) async {
     if (_isFinished || _isAdvancingQuestion || _finalRankingOpening) return;
 
     ScaffoldMessenger.of(context).clearSnackBars();
 
-    // Notify contestants that the current level has ended so they see the
-    // "Level Ended" notice with a button to view their points for this level.
+    // Only notify contestants with the "Level Has Ended" screen if the
+    // Quiz Master ended the level early before all questions were finished.
     final int levelBeingEnded = _getLevel(_currentQuestion);
     try {
       final quizDoc = await _getQuizSession();
       if (quizDoc != null) {
         await quizDoc.reference.update({
-          'endedLevel': levelBeingEnded,
+          'endedLevel': endedEarly ? levelBeingEnded : FieldValue.delete(),
+          'levelEndedEarly': endedEarly ? true : FieldValue.delete(),
           'currentLevel': levelBeingEnded,
-          'levelEndedAt': FieldValue.serverTimestamp(),
+          'levelEndedAt': endedEarly
+              ? FieldValue.serverTimestamp()
+              : FieldValue.delete(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
       }
@@ -1639,6 +1643,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         'eventStatus': 'waiting_for_readiness',
         'preparedLevel': FieldValue.delete(),
         'endedLevel': FieldValue.delete(),
+        'levelEndedEarly': FieldValue.delete(),
         'levelEndedAt': FieldValue.delete(),
         'currentQuestion': nextQuestion,
         'currentLevel': nextLevel,
@@ -5847,21 +5852,24 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   // FINISH QUIZ -> GO DIRECTLY TO ELIMINATION PAGE
   // ============================================================
 
-  Future<void> _finishQuizAndOpenFinalRanking() async {
+  Future<void> _finishQuizAndOpenFinalRanking({bool endedEarly = false}) async {
     if (_finalRankingOpening) return;
 
     ScaffoldMessenger.of(context).clearSnackBars();
 
-    // Notify contestants that the final level has ended so they see the
-    // "Level Ended" notice with a button to view their points for this level.
+    // Only notify contestants with the "Level Has Ended" screen if the
+    // Quiz Master ended the final level early before all questions finished.
     final int levelBeingEnded = _getLevel(_currentQuestion);
     try {
       final quizDoc = await _getQuizSession();
       if (quizDoc != null) {
         await quizDoc.reference.update({
-          'endedLevel': levelBeingEnded,
+          'endedLevel': endedEarly ? levelBeingEnded : FieldValue.delete(),
+          'levelEndedEarly': endedEarly ? true : FieldValue.delete(),
           'currentLevel': levelBeingEnded,
-          'levelEndedAt': FieldValue.serverTimestamp(),
+          'levelEndedAt': endedEarly
+              ? FieldValue.serverTimestamp()
+              : FieldValue.delete(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
       }
@@ -5897,25 +5905,30 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     final currentLevel = _getLevel(_currentQuestion);
     final isLastQuestionOfLevel =
         _getLastQuestionIndexForLevel(currentLevel) == _currentQuestion;
+    final bool isLastQuestionCompleted =
+        isLastQuestionOfLevel &&
+        _status != 'waiting' &&
+        _status != 'countdown' &&
+        !(_isRunning && _secondsLeft > 0);
     final hasNextLevel = _hasLevel(currentLevel + 1);
     final isFinalQuestionOfQuiz =
-        isLastQuestionOfLevel &&
+        isLastQuestionCompleted &&
         !hasNextLevel &&
         (_totalQuestions == 0 || _currentQuestion >= _totalQuestions - 1);
 
-    // 1. On the last question of an intermediate level, proceed to Intermediate Level Result / Elimination.
-    if (isLastQuestionOfLevel && hasNextLevel) {
-      _endLevelAndOpenElimination();
+    // 1. All questions of an intermediate level are finished -> no early-end notice.
+    if (isLastQuestionCompleted && hasNextLevel) {
+      _endLevelAndOpenElimination(endedEarly: false);
       return;
     }
 
-    // 2. On the last question of the final level, go directly to Final Tally.
+    // 2. All questions of the final level are finished -> no early-end notice.
     if (isFinalQuestionOfQuiz) {
-      _finishQuizAndOpenFinalRanking();
+      _finishQuizAndOpenFinalRanking(endedEarly: false);
       return;
     }
 
-    // 3. If clicked early (questions still remain in the level):
+    // 3. If clicked early (questions still remain or last question not yet completed):
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -5945,9 +5958,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               onPressed: () {
                 Navigator.pop(dialogContext);
                 if (hasNextLevel) {
-                  _endLevelAndOpenElimination();
+                  _endLevelAndOpenElimination(endedEarly: true);
                 } else {
-                  _finishQuizAndOpenFinalRanking();
+                  _finishQuizAndOpenFinalRanking(endedEarly: true);
                 }
               },
               style: ElevatedButton.styleFrom(
