@@ -1368,179 +1368,802 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
               ),
             ],
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
-            child: Row(
-              children: [
-                // Number / Avatar index
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: isTeam
-                        ? const Color(0xFFE5F4FF)
-                        : const Color(0xFFEAF5FF),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      isTeam
-                          ? Icons.groups_rounded
-                          : Icons.person_rounded,
-                      color: const Color(0xFF168BEB),
-                      size: 22,
-                    ),
-                  ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => _showParticipantProfileDialog(
+                  context: context,
+                  uid: uid,
+                  fallbackName: name,
+                  fallbackIsTeam: isTeam,
+                  fallbackMembers: members,
+                  participantData: p,
+                  score: score,
+                  isReady: isReady,
+                  statusStr: statusStr,
                 ),
-                const SizedBox(width: 12),
-
-                // Name, Team, Members, and Badges
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                borderRadius: BorderRadius.circular(16),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: darkBlue,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
+                      // Number / Avatar index
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: isTeam
+                              ? const Color(0xFFE5F4FF)
+                              : const Color(0xFFEAF5FF),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Center(
+                          child: Icon(
+                            isTeam
+                                ? Icons.groups_rounded
+                                : Icons.person_rounded,
+                            color: const Color(0xFF168BEB),
+                            size: 22,
+                          ),
                         ),
                       ),
-                      if (isTeam && members.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.group_outlined,
-                              size: 13,
-                              color: Color(0xFF168BEB),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                'Members: ' + members.join(', '),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xFF5B7A9C),
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          // Team / Solo Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isTeam
-                                  ? const Color(0xFFE5F4FF)
-                                  : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              isTeam
-                                  ? (members.isNotEmpty
-                                      ? 'TEAM (' + members.length.toString() + ')'
-                                      : 'TEAM')
-                                  : 'SOLO',
-                              style: TextStyle(
-                                color: isTeam
-                                    ? const Color(0xFF168BEB)
-                                    : const Color(0xFF475569),
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ),
-                          // Ready Badge
-                          if (isReady)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.green.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Text(
-                                'READY',
-                                style: TextStyle(
-                                  color: Colors.green,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                      const SizedBox(width: 12),
 
-                          // Status badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE5F4FF),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              statusStr.replaceAll('_', ' ').toUpperCase(),
+                      // Name, Team, Members, and Badges
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: Color(0xFF168BEB),
-                                fontSize: 9,
+                                color: darkBlue,
+                                fontSize: 15,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                          ),
-
-                          // Score badge if score > 0
-                          if (score != '0')
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
+                            if (isTeam && members.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.group_outlined,
+                                    size: 13,
+                                    color: Color(0xFF168BEB),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      'Members: ' + members.join(', '),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFF5B7A9C),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              decoration: BoxDecoration(
-                                color: Colors.purple.withValues(alpha: 0.10),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                'Score: ' + score + ' pts',
-                                style: const TextStyle(
-                                  color: Colors.purple,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
+                            ],
+                            const SizedBox(height: 5),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                // Team / Solo Badge
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isTeam
+                                        ? const Color(0xFFE5F4FF)
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    isTeam
+                                        ? (members.isNotEmpty
+                                            ? 'TEAM (' + members.length.toString() + ')'
+                                            : 'TEAM')
+                                        : 'SOLO',
+                                    style: TextStyle(
+                                      color: isTeam
+                                          ? const Color(0xFF168BEB)
+                                          : const Color(0xFF475569),
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                // Ready Badge
+                                if (isReady)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Text(
+                                      'READY',
+                                      style: TextStyle(
+                                        color: Colors.green,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+
+                                // Status badge
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE5F4FF),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    statusStr.replaceAll('_', ' ').toUpperCase(),
+                                    style: const TextStyle(
+                                      color: Color(0xFF168BEB),
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+
+                                // Score badge if score > 0
+                                if (score != '0')
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.purple.withValues(alpha: 0.10),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      'Score: ' + score + ' pts',
+                                      style: const TextStyle(
+                                        color: Colors.purple,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                        ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: Color(0xFF94A3B8),
+                        size: 22,
                       ),
                     ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ============================================================
+  // CONTESTANT PROFILE MODAL
+  // ============================================================
+
+  void _showParticipantProfileDialog({
+    required BuildContext context,
+    required String uid,
+    required String fallbackName,
+    required bool fallbackIsTeam,
+    required List<String> fallbackMembers,
+    required Map<String, dynamic> participantData,
+    required String score,
+    required bool isReady,
+    required String statusStr,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 430, maxHeight: 680),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 8),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: uid.trim().isNotEmpty
+                  ? FirebaseFirestore.instance
+                        .collection('users')
+                        .doc(uid)
+                        .snapshots()
+                  : null,
+              builder: (context, snapshot) {
+                final userData =
+                    snapshot.data?.data() ?? const <String, dynamic>{};
+
+                String pick(List<dynamic> candidates, {String fallback = ''}) {
+                  for (final c in candidates) {
+                    final s = (c ?? '').toString().trim();
+                    if (s.isNotEmpty) return s;
+                  }
+                  return fallback;
+                }
+
+                final String rawType = pick([
+                  userData['contestantType'],
+                  userData['participationType'],
+                  userData['participation'],
+                  participantData['contestantType'],
+                ]).toLowerCase();
+
+                final String teamName = pick([
+                  userData['teamName'],
+                  participantData['teamName'],
+                ]);
+
+                final List<String> members = <String>[];
+                void extractMembers(dynamic raw) {
+                  if (raw is! List) return;
+                  for (final m in raw) {
+                    final s = m is Map
+                        ? (m['name'] ?? '').toString().trim()
+                        : m.toString().trim();
+                    if (s.isNotEmpty && !members.contains(s)) {
+                      members.add(s);
+                    }
+                  }
+                }
+
+                extractMembers(userData['teamMembers']);
+                extractMembers(userData['members']);
+                if (members.isEmpty) {
+                  extractMembers(participantData['teamMembers']);
+                  extractMembers(participantData['members']);
+                }
+                if (members.isEmpty) {
+                  members.addAll(fallbackMembers);
+                }
+
+                final bool isTeam = rawType == 'team' ||
+                    teamName.isNotEmpty ||
+                    members.isNotEmpty ||
+                    fallbackIsTeam;
+
+                final String fullName = pick([
+                  userData['name'],
+                  userData['fullName'],
+                  userData['displayName'],
+                  participantData['realName'],
+                  participantData['fullName'],
+                  participantData['name'],
+                  fallbackName,
+                ], fallback: fallbackName);
+
+                final String headerTitle =
+                    isTeam && teamName.isNotEmpty ? teamName : fullName;
+
+                final String email = pick([
+                  userData['email'],
+                  participantData['email'],
+                ], fallback: 'Not yet set');
+
+                final String schoolName = pick([
+                  userData['schoolName'],
+                  userData['school'],
+                  userData['address'],
+                  participantData['schoolName'],
+                  participantData['school'],
+                ], fallback: 'Not yet set');
+
+                final String education = pick([
+                  userData['educationLevel'],
+                  participantData['educationLevel'],
+                ], fallback: 'Not yet set');
+
+                final String grade = pick([
+                  userData['gradeLevel'],
+                  participantData['gradeLevel'],
+                ], fallback: 'Not yet set');
+
+                final String contactNumber = pick([
+                  userData['contactNumber'],
+                  userData['phone'],
+                  userData['phoneNumber'],
+                ]);
+
+                final String photoUrl = pick([
+                  userData['profileImageUrl'],
+                  userData['photoUrl'],
+                  userData['photoURL'],
+                  participantData['profileImageUrl'],
+                  participantData['photoUrl'],
+                ]);
+
+                String initials(String value) {
+                  final parts = value
+                      .trim()
+                      .split(RegExp(r'\s+'))
+                      .where((p) => p.isNotEmpty)
+                      .toList();
+                  if (parts.isEmpty) return '?';
+                  if (parts.length == 1) {
+                    return parts[0]
+                        .substring(0, parts[0].length >= 2 ? 2 : 1)
+                        .toUpperCase();
+                  }
+                  return (parts[0][0] + parts[1][0]).toUpperCase();
+                }
+
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // HEADER
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(20, 16, 16, 20),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF0F4C81), Color(0xFF168BEB)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.badge_outlined,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'CONTESTANT PROFILE',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.6,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                onPressed: () => Navigator.pop(dialogContext),
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: Colors.white,
+                                ),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Container(
+                            width: 78,
+                            height: 78,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.18),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 2.5,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x28000000),
+                                  blurRadius: 10,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: ClipOval(
+                              child: photoUrl.isNotEmpty &&
+                                      (photoUrl.startsWith('http://') ||
+                                          photoUrl.startsWith('https://'))
+                                  ? Image.network(
+                                      photoUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => Center(
+                                        child: Text(
+                                          initials(headerTitle),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 24,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : Center(
+                                      child: Icon(
+                                        isTeam
+                                            ? Icons.groups_rounded
+                                            : Icons.person_rounded,
+                                        size: 38,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            headerTitle,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            email,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              _profileHeaderPill(
+                                isTeam
+                                    ? (members.isNotEmpty
+                                        ? 'TEAM (${members.length})'
+                                        : 'TEAM')
+                                    : 'SOLO',
+                              ),
+                              if (isReady) _profileHeaderPill('READY'),
+                              _profileHeaderPill(
+                                statusStr.replaceAll('_', ' ').toUpperCase(),
+                              ),
+                              if (score != '0')
+                                _profileHeaderPill('SCORE: $score PTS'),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // BODY DETAILS (Matches Contestant Profile)
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (snapshot.connectionState ==
+                                    ConnectionState.waiting &&
+                                userData.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: LinearProgressIndicator(
+                                  minHeight: 2.5,
+                                  color: Color(0xFF168BEB),
+                                  backgroundColor: Color(0xFFE5F4FF),
+                                ),
+                              ),
+                            if (isTeam &&
+                                fullName.isNotEmpty &&
+                                fullName.toLowerCase() !=
+                                    teamName.toLowerCase())
+                              _participantProfileInfoTile(
+                                icon: Icons.person_outline_rounded,
+                                title: 'Account Name',
+                                value: fullName,
+                              ),
+                            _participantProfileInfoTile(
+                              icon: Icons.location_on_outlined,
+                              title: 'School Name',
+                              value: schoolName,
+                            ),
+                            _participantProfileInfoTile(
+                              icon: Icons.groups_outlined,
+                              title: 'Participation',
+                              value: isTeam ? 'Team' : 'Solo',
+                            ),
+                            if (isTeam) ...[
+                              _participantProfileInfoTile(
+                                icon: Icons.badge_outlined,
+                                title: 'Team Name',
+                                value: teamName.isNotEmpty
+                                    ? teamName
+                                    : 'Not yet set',
+                              ),
+                              _participantTeamMembersTile(members),
+                            ],
+                            _participantProfileInfoTile(
+                              icon: Icons.school_outlined,
+                              title: 'Education',
+                              value: education,
+                            ),
+                            _participantProfileInfoTile(
+                              icon: Icons.menu_book_outlined,
+                              title: 'Grade / Year',
+                              value: grade,
+                            ),
+                            if (contactNumber.isNotEmpty)
+                              _participantProfileInfoTile(
+                                icon: Icons.phone_outlined,
+                                title: 'Contact Number',
+                                value: contactNumber,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // FOOTER
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF8FAFC),
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF168BEB),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            'CLOSE',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _profileHeaderPill(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
+  Widget _participantProfileInfoTile({
+    required IconData icon,
+    required String title,
+    required String value,
+  }) {
+    final bool isUnset =
+        value.trim().isEmpty || value.trim().toLowerCase() == 'not yet set';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FBFF),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFDCEAF8)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5F4FF),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 18, color: const Color(0xFF168BEB)),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: isUnset ? const Color(0xFF94A3B8) : darkBlue,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    fontStyle: isUnset ? FontStyle.italic : FontStyle.normal,
                   ),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ],
+      ),
+    );
+  }
+
+  Widget _participantTeamMembersTile(List<String> members) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FBFF),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFDCEAF8)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5F4FF),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.group_outlined,
+              size: 18,
+              color: Color(0xFF168BEB),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Team Members (${members.length})',
+                  style: const TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                if (members.isEmpty)
+                  const Text(
+                    'Not yet set',
+                    style: TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: List.generate(members.length, (index) {
+                      return Padding(
+                        padding: EdgeInsets.only(
+                          bottom: index == members.length - 1 ? 0 : 4,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${index + 1}. ',
+                              style: const TextStyle(
+                                color: Color(0xFF168BEB),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                members[index],
+                                style: const TextStyle(
+                                  color: darkBlue,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
