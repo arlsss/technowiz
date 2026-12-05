@@ -1456,6 +1456,103 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     }
 
     List<pw.Widget> buildTable2Widgets() {
+      int regularScoreOf(ReportContestant c) =>
+          (c.totalScore - c.tieBreakerScore).clamp(0, c.totalScore);
+
+      // Group active contestants by regular score to identify who tied.
+      final Map<int, List<ReportContestant>> activeByRegScore = {};
+      for (final c in rankings) {
+        if (c.isEliminated) continue;
+        activeByRegScore.putIfAbsent(regularScoreOf(c), () => []).add(c);
+      }
+
+      // Compute competition ranks and detect unresolved vs resolved ties.
+      final Map<String, int> rankByKey = {};
+      final Set<String> unresolvedTieKeys = {};
+      final Set<String> tiedGroupKeys = {};
+
+      for (final entry in activeByRegScore.entries) {
+        if (entry.value.length > 1) {
+          for (final c in entry.value) {
+            tiedGroupKeys.add(c.id.isNotEmpty ? c.id : c.name);
+          }
+        }
+      }
+
+      int currentRank = 1;
+      int idx = 0;
+      while (idx < rankings.length) {
+        final c = rankings[idx];
+        final key = c.id.isNotEmpty ? c.id : c.name;
+        if (c.isEliminated) {
+          rankByKey[key] = idx + 1;
+          idx++;
+          continue;
+        }
+        final reg = regularScoreOf(c);
+        final tb = c.tieBreakerScore;
+        final sameGroup = <ReportContestant>[c];
+        int j = idx + 1;
+        while (j < rankings.length &&
+            !rankings[j].isEliminated &&
+            regularScoreOf(rankings[j]) == reg &&
+            rankings[j].tieBreakerScore == tb &&
+            rankings[j].wonTieBreaker == c.wonTieBreaker) {
+          sameGroup.add(rankings[j]);
+          j++;
+        }
+        for (final item in sameGroup) {
+          final k = item.id.isNotEmpty ? item.id : item.name;
+          rankByKey[k] = currentRank;
+          if (sameGroup.length > 1) {
+            unresolvedTieKeys.add(k);
+          }
+        }
+        currentRank += sameGroup.length;
+        idx = j;
+      }
+
+      final bool hasTieBreakerOrTie = rankings.any(
+            (c) =>
+                c.didTieBreaker ||
+                c.wonTieBreaker ||
+                c.tieBreakerScore > 0,
+          ) ||
+          tiedGroupKeys.isNotEmpty;
+
+      // Build human-readable summary lines of who tied & their TB results.
+      final List<String> tieSummaryLines = [];
+      final sortedRegScores = activeByRegScore.keys.toList()
+        ..sort((a, b) => b.compareTo(a));
+      for (final regScore in sortedRegScores) {
+        final group = activeByRegScore[regScore]!;
+        final bool groupHasTb = group.any(
+          (c) => c.didTieBreaker || c.wonTieBreaker || c.tieBreakerScore > 0,
+        );
+        if (group.length < 2 && !groupHasTb) continue;
+
+        final parts = group.map((c) {
+          final k = c.id.isNotEmpty ? c.id : c.name;
+          final r = rankByKey[k] ?? 0;
+          final disp = c.teamName.isNotEmpty ? c.teamName : c.name;
+          if (c.wonTieBreaker || c.tieBreakerScore > 0) {
+            final tbLabel = c.tieBreakerScore > 0
+                ? '+${c.tieBreakerScore} TB ${c.tieBreakerScore == 1 ? 'pt' : 'pts'}'
+                : 'TB Winner';
+            return '$disp ($tbLabel -> Rank $r)';
+          }
+          if (c.didTieBreaker || groupHasTb) {
+            return '$disp (${c.tieBreakerScore} TB pts -> Rank $r)';
+          }
+          return '$disp (Tied at Rank $r)';
+        }).toList();
+
+        final statusLabel = groupHasTb ? 'Resolved via Tie Breaker' : 'Tied';
+        tieSummaryLines.add(
+          'Tied at $regScore regular ${regScore == 1 ? 'pt' : 'pts'} ($statusLabel): ${parts.join(' vs. ')}',
+        );
+      }
+
       return [
         pw.Text(
           'FINAL STANDINGS & RANKINGS',
@@ -1474,7 +1571,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
             ),
           )
-        else
+        else ...[
           pw.TableHelper.fromTextArray(
             headers: [
               'Rank',
@@ -1483,67 +1580,158 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               'Level 1',
               'Level 2',
               'Level 3',
+              if (hasTieBreakerOrTie) 'Tie Breaker',
               'Total Score',
               'Winners',
             ],
-            columnWidths: const {
-              0: pw.FlexColumnWidth(0.9),
-              1: pw.FlexColumnWidth(2.2),
-              2: pw.FlexColumnWidth(2.4),
-              3: pw.FlexColumnWidth(0.9),
-              4: pw.FlexColumnWidth(0.9),
-              5: pw.FlexColumnWidth(0.9),
-              6: pw.FlexColumnWidth(1.2),
-              7: pw.FlexColumnWidth(2.2),
-            },
-            cellAlignments: const {
-              0: pw.Alignment.center,
-              1: pw.Alignment.centerLeft,
-              2: pw.Alignment.centerLeft,
-              3: pw.Alignment.center,
-              4: pw.Alignment.center,
-              5: pw.Alignment.center,
-              6: pw.Alignment.center,
-              7: pw.Alignment.centerLeft,
-            },
+            columnWidths: hasTieBreakerOrTie
+                ? const {
+                    0: pw.FlexColumnWidth(0.85),
+                    1: pw.FlexColumnWidth(2.0),
+                    2: pw.FlexColumnWidth(2.15),
+                    3: pw.FlexColumnWidth(0.75),
+                    4: pw.FlexColumnWidth(0.75),
+                    5: pw.FlexColumnWidth(0.75),
+                    6: pw.FlexColumnWidth(0.95),
+                    7: pw.FlexColumnWidth(1.05),
+                    8: pw.FlexColumnWidth(2.35),
+                  }
+                : const {
+                    0: pw.FlexColumnWidth(0.9),
+                    1: pw.FlexColumnWidth(2.2),
+                    2: pw.FlexColumnWidth(2.4),
+                    3: pw.FlexColumnWidth(0.9),
+                    4: pw.FlexColumnWidth(0.9),
+                    5: pw.FlexColumnWidth(0.9),
+                    6: pw.FlexColumnWidth(1.2),
+                    7: pw.FlexColumnWidth(2.2),
+                  },
+            cellAlignments: hasTieBreakerOrTie
+                ? const {
+                    0: pw.Alignment.center,
+                    1: pw.Alignment.centerLeft,
+                    2: pw.Alignment.centerLeft,
+                    3: pw.Alignment.center,
+                    4: pw.Alignment.center,
+                    5: pw.Alignment.center,
+                    6: pw.Alignment.center,
+                    7: pw.Alignment.center,
+                    8: pw.Alignment.centerLeft,
+                  }
+                : const {
+                    0: pw.Alignment.center,
+                    1: pw.Alignment.centerLeft,
+                    2: pw.Alignment.centerLeft,
+                    3: pw.Alignment.center,
+                    4: pw.Alignment.center,
+                    5: pw.Alignment.center,
+                    6: pw.Alignment.center,
+                    7: pw.Alignment.centerLeft,
+                  },
             data: rankings.asMap().entries.map((entry) {
-              final rank = entry.key + 1;
               final c = entry.value;
+              final key = c.id.isNotEmpty ? c.id : c.name;
+              final rank = rankByKey[key] ?? (entry.key + 1);
+              final bool isUnresolvedTie = unresolvedTieKeys.contains(key);
+              final bool wasInTie = tiedGroupKeys.contains(key) ||
+                  c.didTieBreaker ||
+                  c.wonTieBreaker ||
+                  c.tieBreakerScore > 0;
+              final regScore = regularScoreOf(c);
+
               final schoolText = c.teamName.isNotEmpty
-                  ? (c.school.isNotEmpty ? '${c.teamName} (${c.school})' : c.teamName)
+                  ? (c.school.isNotEmpty
+                        ? '${c.teamName} (${c.school})'
+                        : c.teamName)
                   : c.school;
-              final award = c.isEliminated
-                  ? 'Eliminated'
-                  : (rank == 1
-                      ? 'Champion / Rank 1'
-                      : 'Rank $rank');
+
+              String award;
+              if (c.isEliminated) {
+                award = 'Eliminated';
+              } else if (isUnresolvedTie) {
+                award = rank == 1
+                    ? 'Champion / Rank 1 (Tied)'
+                    : 'Rank $rank (Tied)';
+              } else if (c.wonTieBreaker || c.tieBreakerScore > 0) {
+                final base = rank == 1 ? 'Champion / Rank 1' : 'Rank $rank';
+                award = '$base (TB Winner)';
+              } else if (wasInTie) {
+                final base = rank == 1 ? 'Champion / Rank 1' : 'Rank $rank';
+                award = '$base (Tied at $regScore pts)';
+              } else {
+                award = rank == 1 ? 'Champion / Rank 1' : 'Rank $rank';
+              }
+
+              final String tbCell = c.tieBreakerScore > 0
+                  ? '+${c.tieBreakerScore} pt${c.tieBreakerScore == 1 ? '' : 's'}'
+                  : (wasInTie ? '0 pts' : '-');
 
               final displayName = c.teamName.isNotEmpty ? c.teamName : c.name;
 
               return [
-                '$rank',
+                isUnresolvedTie ? '$rank (TIE)' : '$rank',
                 displayName,
                 schoolText.isNotEmpty ? schoolText : '-',
                 '${c.level1Score}',
                 '${c.level2Score}',
                 '${c.level3Score}',
+                if (hasTieBreakerOrTie) tbCell,
                 '${c.totalScore} pts',
                 award,
               ];
             }).toList(),
             headerStyle: pw.TextStyle(
-              fontSize: 8.5,
+              fontSize: 8,
               fontWeight: pw.FontWeight.bold,
               color: PdfColors.white,
             ),
             headerDecoration: const pw.BoxDecoration(
               color: PdfColors.deepPurple700,
             ),
-            cellStyle: const pw.TextStyle(fontSize: 8),
+            cellStyle: const pw.TextStyle(fontSize: 7.8),
             cellAlignment: pw.Alignment.centerLeft,
             headerAlignment: pw.Alignment.centerLeft,
-            cellPadding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+            cellPadding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 5),
           ),
+          if (tieSummaryLines.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                color: PdfColors.amber50,
+                borderRadius: pw.BorderRadius.circular(6),
+                border: pw.Border.all(color: PdfColors.amber400, width: 0.8),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'TIE BREAKER & TIED CONTESTANTS SUMMARY',
+                    style: pw.TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.amber900,
+                    ),
+                  ),
+                  pw.SizedBox(height: 4),
+                  ...tieSummaryLines.map(
+                    (line) => pw.Padding(
+                      padding: const pw.EdgeInsets.only(bottom: 2.5),
+                      child: pw.Text(
+                        '• $line',
+                        style: const pw.TextStyle(
+                          fontSize: 8,
+                          color: PdfColors.grey900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ];
     }
 
@@ -6841,6 +7029,35 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
   }
 
   Widget _buildPreviewFinalStandings() {
+    int regularScoreOf(ReportContestant c) =>
+        (c.totalScore - c.tieBreakerScore).clamp(0, c.totalScore);
+
+    final Map<int, List<ReportContestant>> activeByReg = {};
+    for (final c in widget.rankings) {
+      if (c.isEliminated) continue;
+      activeByReg.putIfAbsent(regularScoreOf(c), () => []).add(c);
+    }
+    final bool hasTieOrTb = widget.rankings.any(
+          (c) => c.didTieBreaker || c.wonTieBreaker || c.tieBreakerScore > 0,
+        ) ||
+        activeByReg.values.any((g) => g.length > 1);
+
+    final List<String> tiedPreviewNotes = [];
+    for (final entry in activeByReg.entries) {
+      final group = entry.value;
+      final groupHasTb = group.any(
+        (c) => c.didTieBreaker || c.wonTieBreaker || c.tieBreakerScore > 0,
+      );
+      if (group.length < 2 && !groupHasTb) continue;
+      final names = group.map((c) {
+        final disp = c.teamName.isNotEmpty ? c.teamName : c.name;
+        if (c.tieBreakerScore > 0) return '$disp (+${c.tieBreakerScore} TB)';
+        if (c.didTieBreaker || groupHasTb) return '$disp (0 TB)';
+        return disp;
+      }).join(' vs. ');
+      tiedPreviewNotes.add('Tied at ${entry.key} pts: $names');
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -6865,11 +7082,13 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
                 color: const Color(0xFF4C1D95),
                 child: Row(
-                  children: const [
-                    SizedBox(width: 32, child: Text('Rank', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    Expanded(child: Text('Contestant Name', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    SizedBox(width: 50, child: Text('Score', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    SizedBox(width: 80, child: Text('Winners', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                  children: [
+                    const SizedBox(width: 30, child: Text('Rank', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                    const Expanded(child: Text('Contestant Name', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                    if (hasTieOrTb)
+                      const SizedBox(width: 36, child: Text('TB', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                    const SizedBox(width: 46, child: Text('Score', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                    const SizedBox(width: 82, child: Text('Winners', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
                   ],
                 ),
               ),
@@ -6889,13 +7108,32 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                   final c = entry.value;
                   final rank = '${idx + 1}';
                   final name = c.teamName.isNotEmpty ? c.teamName : c.name;
+                  final regScore = regularScoreOf(c);
+                  final inTie = (activeByReg[regScore]?.length ?? 0) > 1 ||
+                      c.didTieBreaker ||
+                      c.wonTieBreaker ||
+                      c.tieBreakerScore > 0;
+                  final tbText = c.tieBreakerScore > 0
+                      ? '+${c.tieBreakerScore}'
+                      : (inTie ? '0' : '-');
                   final score = '${c.totalScore} pts';
                   final award = c.isEliminated
                       ? 'Eliminated'
-                      : (idx == 0
-                          ? 'Champion / Rank 1'
-                          : 'Rank ${idx + 1}');
-                  return _buildPreviewStandingRow(rank, name, score, award, idx % 2 == 0);
+                      : (c.wonTieBreaker || c.tieBreakerScore > 0
+                            ? (idx == 0 ? 'Champion (TB)' : 'Rank ${idx + 1} (TB)')
+                            : (inTie
+                                  ? 'Rank ${idx + 1} (Tied)'
+                                  : (idx == 0
+                                        ? 'Champion / Rank 1'
+                                        : 'Rank ${idx + 1}')));
+                  return _buildPreviewStandingRow(
+                    rank,
+                    name,
+                    score,
+                    award,
+                    idx % 2 == 0,
+                    tbText: hasTieOrTb ? tbText : null,
+                  );
                 }),
                 if (widget.rankings.length > 3)
                   Container(
@@ -6911,6 +7149,41 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
             ],
           ),
         ),
+        if (tiedPreviewNotes.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'TIE BREAKER & TIED CONTESTANTS',
+                  style: TextStyle(
+                    fontSize: 6.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+                ...tiedPreviewNotes.map(
+                  (note) => Text(
+                    '• $note',
+                    style: const TextStyle(
+                      fontSize: 6.5,
+                      color: Color(0xFF78350F),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -7003,14 +7276,21 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
     );
   }
 
-  Widget _buildPreviewStandingRow(String rank, String name, String score, String award, bool isStripe) {
+  Widget _buildPreviewStandingRow(
+    String rank,
+    String name,
+    String score,
+    String award,
+    bool isStripe, {
+    String? tbText,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 8),
       color: isStripe ? const Color(0xFFF8FAFC) : Colors.white,
       child: Row(
         children: [
           SizedBox(
-            width: 32,
+            width: 30,
             child: Text(
               rank,
               style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
@@ -7024,15 +7304,29 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
               style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
             ),
           ),
+          if (tbText != null)
+            SizedBox(
+              width: 36,
+              child: Text(
+                tbText,
+                style: TextStyle(
+                  fontSize: 7.5,
+                  fontWeight: FontWeight.bold,
+                  color: tbText.startsWith('+')
+                      ? const Color(0xFFB45309)
+                      : const Color(0xFF64748B),
+                ),
+              ),
+            ),
           SizedBox(
-            width: 50,
+            width: 46,
             child: Text(
               score,
               style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Color(0xFF581C87)),
             ),
           ),
           SizedBox(
-            width: 80,
+            width: 82,
             child: Text(
               award,
               maxLines: 1,
