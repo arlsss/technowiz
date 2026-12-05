@@ -11,6 +11,7 @@ import 'admin_report_screen.dart';
 import 'admin_sidebar.dart';
 import 'admin_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 
 // ============================================================================
 // ADMIN LEADERBOARD SCREEN - MATCHES QUIZMASTER REAL-TIME DASHBOARD & HERO CARD
@@ -79,12 +80,13 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
           prefs.containsKey(AdminNavPersistence.leaderboardLevelKey)) {
         selectedLevel =
             prefs.getString(AdminNavPersistence.leaderboardLevelKey) ??
-                'Overall';
+            'Overall';
       }
       if (widget.initialQuizCode == null &&
           prefs.containsKey(AdminNavPersistence.leaderboardQuizCodeKey)) {
-        final savedCode =
-            prefs.getString(AdminNavPersistence.leaderboardQuizCodeKey);
+        final savedCode = prefs.getString(
+          AdminNavPersistence.leaderboardQuizCodeKey,
+        );
         if (savedCode != null && savedCode.isNotEmpty) {
           _selectedQuizCode = savedCode;
           _isViewingFromHistory = true;
@@ -441,12 +443,14 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                           .replaceAll('-', '_')
                           .replaceAll(' ', '_');
 
-                      final isTieBreakerActive = data['tieBreakerActive'] == true ||
+                      final isTieBreakerActive =
+                          data['tieBreakerActive'] == true ||
                           status.contains('tie_breaker') ||
                           status.contains('tiebreaker') ||
                           status.contains('tie');
 
-                      final isFinished = data['isFinished'] == true ||
+                      final isFinished =
+                          data['isFinished'] == true ||
                           data['isCompleted'] == true ||
                           data['completed'] == true ||
                           data['finished'] == true ||
@@ -612,13 +616,15 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                               scores,
                               quizData: quizData,
                             );
-                            final configuredLevels =
-                                _extractConfiguredLevels(quizData);
+                            final configuredLevels = _extractConfiguredLevels(
+                              quizData,
+                            );
                             final entries = _buildLeaderboard(
                               requests: requests,
                               scores: scores,
                               selectedLevel: selectedLevel,
                               configuredLevels: configuredLevels,
+                              quizData: quizData,
                             );
 
                             final rankingsDeclared = _canDeclareRankings(
@@ -1194,7 +1200,9 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: AdminThemeColors.primary.withValues(alpha: 0.18),
+                          color: AdminThemeColors.primary.withValues(
+                            alpha: 0.18,
+                          ),
                           blurRadius: 18,
                           offset: const Offset(0, 6),
                         ),
@@ -1206,7 +1214,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                         height: 56,
                         decoration: const BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [AdminThemeColors.primary, Color(0xFF4C1D95)],
+                            colors: [
+                              AdminThemeColors.primary,
+                              Color(0xFF4C1D95),
+                            ],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
@@ -1333,7 +1344,9 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: AdminThemeColors.primary.withValues(alpha: 0.20),
+                          color: AdminThemeColors.primary.withValues(
+                            alpha: 0.20,
+                          ),
                           blurRadius: 20,
                           offset: const Offset(0, 6),
                         ),
@@ -1345,7 +1358,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                         height: 58,
                         decoration: const BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [AdminThemeColors.primary, Color(0xFF4C1D95)],
+                            colors: [
+                              AdminThemeColors.primary,
+                              Color(0xFF4C1D95),
+                            ],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
@@ -1475,7 +1491,8 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
       }
     }
 
-    final bool hasTieBreaker = data?['tieBreakerActive'] == true ||
+    final bool hasTieBreaker =
+        data?['tieBreakerActive'] == true ||
         (data?['status'] ?? '').toString().toLowerCase().contains('tie') ||
         data?['tieBreakerRank'] != null;
     if (hasTieBreaker && !configuredLevels.contains('Tie Breaker')) {
@@ -1533,10 +1550,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
         final buttons = [
           for (final level in levels)
             shouldScroll
-                ? SizedBox(
-                    width: 78,
-                    child: _levelButton(level),
-                  )
+                ? SizedBox(width: 78, child: _levelButton(level))
                 : Flexible(fit: FlexFit.tight, child: _levelButton(level)),
         ];
 
@@ -1559,15 +1573,9 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
               ? SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: buttons,
-                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
                 )
-              : Row(
-                  mainAxisSize: MainAxisSize.max,
-                  children: buttons,
-                ),
+              : Row(mainAxisSize: MainAxisSize.max, children: buttons),
         );
       },
     );
@@ -1861,12 +1869,13 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
             ),
             boxShadow: [
               BoxShadow(
-                color: (rank == 1
-                        ? const Color(0xFFF59E0B)
-                        : rank == 2
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFFD97706))
-                    .withValues(alpha: 0.25),
+                color:
+                    (rank == 1
+                            ? const Color(0xFFF59E0B)
+                            : rank == 2
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFFD97706))
+                        .withValues(alpha: 0.25),
                 blurRadius: 8,
                 offset: const Offset(0, 3),
               ),
@@ -1897,10 +1906,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
             decoration: BoxDecoration(
               color: const Color(0xFFFEF3C7),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: const Color(0xFFFDE68A),
-                width: 0.8,
-              ),
+              border: Border.all(color: const Color(0xFFFDE68A), width: 0.8),
             ),
             child: Text(
               'TIED (${entries.length})',
@@ -1917,9 +1923,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
 
         // Contestant Name(s) / Placeholder
         ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: isTied ? 36 : 28,
-          ),
+          constraints: BoxConstraints(minHeight: isTied ? 36 : 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1969,9 +1973,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
 
         // Score
         Text(
-          rankingsDeclared
-              ? (hasEntries ? '$score pts' : '0 pts')
-              : '-- pts',
+          rankingsDeclared ? (hasEntries ? '$score pts' : '0 pts') : '-- pts',
           style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.w800,
@@ -2079,7 +2081,12 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     return (parts[0][0] + parts[1][0]).toUpperCase();
   }
 
-  Widget _avatarInitials(String name, bool isTeam, {Color? color, double fontSize = 16}) {
+  Widget _avatarInitials(
+    String name,
+    bool isTeam, {
+    Color? color,
+    double fontSize = 16,
+  }) {
     final inits = _initials(name);
     final themeColor = color ?? AdminThemeColors.primary;
     return Container(
@@ -2113,29 +2120,46 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
   }) {
     final String cleanPhoto = fallbackPhoto.trim();
     if (cleanPhoto.isNotEmpty &&
-        (cleanPhoto.startsWith('http://') || cleanPhoto.startsWith('https://'))) {
+        (cleanPhoto.startsWith('http://') ||
+            cleanPhoto.startsWith('https://'))) {
       return Image.network(
         cleanPhoto,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _avatarInitials(name, isTeam, color: rankColor, fontSize: size * 0.38),
+        errorBuilder: (_, _, _) => _avatarInitials(
+          name,
+          isTeam,
+          color: rankColor,
+          fontSize: size * 0.38,
+        ),
       );
     }
 
     if (_userProfileCache.containsKey(uid)) {
-      final cached = (_userProfileCache[uid]?['profileImageUrl'] ??
-              _userProfileCache[uid]?['photoUrl'] ??
-              '')
-          .toString()
-          .trim();
+      final cached =
+          (_userProfileCache[uid]?['profileImageUrl'] ??
+                  _userProfileCache[uid]?['photoUrl'] ??
+                  '')
+              .toString()
+              .trim();
       if (cached.isNotEmpty &&
           (cached.startsWith('http://') || cached.startsWith('https://'))) {
         return Image.network(
           cached,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _avatarInitials(name, isTeam, color: rankColor, fontSize: size * 0.38),
+          errorBuilder: (_, _, _) => _avatarInitials(
+            name,
+            isTeam,
+            color: rankColor,
+            fontSize: size * 0.38,
+          ),
         );
       }
-      return _avatarInitials(name, isTeam, color: rankColor, fontSize: size * 0.38);
+      return _avatarInitials(
+        name,
+        isTeam,
+        color: rankColor,
+        fontSize: size * 0.38,
+      );
     }
 
     if (uid.isNotEmpty) {
@@ -2149,20 +2173,36 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                 .toString()
                 .trim();
             if (fetched.isNotEmpty &&
-                (fetched.startsWith('http://') || fetched.startsWith('https://'))) {
+                (fetched.startsWith('http://') ||
+                    fetched.startsWith('https://'))) {
               return Image.network(
                 fetched,
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _avatarInitials(name, isTeam, color: rankColor, fontSize: size * 0.38),
+                errorBuilder: (_, _, _) => _avatarInitials(
+                  name,
+                  isTeam,
+                  color: rankColor,
+                  fontSize: size * 0.38,
+                ),
               );
             }
           }
-          return _avatarInitials(name, isTeam, color: rankColor, fontSize: size * 0.38);
+          return _avatarInitials(
+            name,
+            isTeam,
+            color: rankColor,
+            fontSize: size * 0.38,
+          );
         },
       );
     }
 
-    return _avatarInitials(name, isTeam, color: rankColor, fontSize: size * 0.38);
+    return _avatarInitials(
+      name,
+      isTeam,
+      color: rankColor,
+      fontSize: size * 0.38,
+    );
   }
 
   Widget _buildPodiumAvatar({
@@ -2300,8 +2340,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
 
             return Dialog(
               backgroundColor: Colors.transparent,
-              insetPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 24,
+              ),
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 420),
                 decoration: BoxDecoration(
@@ -2337,11 +2379,12 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                             : const LinearGradient(
                                 colors: [
                                   AdminThemeColors.primary,
-                                  AdminThemeColors.primaryDark
+                                  AdminThemeColors.primaryDark,
                                 ],
                               ),
-                        borderRadius:
-                            const BorderRadius.vertical(top: Radius.circular(24)),
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(24),
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -2389,8 +2432,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            icon: const Icon(Icons.close_rounded,
-                                color: Colors.white),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white,
+                            ),
                             onPressed: () => Navigator.pop(dialogContext),
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
@@ -2426,8 +2471,9 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                                   children: [
                                     for (int i = 0; i < entries.length; i++)
                                       Padding(
-                                        padding:
-                                            const EdgeInsets.only(right: 6),
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
                                         child: ChoiceChip(
                                           label: Text(
                                             entries[i].name,
@@ -2437,7 +2483,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                                               color: selectedIndex == i
                                                   ? Colors.white
                                                   : AdminThemeColors
-                                                      .textPrimary,
+                                                        .textPrimary,
                                             ),
                                           ),
                                           selected: selectedIndex == i,
@@ -2471,185 +2517,197 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                     Flexible(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.all(20),
-                        child: FutureBuilder<
-                            DocumentSnapshot<Map<String, dynamic>>>(
-                          future: _userProfileCache.containsKey(uid)
-                              ? null
-                              : FirebaseFirestore.instance
-                                  .collection('users')
-                                  .doc(uid)
-                                  .get(),
-                          builder: (context, userSnap) {
-                            final userData = _userProfileCache[uid] ??
-                                (userSnap.data?.data() ?? <String, dynamic>{});
-                            if (userSnap.data?.data() != null) {
-                              _userProfileCache[uid] = userData;
-                            }
+                        child:
+                            FutureBuilder<
+                              DocumentSnapshot<Map<String, dynamic>>
+                            >(
+                              future: _userProfileCache.containsKey(uid)
+                                  ? null
+                                  : FirebaseFirestore.instance
+                                        .collection('users')
+                                        .doc(uid)
+                                        .get(),
+                              builder: (context, userSnap) {
+                                final userData =
+                                    _userProfileCache[uid] ??
+                                    (userSnap.data?.data() ??
+                                        <String, dynamic>{});
+                                if (userSnap.data?.data() != null) {
+                                  _userProfileCache[uid] = userData;
+                                }
 
-                            final String photoUrl =
-                                (userData['profileImageUrl'] ??
-                                        userData['photoUrl'] ??
-                                        entry.photoUrl)
+                                final String photoUrl =
+                                    (userData['profileImageUrl'] ??
+                                            userData['photoUrl'] ??
+                                            entry.photoUrl)
+                                        .toString()
+                                        .trim();
+                                final String email = (userData['email'] ?? '')
                                     .toString()
                                     .trim();
-                            final String email =
-                                (userData['email'] ?? '').toString().trim();
-                            final String resolvedSchool = school.isNotEmpty
-                                ? school
-                                : (userData['schoolName'] ??
-                                        userData['school'] ??
-                                        '')
-                                    .toString()
-                                    .trim();
-                            final String education =
-                                (userData['educationLevel'] ?? '')
-                                    .toString()
-                                    .trim();
-                            final String grade =
-                                (userData['gradeLevel'] ?? '').toString().trim();
+                                final String resolvedSchool = school.isNotEmpty
+                                    ? school
+                                    : (userData['schoolName'] ??
+                                              userData['school'] ??
+                                              '')
+                                          .toString()
+                                          .trim();
+                                final String education =
+                                    (userData['educationLevel'] ?? '')
+                                        .toString()
+                                        .trim();
+                                final String grade =
+                                    (userData['gradeLevel'] ?? '')
+                                        .toString()
+                                        .trim();
 
-                            return Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // Avatar circle
-                                Container(
-                                  width: 76,
-                                  height: 76,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: AdminThemeColors.primary
-                                          .withValues(alpha: 0.3),
-                                      width: 2.5,
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // Avatar circle
+                                    Container(
+                                      width: 76,
+                                      height: 76,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: AdminThemeColors.primary
+                                              .withValues(alpha: 0.3),
+                                          width: 2.5,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x15000000),
+                                            blurRadius: 10,
+                                            offset: Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: ClipOval(
+                                        child:
+                                            photoUrl.isNotEmpty &&
+                                                (photoUrl.startsWith(
+                                                      'http://',
+                                                    ) ||
+                                                    photoUrl.startsWith(
+                                                      'https://',
+                                                    ))
+                                            ? Image.network(
+                                                photoUrl,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, _, _) =>
+                                                    _avatarInitials(
+                                                      displayName,
+                                                      isTeam,
+                                                      fontSize: 24,
+                                                    ),
+                                              )
+                                            : _avatarInitials(
+                                                displayName,
+                                                isTeam,
+                                                fontSize: 24,
+                                              ),
+                                      ),
                                     ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x15000000),
-                                        blurRadius: 10,
-                                        offset: Offset(0, 4),
+                                    const SizedBox(height: 12),
+
+                                    // Name & Type Badge
+                                    Text(
+                                      displayName,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: AdminThemeColors.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isTeam
+                                            ? const Color(0xFFF3E8FF)
+                                            : const Color(0xFFECFDF5),
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(
+                                          color: isTeam
+                                              ? const Color(0xFFDDD6FE)
+                                              : const Color(0xFFA7F3D0),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        isTeam
+                                            ? 'TEAM CONTESTANT'
+                                            : 'SOLO CONTESTANT',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: isTeam
+                                              ? AdminThemeColors.primary
+                                              : const Color(0xFF059669),
+                                          letterSpacing: 0.3,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    const Divider(height: 1),
+                                    const SizedBox(height: 14),
+
+                                    // Info fields
+                                    _profileInfoRow(
+                                      Icons.mail_outline_rounded,
+                                      'Email',
+                                      email.isNotEmpty ? email : 'Not provided',
+                                    ),
+                                    if (isTeam && teamName.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      _profileInfoRow(
+                                        Icons.group_work_rounded,
+                                        'Team Name',
+                                        teamName,
                                       ),
                                     ],
-                                  ),
-                                  child: ClipOval(
-                                    child: photoUrl.isNotEmpty &&
-                                            (photoUrl.startsWith('http://') ||
-                                                photoUrl.startsWith('https://'))
-                                        ? Image.network(
-                                            photoUrl,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, _, _) =>
-                                                _avatarInitials(
-                                                  displayName,
-                                                  isTeam,
-                                                  fontSize: 24,
-                                                ),
-                                          )
-                                        : _avatarInitials(
-                                            displayName,
-                                            isTeam,
-                                            fontSize: 24,
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Name & Type Badge
-                                Text(
-                                  displayName,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w900,
-                                    color: AdminThemeColors.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isTeam
-                                        ? const Color(0xFFF3E8FF)
-                                        : const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: isTeam
-                                          ? const Color(0xFFDDD6FE)
-                                          : const Color(0xFFA7F3D0),
+                                    if (isTeam && members.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      _profileInfoRow(
+                                        Icons.groups_rounded,
+                                        'Team Members',
+                                        members.join(', '),
+                                      ),
+                                    ],
+                                    if (resolvedSchool.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      _profileInfoRow(
+                                        Icons.school_outlined,
+                                        'School / Dept',
+                                        resolvedSchool,
+                                      ),
+                                    ],
+                                    if (education.isNotEmpty ||
+                                        grade.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      _profileInfoRow(
+                                        Icons.military_tech_outlined,
+                                        'Level / Year',
+                                        [education, grade]
+                                            .where((s) => s.isNotEmpty)
+                                            .join(' • '),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 10),
+                                    _profileInfoRow(
+                                      Icons.star_outline_rounded,
+                                      'Tournament Score',
+                                      '$score points',
+                                      highlight: true,
                                     ),
-                                  ),
-                                  child: Text(
-                                    isTeam
-                                        ? 'TEAM CONTESTANT'
-                                        : 'SOLO CONTESTANT',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: isTeam
-                                          ? AdminThemeColors.primary
-                                          : const Color(0xFF059669),
-                                      letterSpacing: 0.3,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                const Divider(height: 1),
-                                const SizedBox(height: 14),
-
-                                // Info fields
-                                _profileInfoRow(
-                                  Icons.mail_outline_rounded,
-                                  'Email',
-                                  email.isNotEmpty ? email : 'Not provided',
-                                ),
-                                if (isTeam && teamName.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  _profileInfoRow(
-                                    Icons.group_work_rounded,
-                                    'Team Name',
-                                    teamName,
-                                  ),
-                                ],
-                                if (isTeam && members.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  _profileInfoRow(
-                                    Icons.groups_rounded,
-                                    'Team Members',
-                                    members.join(', '),
-                                  ),
-                                ],
-                                if (resolvedSchool.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  _profileInfoRow(
-                                    Icons.school_outlined,
-                                    'School / Dept',
-                                    resolvedSchool,
-                                  ),
-                                ],
-                                if (education.isNotEmpty ||
-                                    grade.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  _profileInfoRow(
-                                    Icons.military_tech_outlined,
-                                    'Level / Year',
-                                    [education, grade]
-                                        .where((s) => s.isNotEmpty)
-                                        .join(' • '),
-                                  ),
-                                ],
-                                const SizedBox(height: 10),
-                                _profileInfoRow(
-                                  Icons.star_outline_rounded,
-                                  'Tournament Score',
-                                  '$score points',
-                                  highlight: true,
-                                ),
-                              ],
-                            );
-                          },
-                        ),
+                                  ],
+                                );
+                              },
+                            ),
                       ),
                     ),
 
@@ -2849,8 +2907,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
           ? const Color(0xFFF59E0B)
           : (isSecond ? const Color(0xFF94A3B8) : const Color(0xFFD97706));
       final photoUrl = entry.photoUrl;
-      final bool isTeam =
-          entry.teamName.isNotEmpty || entry.members.isNotEmpty;
+      final bool isTeam = entry.teamName.isNotEmpty || entry.members.isNotEmpty;
 
       leadingWidget = Stack(
         clipBehavior: Clip.none,
@@ -3004,21 +3061,23 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
             color: entry.eliminated
                 ? const Color(0xFFFFF7F7)
                 : (isFirst
-                    ? const Color(0xFFFFFDF5)
-                    : (isTop3
-                        ? const Color(0xFFFAF7FF)
-                        : (isTop10 ? const Color(0xFFF0FDF4) : Colors.white))),
+                      ? const Color(0xFFFFFDF5)
+                      : (isTop3
+                            ? const Color(0xFFFAF7FF)
+                            : (isTop10
+                                  ? const Color(0xFFF0FDF4)
+                                  : Colors.white))),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: entry.eliminated
                   ? const Color(0xFFFECACA)
                   : (isFirst
-                      ? const Color(0xFFFDE68A)
-                      : (isTop3
-                          ? const Color(0xFFDDD6FE)
-                          : (isTop10
-                              ? const Color(0xFF86EFAC)
-                              : AdminThemeColors.border))),
+                        ? const Color(0xFFFDE68A)
+                        : (isTop3
+                              ? const Color(0xFFDDD6FE)
+                              : (isTop10
+                                    ? const Color(0xFF86EFAC)
+                                    : AdminThemeColors.border))),
               width: (entry.eliminated || isTop3 || isTop10) ? 1.2 : 1.0,
             ),
             boxShadow: [
@@ -3026,8 +3085,8 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                 color: entry.eliminated
                     ? const Color(0x10DC2626)
                     : (isFirst
-                        ? const Color(0x12F59E0B)
-                        : const Color(0x0517245A)),
+                          ? const Color(0x12F59E0B)
+                          : const Color(0x0517245A)),
                 blurRadius: 8,
                 offset: const Offset(0, 2),
               ),
@@ -3133,7 +3192,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
 
               // Score Badge
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: isFirst
                       ? const Color(0xFFFEF3C7)
@@ -3260,14 +3322,15 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
       if (rawSettings is Map) {
         final target = 'level$level';
         for (final entry in rawSettings.entries) {
-          final norm = entry.key
-              .toString()
-              .toLowerCase()
-              .replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final norm = entry.key.toString().toLowerCase().replaceAll(
+            RegExp(r'[^a-z0-9]'),
+            '',
+          );
           if (norm == target || norm == '$level') {
             if (entry.value is Map) {
               final map = entry.value as Map;
-              final pts = parsePts(map['pointsPerCorrectAnswer']) ??
+              final pts =
+                  parsePts(map['pointsPerCorrectAnswer']) ??
                   parsePts(map['points_per_correct_answer']) ??
                   parsePts(map['pointsPerQuestion']) ??
                   parsePts(map['points']) ??
@@ -3285,7 +3348,8 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
             final lvlVal = item['level'] ?? item['levelNumber'] ?? item['id'];
             final lvlParsed = int.tryParse(lvlVal.toString());
             if (lvlParsed == level) {
-              final pts = parsePts(item['pointsPerCorrectAnswer']) ??
+              final pts =
+                  parsePts(item['pointsPerCorrectAnswer']) ??
                   parsePts(item['points_per_correct_answer']) ??
                   parsePts(item['pointsPerQuestion']) ??
                   parsePts(item['points']);
@@ -3328,8 +3392,8 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     Map<String, dynamic> rData,
     Map<String, dynamic>? quizData,
   ) {
-    final rawLevelQuestions = quizData?['levelQuestions'] ??
-        quizData?['level_questions'];
+    final rawLevelQuestions =
+        quizData?['levelQuestions'] ?? quizData?['level_questions'];
 
     // 1. Check by questionId in levelQuestions
     final qId = (rData['questionId'] ?? rData['id'] ?? '').toString().trim();
@@ -3358,10 +3422,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
         final target = 'level$l';
         int count = 0;
         for (final entry in rawLevelQuestions.entries) {
-          final norm = entry.key
-              .toString()
-              .toLowerCase()
-              .replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final norm = entry.key.toString().toLowerCase().replaceAll(
+            RegExp(r'[^a-z0-9]'),
+            '',
+          );
           if ((norm == target || norm == '$l') && entry.value is List) {
             count = (entry.value as List).length;
             break;
@@ -3423,90 +3487,79 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
             .collection('responses')
             .snapshots()
             .listen((responsesSnap) {
-          if (!mounted) return;
-          final Map<int, int> userLevelScores = {};
-          int totalRespPoints = 0;
-          int tbPointsFromResponses = 0;
-          for (final r in responsesSnap.docs) {
-            final rData = r.data();
-            final bool isTB = rData['isTieBreaker'] == true ||
-                r.id.startsWith('tb_') ||
-                (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
-                (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
-                (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
+              if (!mounted) return;
+              final Map<int, int> userLevelScores = {};
+              int tbPointsFromResponses = 0;
+              for (final r in responsesSnap.docs) {
+                final rData = r.data();
+                final bool isTB =
+                    rData['isTieBreaker'] == true ||
+                    r.id.startsWith('tb_') ||
+                    (rData['level']?.toString().toLowerCase().contains('tie') ??
+                        false) ||
+                    (rData['sessionLevel']?.toString().toLowerCase().contains(
+                          'tie',
+                        ) ??
+                        false) ||
+                    (rData['questionType']?.toString().toLowerCase().contains(
+                          'tie',
+                        ) ??
+                        false);
 
-            final isCorrect = rData['isCorrect'] == true ||
-                (rData['answerStatus'] ?? '').toString().toLowerCase() ==
-                    'correct' ||
-                (rData['contestStatus'] ?? '').toString().toLowerCase() ==
-                    'approved';
-            if (isCorrect) {
-              if (isTB) {
-                // TIE BREAKER: STRICTLY 1 pt per correct answer, NEVER add to regular level scores!
-                tbPointsFromResponses += 1;
-              } else {
-                int lvl = 1;
-                final rawLvl = rData['level'] ?? rData['sessionLevel'];
-                if (rawLvl is num && rawLvl > 0) {
-                  lvl = rawLvl.toInt();
-                } else if (rawLvl != null) {
-                  final m = RegExp(r'(\d+)').firstMatch(rawLvl.toString());
-                  if (m != null) {
-                    final p = int.tryParse(m.group(1)!);
-                    if (p != null && p > 0) lvl = p;
+                final isCorrect =
+                    rData['isCorrect'] == true ||
+                    (rData['answerStatus'] ?? '').toString().toLowerCase() ==
+                        'correct' ||
+                    (rData['contestStatus'] ?? '').toString().toLowerCase() ==
+                        'approved';
+                if (isCorrect) {
+                  if (isTB) {
+                    // TIE BREAKER: STRICTLY 1 pt per correct answer, NEVER add to regular level scores!
+                    tbPointsFromResponses += 1;
+                  } else {
+                    int lvl = 1;
+                    final rawLvl = rData['level'] ?? rData['sessionLevel'];
+                    if (rawLvl is num && rawLvl > 0) {
+                      lvl = rawLvl.toInt();
+                    } else if (rawLvl != null) {
+                      final m = RegExp(r'(\d+)').firstMatch(rawLvl.toString());
+                      if (m != null) {
+                        final p = int.tryParse(m.group(1)!);
+                        if (p != null && p > 0) lvl = p;
+                      }
+                    } else {
+                      lvl = _resolveResponseQuestionLevel(
+                        r.id,
+                        rData,
+                        quizData,
+                      );
+                    }
+
+                    final adminPts = _getAdminPointsForLevel(lvl, quizData);
+                    final rawPts = rData['points'];
+                    int pts = 0;
+                    if (adminPts > 0) {
+                      pts = adminPts;
+                    } else if (rawPts is num && rawPts > 0) {
+                      pts = rawPts.toInt();
+                    } else if (rawPts != null &&
+                        int.tryParse(rawPts.toString()) != null &&
+                        int.tryParse(rawPts.toString())! > 0) {
+                      pts = int.tryParse(rawPts.toString())!;
+                    } else {
+                      pts = 1;
+                    }
+                    userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
                   }
-                } else {
-                  lvl = _resolveResponseQuestionLevel(r.id, rData, quizData);
                 }
-
-                final adminPts = _getAdminPointsForLevel(lvl, quizData);
-                final rawPts = rData['points'];
-                int pts = 0;
-                if (adminPts > 0) {
-                  pts = adminPts;
-                } else if (rawPts is num && rawPts > 0) {
-                  pts = rawPts.toInt();
-                } else if (rawPts != null &&
-                    int.tryParse(rawPts.toString()) != null &&
-                    int.tryParse(rawPts.toString())! > 0) {
-                  pts = int.tryParse(rawPts.toString())!;
-                } else {
-                  pts = 1;
-                }
-                userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
-                totalRespPoints += pts;
               }
-            }
-          }
 
-          if (userLevelScores.isNotEmpty || tbPointsFromResponses > 0) {
-            setState(() {
-              _levelScoresCache[uid] = userLevelScores;
-            });
-
-            final updateData = <String, dynamic>{};
-            for (final entry in userLevelScores.entries) {
-              updateData['level${entry.key}Score'] = entry.value;
-              updateData['level_${entry.key}'] = entry.value;
-            }
-            updateData['levelScores'] = {
-              for (final entry in userLevelScores.entries)
-                'Level ${entry.key}': entry.value,
-            };
-            final int docTb = _toInt(data['tieBreakerScore']);
-            final int tiePts = tbPointsFromResponses > 0 ? tbPointsFromResponses : docTb;
-            final int realTotal = totalRespPoints + tiePts;
-            updateData['score'] = realTotal;
-            updateData['totalScore'] = realTotal;
-            if (tiePts > 0) {
-              updateData['tieBreakerScore'] = tiePts;
-              updateData['tie_breaker_score'] = tiePts;
-            }
-            doc.reference
-                .set(updateData, SetOptions(merge: true))
-                .catchError((_) {});
-          }
-        }, onError: (_) {});
+              if (userLevelScores.isNotEmpty || tbPointsFromResponses > 0) {
+                setState(() {
+                  _levelScoresCache[uid] = userLevelScores;
+                });
+              }
+            }, onError: (_) {});
         _responseSubs[uid] = sub;
       }
     }
@@ -3524,6 +3577,36 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
   }) {
     if (entries.isEmpty) return false;
 
+    final status = (quizData['status'] ?? '').toString().toLowerCase().trim();
+    final eventStatus = (quizData['eventStatus'] ?? '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    final officialRanks = CanonicalRankingService.parseOfficialRanks(
+      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
+    );
+    final bool isQuizEnded =
+        quizData['publishedWinners'] == true ||
+        quizData['isFinished'] == true ||
+        quizData['finished'] == true ||
+        quizData['completed'] == true ||
+        officialRanks.isNotEmpty ||
+        status == 'finished' ||
+        status == 'finish' ||
+        status == 'completed' ||
+        status == 'complete' ||
+        status == 'ended' ||
+        status == 'end' ||
+        status == 'closed' ||
+        status == 'archived' ||
+        status == 'tie_breaker_ended' ||
+        eventStatus == 'finished' ||
+        eventStatus == 'completed' ||
+        eventStatus == 'ended' ||
+        eventStatus == 'tie_breaker_ended';
+
+    if (isQuizEnded) return true;
+
     // Must have at least one contestant who has scored points > 0
     final bool hasScore = entries.any((e) => e.score > 0);
     if (!hasScore) return false;
@@ -3531,77 +3614,74 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     // Past quizzes from history with scores can show rankings
     if (isViewingHistory) return true;
 
-    final status = (quizData['status'] ?? '').toString().toLowerCase().trim();
-    final eventStatus =
-        (quizData['eventStatus'] ?? '').toString().toLowerCase().trim();
-
-    // If quiz is finished/completed, rankings are declared
-    if (status == 'finished' || status == 'completed' || status == 'ended') {
+    if (status == 'level_pause' ||
+        status == 'contest_review' ||
+        status == 'review' ||
+        status.startsWith('tie_breaker') ||
+        eventStatus == 'level_pause' ||
+        eventStatus == 'contest_review' ||
+        eventStatus.startsWith('tie_breaker')) {
       return true;
     }
 
-    // Rankings are officially declared only after Question 2 concludes
     final int currentLevel = _toInt(quizData['currentLevel'] ?? 1);
     final int currentQuestion = _toInt(quizData['currentQuestion'] ?? 0);
+    final bool answerRevealed =
+        quizData['showResult'] == true ||
+        quizData['answerRevealed'] == true ||
+        quizData['showAnswer'] == true;
+    final int timerLeft = _toInt(quizData['timer'] ?? 0);
 
-    if (currentLevel > 1) return true;
-    if (currentQuestion >= 2) return true;
-
-    // When on Question 2 (index 1), check if Question 2 has concluded
-    if (currentQuestion == 1 &&
-        (status == 'contest_review' ||
-            status == 'level_pause' ||
-            status == 'review' ||
-            eventStatus == 'contest_review' ||
-            eventStatus == 'level_pause')) {
-      return true;
+    if (currentLevel <= 1 &&
+        currentQuestion == 0 &&
+        !answerRevealed &&
+        (status == 'waiting' ||
+            status == 'published' ||
+            status == 'countdown' ||
+            status == 'paused' ||
+            (status == 'active' && timerLeft > 0))) {
+      return false;
     }
 
-    // Check if any contestant score document indicates completion of Question 2 or higher
-    for (final doc in scores) {
-      final sData = doc.data() as Map<String, dynamic>;
-      final lq = _toInt(sData['lastQuestion']);
-      if (lq >= 2) return true;
-    }
-
-    return false;
+    return true;
   }
 
   List<_RankTier> _buildRankTiers(List<_LeaderboardEntry> entries) {
-    // Only active contestants with score > 0 qualify for rank tiers
-    final activeEntries =
-        entries.where((e) => !e.eliminated && e.score > 0).toList();
+    final activeEntries = entries
+        .where((e) => !e.eliminated && e.score > 0)
+        .toList();
     if (activeEntries.isEmpty) return [];
 
-    // Preserve the already-sorted order (regularScore DESC, then tieBreakerScore DESC)
-    // and group only contestants with BOTH equal regularScore AND equal tieBreakerScore.
     final List<_RankTier> tiers = [];
-    int rank = 1;
     int i = 0;
     while (i < activeEntries.length) {
       final first = activeEntries[i];
+      final int tierRank = first.canonicalRank ?? (i + 1);
       final group = <_LeaderboardEntry>[first];
       int j = i + 1;
-      while (j < activeEntries.length &&
-          activeEntries[j].effectiveRegularScore ==
-              first.effectiveRegularScore &&
-          activeEntries[j].tieBreakerScore == first.tieBreakerScore) {
-        group.add(activeEntries[j]);
+      while (j < activeEntries.length) {
+        final next = activeEntries[j];
+        final bool sameGroup =
+            (first.canonicalRank != null && next.canonicalRank != null)
+            ? next.canonicalRank == first.canonicalRank
+            : (next.effectiveRegularScore == first.effectiveRegularScore &&
+                  CanonicalRankingService.compareHistories(
+                        next.tieBreakerHistory,
+                        first.tieBreakerHistory,
+                      ) ==
+                      0);
+        if (!sameGroup) break;
+        group.add(next);
         j++;
       }
-      tiers.add(_RankTier(
-        rank: rank,
-        score: first.score,
-        entries: group,
-      ));
-      rank += group.length;
+      tiers.add(_RankTier(rank: tierRank, score: first.score, entries: group));
       i = j;
     }
     return tiers;
   }
 
   // ================================================================
-  // LEADERBOARD COMPUTATION ENGINE WITH SPEED TIEBREAKER
+  // LEADERBOARD COMPUTATION ENGINE (CANONICAL & UID-DEDUPLICATED)
   // ================================================================
 
   List<_LeaderboardEntry> _buildLeaderboard({
@@ -3609,104 +3689,126 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     required List<QueryDocumentSnapshot> scores,
     required String selectedLevel,
     List<String> configuredLevels = const [],
+    Map<String, dynamic> quizData = const {},
   }) {
+    final Map<String, Map<String, dynamic>> joinByUid = {};
+    final Set<String> excludedUids = {};
     final Map<String, _LeaderboardEntry> grouped = {};
 
-    // 1. Add all contestants from join_requests so even 0 points appear
+    const excludedStatuses = {
+      'pending',
+      'rejected',
+      'denied',
+      'declined',
+      'left',
+      'cancelled',
+      'canceled',
+      'removed',
+    };
+
+    // 1. Add all approved/active contestants from join_requests strictly keyed by UID
     for (final doc in requests) {
       final data = doc.data() as Map<String, dynamic>;
       final status = (data['status'] ?? '').toString().trim().toLowerCase();
-      if (status == 'rejected' || status == 'denied') continue;
+      final uid = (data['uid']?.toString().trim().isNotEmpty == true)
+          ? data['uid'].toString().trim()
+          : doc.id;
+      if (excludedStatuses.contains(status) || data['leftQuiz'] == true) {
+        excludedUids.add(uid);
+        continue;
+      }
+      joinByUid[uid] = data;
 
-      final uid = data['uid']?.toString() ?? doc.id;
-      final teamName = data['teamName']?.toString().trim() ?? '';
-      final name = data['displayName']?.toString().trim().isNotEmpty == true
-          ? data['displayName'].toString().trim()
-          : (data['name']?.toString().trim().isNotEmpty == true
-                ? data['name'].toString().trim()
-                : 'Contestant');
+      final teamName = (data['teamName'] ?? '').toString().trim();
+      final display = CanonicalRankingService.resolveDisplayName(
+        uid: uid,
+        joinData: data,
+      );
       final school = (data['school'] ?? data['schoolName'] ?? '')
           .toString()
           .trim();
-      final members = teamName.isNotEmpty
-          ? _teamMembers(data['teamMembers'] ?? data['members'])
-          : <String>[];
-      final key = teamName.isNotEmpty ? 'team:$teamName' : 'user:$uid';
-      final display = teamName.isNotEmpty ? teamName : name;
-
-      final reqIsEliminated = status == 'eliminated' ||
+      final members = _teamMembers(data['teamMembers'] ?? data['members']);
+      final reqIsEliminated =
+          status == 'eliminated' ||
           data['eliminated'] == true ||
           data['isEliminated'] == true;
+      final reqPhoto =
+          (data['photoUrl'] ??
+                  data['photoURL'] ??
+                  data['profileImageUrl'] ??
+                  data['avatarUrl'] ??
+                  '')
+              .toString()
+              .trim();
 
-      final reqPhoto = (data['photoUrl'] ??
-              data['photoURL'] ??
-              data['profileImageUrl'] ??
-              data['avatarUrl'] ??
-              '')
-          .toString()
-          .trim();
-
-      final current = grouped[key];
-      if (current == null) {
-        grouped[key] = _LeaderboardEntry(
-          id: uid,
-          name: display,
-          teamName: teamName,
-          members: members,
-          school: school,
-          score: 0,
-          eliminated: reqIsEliminated,
-          status: status,
-          photoUrl: reqPhoto,
-        );
-      } else {
-        final existingPhoto = current.photoUrl;
-        grouped[key] = _LeaderboardEntry(
-          id: current.id,
-          name: current.name,
-          teamName: current.teamName,
-          members: {...current.members, ...members}.toList(),
-          school: current.school.isNotEmpty ? current.school : school,
-          score: current.score,
-          eliminated: current.eliminated || reqIsEliminated,
-          status: current.status.isNotEmpty ? current.status : status,
-          photoUrl: existingPhoto.isNotEmpty ? existingPhoto : reqPhoto,
-        );
-      }
+      grouped[uid] = _LeaderboardEntry(
+        id: uid,
+        name: display,
+        teamName: teamName,
+        members: members,
+        school: school,
+        score: 0,
+        regularScore: 0,
+        tieBreakerScore: 0,
+        eliminated: reqIsEliminated,
+        status: status,
+        photoUrl: reqPhoto,
+      );
     }
 
-    // 2. Add real-time scores from scores collection
+    final sessionHistories = CanonicalRankingService.parseSessionHistories(
+      quizData['tieBreakerHistories'],
+    );
+    final officialRanks = CanonicalRankingService.parseOfficialRanks(
+      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
+    );
+    final sharedBrackets = CanonicalRankingService.parseSharedBrackets(
+      quizData['sharedTieBrackets'],
+    );
+
+    // 2. Merge real-time scores from scores collection strictly by UID
     for (final doc in scores) {
       final data = doc.data() as Map<String, dynamic>;
-      final uid = data['uid']?.toString() ?? doc.id;
-      final teamName = data['teamName']?.toString().trim() ?? '';
-      final name = data['displayName']?.toString().trim().isNotEmpty == true
-          ? data['displayName'].toString().trim()
-          : (data['name']?.toString().trim().isNotEmpty == true
-                ? data['name'].toString().trim()
-                : 'Contestant');
-      final school = (data['school'] ?? data['schoolName'] ?? '')
+      final uid = (data['uid']?.toString().trim().isNotEmpty == true)
+          ? data['uid'].toString().trim()
+          : doc.id;
+      if (excludedUids.contains(uid)) continue;
+
+      final reqData = joinByUid[uid];
+      final current = grouped[uid];
+      final teamName = (reqData?['teamName'] ?? data['teamName'] ?? '')
           .toString()
           .trim();
-      final members = teamName.isNotEmpty
-          ? _teamMembers(data['teamMembers'] ?? data['members'])
-          : <String>[];
+      final display = CanonicalRankingService.resolveDisplayName(
+        uid: uid,
+        scoreData: data,
+        joinData: reqData,
+      );
+      final school =
+          ((reqData?['school'] ??
+                      reqData?['schoolName'] ??
+                      data['school'] ??
+                      data['schoolName'] ??
+                      '')
+                  .toString())
+              .trim();
+      final members = {
+        ...?current?.members,
+        ..._teamMembers(data['teamMembers'] ?? data['members']),
+      }.toList();
       final isEliminated =
+          (current?.eliminated ?? false) ||
           data['eliminated'] == true ||
           data['isEliminated'] == true ||
           (data['status'] ?? '').toString().toLowerCase() == 'eliminated';
-      final status = (data['status'] ?? '').toString();
+      final status = (data['status'] ?? current?.status ?? '').toString();
       final lastSubTime = data['lastSubmissionTime'] is Timestamp
           ? data['lastSubmissionTime'] as Timestamp
           : (data['updatedAt'] is Timestamp
                 ? data['updatedAt'] as Timestamp
-                : null);
+                : current?.lastSubmissionTime);
 
-      // Score based on selected level
-      int contestantScore = 0;
       final cached = _levelScoresCache[uid];
-
-      // Robust accumulation across all level keys and levelScores map
       int sumOfAllLevels = 0;
       final Map<int, int> levelPointsMap = {};
 
@@ -3733,22 +3835,29 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
             levelPointsMap[i] = val;
           }
         }
-        sumOfAllLevels =
-            levelPointsMap.values.fold<int>(0, (acc, val) => acc + val);
+        sumOfAllLevels = levelPointsMap.values.fold<int>(
+          0,
+          (acc, val) => acc + val,
+        );
       }
 
-      final tieBreakerExtra = _toInt(data['tieBreakerScore']);
-      final storedTotal =
-          _toInt(data['score'] ?? data['totalScore'] ?? data['points'] ?? 0);
+      final tieBreakerExtra = _toInt(
+        data['tieBreakerScore'] ?? data['tie_breaker_score'] ?? 0,
+      );
+      final storedRegular = _toInt(data['regularScore'] ?? -1);
+      final storedTotal = _toInt(
+        data['score'] ?? data['totalScore'] ?? data['points'] ?? 0,
+      );
+      final int resolvedRegularScore = sumOfAllLevels > 0
+          ? sumOfAllLevels
+          : (storedRegular >= 0 ? storedRegular : storedTotal);
 
+      int contestantScore = 0;
       if (selectedLevel == 'Tie Breaker') {
         contestantScore = tieBreakerExtra;
       } else if (selectedLevel == 'Overall') {
-        final totalWithTie = sumOfAllLevels + tieBreakerExtra;
-        contestantScore = totalWithTie > storedTotal ? totalWithTie : storedTotal;
-        if (contestantScore < storedTotal + tieBreakerExtra && tieBreakerExtra > 0 && storedTotal == sumOfAllLevels) {
-          contestantScore = storedTotal + tieBreakerExtra;
-        }
+        // Regular score stays pure (never add tie-breaker points into Total Score).
+        contestantScore = resolvedRegularScore;
       } else {
         final levelMatch = RegExp(r'\d+').firstMatch(selectedLevel);
         final levelNum = levelMatch != null
@@ -3757,90 +3866,117 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
         contestantScore = levelPointsMap[levelNum] ?? 0;
       }
 
-      final key = teamName.isNotEmpty ? 'team:$teamName' : 'user:$uid';
-      final display = teamName.isNotEmpty ? teamName : name;
+      final scorePhoto =
+          (current?.photoUrl.isNotEmpty == true
+                  ? current!.photoUrl
+                  : (data['photoUrl'] ??
+                        data['photoURL'] ??
+                        data['profileImageUrl'] ??
+                        data['avatarUrl'] ??
+                        ''))
+              .toString()
+              .trim();
 
-      final scorePhoto = (data['photoUrl'] ??
-              data['photoURL'] ??
-              data['profileImageUrl'] ??
-              data['avatarUrl'] ??
-              '')
-          .toString()
-          .trim();
+      final history =
+          sessionHistories[uid] ??
+          CanonicalRankingService.parseHistory(
+            data['tieBreakerHistory'],
+            fallbackTieBreakerScore: tieBreakerExtra,
+            fallbackWonTieBreaker: data['tieBreakerWon'] == true,
+          );
 
       final int contestantRegularScore = selectedLevel == 'Overall'
-          ? (sumOfAllLevels > 0
-              ? sumOfAllLevels
-              : (contestantScore - tieBreakerExtra).clamp(0, contestantScore))
+          ? resolvedRegularScore
           : contestantScore;
       final int contestantTbScore = selectedLevel == 'Overall'
           ? tieBreakerExtra
           : (selectedLevel == 'Tie Breaker' ? tieBreakerExtra : 0);
 
-      final current = grouped[key];
-      if (current == null) {
-        grouped[key] = _LeaderboardEntry(
-          id: uid,
-          name: display,
-          teamName: teamName,
-          members: members,
-          school: school,
-          score: contestantScore,
-          regularScore: contestantRegularScore,
-          tieBreakerScore: contestantTbScore,
-          eliminated: isEliminated,
-          status: status,
-          lastSubmissionTime: lastSubTime,
-          photoUrl: scorePhoto,
-        );
-      } else {
-        final existingPhoto = current.photoUrl;
-        final bool useIncoming =
-            teamName.isEmpty || contestantScore > current.score;
-        grouped[key] = _LeaderboardEntry(
-          id: current.id,
-          name: current.name,
-          teamName: current.teamName.isNotEmpty ? current.teamName : teamName,
-          members: {...current.members, ...members}.toList(),
-          school: current.school.isNotEmpty ? current.school : school,
-          score: useIncoming ? contestantScore : current.score,
-          regularScore: useIncoming
-              ? contestantRegularScore
-              : current.effectiveRegularScore,
-          tieBreakerScore: useIncoming
-              ? contestantTbScore
-              : current.tieBreakerScore,
-          eliminated: current.eliminated || isEliminated,
-          status: status.isNotEmpty ? status : current.status,
-          lastSubmissionTime: lastSubTime ?? current.lastSubmissionTime,
-          photoUrl: existingPhoto.isNotEmpty ? existingPhoto : scorePhoto,
-        );
-      }
+      grouped[uid] = _LeaderboardEntry(
+        id: uid,
+        name: display,
+        teamName: teamName,
+        members: members,
+        school: school,
+        score: contestantScore,
+        regularScore: contestantRegularScore,
+        tieBreakerScore: contestantTbScore,
+        tieBreakerHistory: selectedLevel == 'Overall' ? history : const [],
+        eliminated: isEliminated,
+        status: status,
+        lastSubmissionTime: lastSubTime,
+        photoUrl: scorePhoto,
+      );
     }
 
-    final result = grouped.values.toList();
-    result.sort((a, b) {
-      // Active contestants always rank above eliminated contestants
-      if (a.eliminated != b.eliminated) {
-        return a.eliminated ? 1 : -1;
-      }
-      // Primary: regular-level score DESC (locks higher placements)
-      final regCompare = b.effectiveRegularScore.compareTo(
-        a.effectiveRegularScore,
+    final rawList = grouped.values.toList();
+    if (selectedLevel == 'Overall') {
+      final canonical = CanonicalRankingService.computeRankings(
+        rawList
+            .map(
+              (e) => CanonicalRankInput(
+                uid: e.id,
+                name: e.name,
+                regularScore: e.effectiveRegularScore,
+                isEliminated: e.eliminated,
+                tieBreakerScore: e.tieBreakerScore,
+                tieBreakerHistory: e.tieBreakerHistory,
+              ),
+            )
+            .toList(),
+        officialFinalRanks: officialRanks,
+        sharedTieBrackets: sharedBrackets,
       );
-      if (regCompare != 0) return regCompare;
-      // Secondary: tie-breaker score DESC (only breaks ties within same regular score)
-      final tbCompare = b.tieBreakerScore.compareTo(a.tieBreakerScore);
-      if (tbCompare != 0) return tbCompare;
-      if (a.lastSubmissionTime != null && b.lastSubmissionTime != null) {
-        final timeCompare = a.lastSubmissionTime!.compareTo(
-          b.lastSubmissionTime!,
+      final byUid = {for (final r in canonical) r.uid: r};
+      final rankedEntries = rawList.map((e) {
+        final cr = byUid[e.id];
+        return _LeaderboardEntry(
+          id: e.id,
+          name: e.name,
+          teamName: e.teamName,
+          members: e.members,
+          school: e.school,
+          score: e.score,
+          regularScore: e.regularScore,
+          tieBreakerScore: e.tieBreakerScore,
+          tieBreakerHistory: e.tieBreakerHistory,
+          canonicalRank: cr?.rank,
+          eliminated: e.eliminated,
+          status: e.status,
+          lastSubmissionTime: e.lastSubmissionTime,
+          photoUrl: e.photoUrl,
         );
-        if (timeCompare != 0) return timeCompare;
+      }).toList();
+      rankedEntries.sort((a, b) {
+        if (a.eliminated != b.eliminated) return a.eliminated ? 1 : -1;
+        final ra = a.canonicalRank ?? 999999;
+        final rb = b.canonicalRank ?? 999999;
+        if (ra != rb) return ra.compareTo(rb);
+        final regCompare = b.effectiveRegularScore.compareTo(
+          a.effectiveRegularScore,
+        );
+        if (regCompare != 0) return regCompare;
+        final hc = CanonicalRankingService.compareHistories(
+          b.tieBreakerHistory,
+          a.tieBreakerHistory,
+        );
+        if (hc != 0) return hc;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+      return rankedEntries;
+    }
+
+    rawList.sort((a, b) {
+      if (a.eliminated != b.eliminated) return a.eliminated ? 1 : -1;
+      final sc = b.score.compareTo(a.score);
+      if (sc != 0) return sc;
+      if (a.lastSubmissionTime != null && b.lastSubmissionTime != null) {
+        final tc = a.lastSubmissionTime!.compareTo(b.lastSubmissionTime!);
+        if (tc != 0) return tc;
       }
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
-    return result;
+    return rawList;
   }
 
   List<String> _teamMembers(dynamic raw) {
@@ -3892,13 +4028,14 @@ class _LeaderboardEntry {
   final int score;
   final int? regularScore;
   final int tieBreakerScore;
+  final List<int> tieBreakerHistory;
+  final int? canonicalRank;
   final bool eliminated;
   final String status;
   final Timestamp? lastSubmissionTime;
   final String photoUrl;
 
-  int get effectiveRegularScore =>
-      regularScore ?? (score - tieBreakerScore).clamp(0, score);
+  int get effectiveRegularScore => regularScore ?? score;
 
   const _LeaderboardEntry({
     this.id = '',
@@ -3909,6 +4046,8 @@ class _LeaderboardEntry {
     required this.score,
     this.regularScore,
     this.tieBreakerScore = 0,
+    this.tieBreakerHistory = const [],
+    this.canonicalRank,
     this.eliminated = false,
     this.status = '',
     this.lastSubmissionTime,
@@ -3951,7 +4090,9 @@ class _AdminLeaderboardHistoryViewState
         .toLowerCase()
         .replaceAll(' ', '_');
 
-    if (status.contains('tie_breaker') || status.contains('tiebreaker') || status.contains('tie')) {
+    if (status.contains('tie_breaker') ||
+        status.contains('tiebreaker') ||
+        status.contains('tie')) {
       return 'TIE BREAKER';
     }
 

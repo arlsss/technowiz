@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'my_score_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 
 /// Unified Contestant Quiz History View with Emerald Arena styling.
 /// Displays completed quizzes, scores, ranks, and allows deleting history items.
@@ -175,11 +176,37 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
               if (isJoinEliminated) {
                 scoreData['eliminated'] = true;
               }
+              if (scoreData['finalRank'] == null && joinData['finalRank'] != null) {
+                scoreData['finalRank'] = joinData['finalRank'];
+              }
               if (scoreData['rank'] == null && joinData['rank'] != null) {
                 scoreData['rank'] = joinData['rank'];
               }
             }
           } catch (_) {}
+
+          // Prefer canonical session-level officialFinalRanks / officialFinalScores
+          // so Quiz History ALWAYS matches Quiz Master Final Tally, Winners Result,
+          // and Contestant QUIZ COMPLETED identically.
+          final officialRanks = CanonicalRankingService.parseOfficialRanks(
+            data['officialFinalRanks'] ?? data['officialRanks'],
+          );
+          if (officialRanks.containsKey(uid)) {
+            scoreData['rank'] = officialRanks[uid];
+            scoreData['finalRank'] = officialRanks[uid];
+          } else if (scoreData['finalRank'] is num &&
+              (scoreData['finalRank'] as num).toInt() > 0) {
+            scoreData['rank'] = (scoreData['finalRank'] as num).toInt();
+          }
+
+          if (data['officialFinalScores'] is Map) {
+            final offScore = (data['officialFinalScores'] as Map)[uid];
+            if (offScore is num) {
+              scoreData['score'] = offScore.toInt();
+            }
+          } else if (scoreData['regularScore'] is num) {
+            scoreData['score'] = (scoreData['regularScore'] as num).toInt();
+          }
 
           scoresMap[quiz.id] = scoreData;
 
@@ -659,8 +686,8 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
         : 'TechNoWiz Quiz';
 
     final scoreData = _scoresByQuizId[quiz.id] ?? {};
-    final score = scoreData['score'] ?? 0;
-    final rank = scoreData['rank'];
+    final score = scoreData['score'] ?? scoreData['regularScore'] ?? 0;
+    final rank = scoreData['finalRank'] ?? scoreData['rank'];
     final updatedAt = scoreData['updatedAt'];
 
     final bool isEliminated = scoreData['eliminated'] == true ||

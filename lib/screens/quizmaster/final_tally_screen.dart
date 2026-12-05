@@ -7,6 +7,7 @@ import 'quizmaster_dashboard.dart';
 import 'final_ranking_screen.dart';
 import 'contestant_readiness_page.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 
 /// Contestant Tally Model
 class ContestantTally {
@@ -24,9 +25,13 @@ class ContestantTally {
   final int submissionTimeMs;
   final bool isEliminated;
   final bool isTied;
+  final bool isSharedBracket;
+  final bool isManualTieBreak;
   final Map<int, int> levelPoints;
   final int? eliminatedLevel;
   final int tieBreakerScore;
+  final List<int> tieBreakerHistory;
+  final String bracketKey;
 
   const ContestantTally({
     required this.uid,
@@ -43,9 +48,13 @@ class ContestantTally {
     required this.submissionTimeMs,
     required this.isEliminated,
     required this.isTied,
+    this.isSharedBracket = false,
+    this.isManualTieBreak = false,
     this.levelPoints = const {},
     this.eliminatedLevel,
     this.tieBreakerScore = 0,
+    this.tieBreakerHistory = const <int>[],
+    this.bracketKey = '',
   });
 
   String get effectiveName {
@@ -56,22 +65,24 @@ class ContestantTally {
   }
 
   /// Regular-level score ONLY (excludes tie-breaker points).
-  /// Used as the primary ranking key so tie-breaker points ONLY break ties
-  /// within the same regular score and NEVER overtake higher locked ranks.
+  /// Never modified during tie-breaker rounds or manual tie-breaks.
   int get regularScore {
     if (levelPoints.isNotEmpty) {
       return levelPoints.values.fold<int>(0, (acc, v) => acc + v);
     }
-    final diff = score - tieBreakerScore;
-    return diff > 0 ? diff : 0;
+    return score > 0 ? score : 0;
   }
 
   ContestantTally copyWith({
     int? rank,
     bool? isTied,
+    bool? isSharedBracket,
+    bool? isManualTieBreak,
     Map<int, int>? levelPoints,
     int? eliminatedLevel,
     int? tieBreakerScore,
+    List<int>? tieBreakerHistory,
+    String? bracketKey,
   }) {
     return ContestantTally(
       uid: uid,
@@ -88,9 +99,13 @@ class ContestantTally {
       submissionTimeMs: submissionTimeMs,
       isEliminated: isEliminated,
       isTied: isTied ?? this.isTied,
+      isSharedBracket: isSharedBracket ?? this.isSharedBracket,
+      isManualTieBreak: isManualTieBreak ?? this.isManualTieBreak,
       levelPoints: levelPoints ?? this.levelPoints,
       eliminatedLevel: eliminatedLevel ?? this.eliminatedLevel,
       tieBreakerScore: tieBreakerScore ?? this.tieBreakerScore,
+      tieBreakerHistory: tieBreakerHistory ?? this.tieBreakerHistory,
+      bracketKey: bracketKey ?? this.bracketKey,
     );
   }
 }
@@ -140,7 +155,6 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
 
   Map<String, dynamic> _sessionData = {};
   bool _isFinishing = false;
-  final Set<String> _tieResolvedUids = {};
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
       _sessionDeletionSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
@@ -487,20 +501,26 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
   Future<void> _handleTieBreaker(List<ContestantTally> contestants) async {
     if (contestants.isEmpty) return;
 
-    // Group contestants by (regularScore, tieBreakerScore) so a contestant
-    // who already locked a higher regular rank is NEVER paired with a lower
-    // regular-rank contestant whose tie-breaker points equalized their total.
-    final Map<String, List<ContestantTally>> scoreGroups = {};
+    // Group active contestants by canonical bracketKey = (regularScore, tieBreakerHistory)
+    // so separate tied brackets (e.g., Rank 1 tie and Rank 3 tie, or 20 pts and 19 pts)
+    // are NEVER merged together and NEVER collide.
+    final Map<String, List<ContestantTally>> bracketGroups = {};
     for (final c in contestants) {
       if (!c.isEliminated) {
-        final key = '${c.regularScore}_${c.tieBreakerScore}';
-        scoreGroups.putIfAbsent(key, () => []).add(c);
+        final key = c.bracketKey.isNotEmpty
+            ? c.bracketKey
+            : CanonicalRankingService.bracketKeyFor(
+                c.regularScore,
+                c.tieBreakerHistory,
+              );
+        bracketGroups.putIfAbsent(key, () => []).add(c);
       }
     }
 
-    // Filter tied groups (more than 1 contestant with same score)
+    // Filter tied groups (more than 1 contestant in the exact same bracket)
     final tiedEntries =
-        scoreGroups.entries.where((e) => e.value.length > 1).toList();
+        bracketGroups.entries.where((e) => e.value.length > 1).toList()
+          ..sort((a, b) => a.value.first.rank.compareTo(b.value.first.rank));
 
     if (tiedEntries.isEmpty) {
       showDialog<void>(
@@ -538,7 +558,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               ],
             ),
             content: const Text(
-              'All contestants have distinct scores. No tie-breaker is required!\n\nYou can proceed directly to PUBLISH WINNERS.',
+              'All contestants have distinct rankings. No tie-breaker is required!\n\nYou can proceed directly to PUBLISH WINNERS.',
               style: TextStyle(
                 color: QuizMasterColors.textDark,
                 fontSize: 14,
@@ -564,23 +584,84 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       return;
     }
 
-    // Fetch Admin's Tie Breaker Questions from Firestore
+    // Fetch session doc (for usedTieBreakerQuestionIds & sharedTieBrackets)
+    // and Admin's Tie Breaker Questions from Firestore.
+    Map<String, dynamic> liveSessionData = const <String, dynamic>{};
     List<QueryDocumentSnapshot<Map<String, dynamic>>> tieBreakerQuestions = [];
+    final Set<String> usedTbQuestionIds = <String>{};
+    final Set<String> sharedBrackets = <String>{};
     try {
-      final snap =
-          await _sessionRef.collection('questions').orderBy('order').get();
+      final sessionSnap = await _sessionRef.get();
+      liveSessionData = sessionSnap.data() ?? const <String, dynamic>{};
+      final rawUsed = liveSessionData['usedTieBreakerQuestionIds'];
+      if (rawUsed is List) {
+        for (final item in rawUsed) {
+          final id = item?.toString().trim() ?? '';
+          if (id.isNotEmpty) usedTbQuestionIds.add(id);
+        }
+      }
+      sharedBrackets.addAll(
+        CanonicalRankingService.parseSharedBrackets(
+          liveSessionData['sharedTieBrackets'],
+        ),
+      );
+
+      final snap = await _sessionRef.collection('questions').get();
       tieBreakerQuestions = snap.docs.where((doc) {
         final data = doc.data();
         final isTB = data['isTieBreaker'] == true;
-        final sLvl =
-            (data['sessionLevel'] ?? '').toString().trim().toLowerCase();
-        return isTB || sLvl == 'tie breaker';
+        final sLvl = (data['sessionLevel'] ?? data['level'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        return isTB ||
+            sLvl == 'tie breaker' ||
+            sLvl == 'tiebreaker' ||
+            sLvl == 'tie_breaker';
       }).toList();
+
+      final rawTbIds = liveSessionData['tieBreakerQuestionIds'] ??
+          liveSessionData['levelQuestions']?['Tie Breaker'] ??
+          liveSessionData['levelQuestions']?['tie breaker'];
+      final List<String> tbIdOrder = [];
+      if (rawTbIds is List) {
+        for (final item in rawTbIds) {
+          final s = item?.toString().trim() ?? '';
+          if (s.isNotEmpty && !tbIdOrder.contains(s)) tbIdOrder.add(s);
+        }
+      }
+
+      tieBreakerQuestions.sort((a, b) {
+        if (tbIdOrder.isNotEmpty) {
+          final aIdx = tbIdOrder.indexOf(a.id);
+          final bIdx = tbIdOrder.indexOf(b.id);
+          if (aIdx != -1 && bIdx != -1) return aIdx.compareTo(bIdx);
+          if (aIdx != -1) return -1;
+          if (bIdx != -1) return 1;
+        }
+        final ao = (a.data()['order'] as num?)?.toInt() ?? 999999;
+        final bo = (b.data()['order'] as num?)?.toInt() ?? 999999;
+        if (ao != bo) return ao.compareTo(bo);
+        return a.id.compareTo(b.id);
+      });
     } catch (_) {}
+
+    final List<QueryDocumentSnapshot<Map<String, dynamic>>> unusedTbQuestions =
+        tieBreakerQuestions
+            .where((doc) => !usedTbQuestionIds.contains(doc.id))
+            .toList();
+    final bool hasUnusedTbQuestions = unusedTbQuestions.isNotEmpty;
+    final bool allTbExhausted =
+        tieBreakerQuestions.isNotEmpty && unusedTbQuestions.isEmpty;
+
+    final List<MapEntry<String, List<ContestantTally>>> unresolvedEntries =
+        tiedEntries.where((e) => !sharedBrackets.contains(e.key)).toList();
+    final MapEntry<String, List<ContestantTally>> defaultBracket =
+        unresolvedEntries.isNotEmpty ? unresolvedEntries.first : tiedEntries.first;
 
     if (!mounted) return;
 
-    // Ties detected! Show Tie-Breaker Dialog with questions set by Admin
+    // Ties detected! Show Tie-Breaker Dialog with bracket-scoped controls.
     showDialog<void>(
       context: context,
       builder: (ctx) {
@@ -620,30 +701,44 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Tied scores detected among contestants:\n',
-                  style: TextStyle(
+                Text(
+                  tiedEntries.length == 1
+                      ? '1 tied rank bracket detected:'
+                      : '${tiedEntries.length} separate tied rank brackets detected (each resolves independently):',
+                  style: const TextStyle(
                     fontSize: 13,
                     color: QuizMasterColors.textDark,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                const SizedBox(height: 10),
                 ...tiedEntries.map((entry) {
+                  final bracketKey = entry.key;
                   final group = entry.value;
-                  final score = group.first.score;
+                  final regScore = group.first.regularScore;
+                  final bool isBracketShared = sharedBrackets.contains(bracketKey);
                   return Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBEB),
+                      color: isBracketShared
+                          ? const Color(0xFFF0FDF4)
+                          : const Color(0xFFFFFBEB),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.amber.shade300),
+                      border: Border.all(
+                        color: isBracketShared
+                            ? Colors.green.shade300
+                            : Colors.amber.shade300,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -651,11 +746,13 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.amber.shade800,
+                                color: isBracketShared
+                                    ? Colors.green.shade700
+                                    : Colors.amber.shade800,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                '$score PTS',
+                                '$regScore PTS',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w900,
@@ -663,15 +760,35 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
                             Text(
                               'Rank ${group.first.rank} (${group.length} Contestants Tied)',
                               style: TextStyle(
-                                color: Colors.amber.shade900,
+                                color: isBracketShared
+                                    ? Colors.green.shade900
+                                    : Colors.amber.shade900,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
                               ),
                             ),
+                            if (isBracketShared)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.shade100,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'KEPT SHARED',
+                                  style: TextStyle(
+                                    color: Colors.green.shade900,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -710,24 +827,33 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                InkWell(
-                                  onTap: () => _awardTieBreakerPoint(ctx, c),
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
+                                Tooltip(
+                                  message:
+                                      'Award tie-break priority to ${c.effectiveName} within Rank ${group.first.rank} only (does not alter global score)',
+                                  child: InkWell(
+                                    onTap: () => _awardTieBreakerPoint(
+                                      ctx,
+                                      c,
+                                      group,
+                                      bracketKey,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF16A34A),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text(
-                                      '+1 PT',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 11,
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF16A34A),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Text(
+                                        'BREAK TIE',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 10.5,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -736,6 +862,69 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             ),
                           );
                         }),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (hasUnusedTbQuestions)
+                              ElevatedButton.icon(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await _handleQuizAgain(
+                                    [entry],
+                                    allSortedTbDocs: tieBreakerQuestions,
+                                    usedTbQuestionIds: usedTbQuestionIds,
+                                  );
+                                },
+                                icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                                label: Text(
+                                  'RUN TB FOR RANK ${group.first.rank}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF15803D),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: const Size(0, 32),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                            if (!isBracketShared)
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  await _markBracketShared(ctx, [bracketKey]);
+                                },
+                                icon: const Icon(Icons.handshake_outlined, size: 15),
+                                label: const Text(
+                                  'KEEP SHARED',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: QuizMasterColors.darkBlue,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: const Size(0, 32),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                   );
@@ -762,12 +951,14 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             color: QuizMasterColors.primaryBlue,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            'Admin Tie Breaker Questions (${tieBreakerQuestions.length})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12.5,
-                              color: QuizMasterColors.darkBlue,
+                          Expanded(
+                            child: Text(
+                              'Admin Tie Breaker Questions (${unusedTbQuestions.length} unused / ${tieBreakerQuestions.length} total)',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12.5,
+                                color: QuizMasterColors.darkBlue,
+                              ),
                             ),
                           ),
                         ],
@@ -777,7 +968,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 6),
                           child: Text(
-                            'No tie-breaker questions configured by Admin yet.\nYou can use QUIZ AGAIN or award +1 PT manually.',
+                            'No tie-breaker questions configured by Admin.\nUse "BREAK TIE" to award bracket-scoped priority manually, or tap "KEEP SHARED" to publish shared ranks.',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Colors.black54,
@@ -785,10 +976,31 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             ),
                           ),
                         )
-                      else
+                      else ...[
+                        if (allTbExhausted)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFFCA5A5)),
+                            ),
+                            child: const Text(
+                              'All prepared Tie-Breaker questions have already been used in previous rounds. Please resolve any remaining tie using "BREAK TIE" or mark it as "KEEP SHARED".',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB91C1C),
+                              ),
+                            ),
+                          ),
                         ...tieBreakerQuestions.asMap().entries.map((entry) {
                           final idx = entry.key + 1;
-                          final qData = entry.value.data();
+                          final qDoc = entry.value;
+                          final bool isUsed = usedTbQuestionIds.contains(qDoc.id);
+                          final qData = qDoc.data();
                           final qText = (qData['questionText'] ??
                                   qData['question'] ??
                                   qData['text'] ??
@@ -804,7 +1016,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
+                              color: isUsed
+                                  ? const Color(0xFFF1F5F9)
+                                  : const Color(0xFFF8FAFC),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: const Color(0xFFE2E8F0),
@@ -822,16 +1036,20 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: QuizMasterColors.primaryBlue
-                                            .withValues(alpha: 0.12),
+                                        color: isUsed
+                                            ? Colors.grey.shade300
+                                            : QuizMasterColors.primaryBlue
+                                                .withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(4),
                                       ),
                                       child: Text(
-                                        'Q$idx',
-                                        style: const TextStyle(
-                                          color: QuizMasterColors.primaryBlue,
+                                        isUsed ? 'Q$idx • USED' : 'Q$idx',
+                                        style: TextStyle(
+                                          color: isUsed
+                                              ? Colors.grey.shade700
+                                              : QuizMasterColors.primaryBlue,
                                           fontWeight: FontWeight.bold,
-                                          fontSize: 10.5,
+                                          fontSize: 10,
                                         ),
                                       ),
                                     ),
@@ -839,10 +1057,15 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                     Expanded(
                                       child: Text(
                                         qText,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 12,
-                                          color: QuizMasterColors.darkBlue,
+                                          color: isUsed
+                                              ? Colors.grey.shade600
+                                              : QuizMasterColors.darkBlue,
+                                          decoration: isUsed
+                                              ? TextDecoration.lineThrough
+                                              : null,
                                         ),
                                       ),
                                     ),
@@ -873,6 +1096,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             ),
                           );
                         }),
+                      ],
                     ],
                   ),
                 ),
@@ -909,10 +1133,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        '• Present the tie-breaker questions below to the tied contestants.\n'
-                        '• QUIZ AGAIN: Starts or resumes the quiz round for tied contestants.\n'
-                        '• +1 PT: Tap "+1 PT" beside the contestant who answers correctly to award a point.\n'
-                        '• KEEP SHARED: Finalizes the standings with tied contestants sharing the same rank without further questions.',
+                        '• RUN TB: Launches a live tie-breaker round for that specific tied bracket using unused tie-breaker questions.\n'
+                        '• BREAK TIE: Awards priority strictly within that tied bracket without altering regular scores or colliding with higher ranks.\n'
+                        '• KEEP SHARED: Explicitly allows tied contestants in a bracket to share the same official rank and unlocks PUBLISH WINNERS.',
                         style: TextStyle(
                           fontSize: 11,
                           color: Color(0xFF475569),
@@ -928,46 +1151,131 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('KEEP SHARED'),
+              child: const Text('CLOSE'),
             ),
-            ElevatedButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await _handleQuizAgain(tiedEntries);
-              },
-              icon: const Icon(Icons.replay_rounded, size: 18),
-              label: const Text('QUIZ AGAIN'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF15803D),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            if (unresolvedEntries.isNotEmpty)
+              OutlinedButton(
+                onPressed: () async {
+                  await _markBracketShared(
+                    ctx,
+                    unresolvedEntries.map((e) => e.key).toList(),
+                  );
+                },
+                child: const Text('KEEP ALL SHARED'),
+              ),
+            if (hasUnusedTbQuestions)
+              ElevatedButton.icon(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await _handleQuizAgain(
+                    [defaultBracket],
+                    allSortedTbDocs: tieBreakerQuestions,
+                    usedTbQuestionIds: usedTbQuestionIds,
+                  );
+                },
+                icon: const Icon(Icons.replay_rounded, size: 18),
+                label: Text(
+                  'START TB (RANK ${defaultBracket.value.first.rank})',
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF15803D),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
               ),
-            ),
           ],
         );
       },
     );
   }
 
-  Future<void> _awardTieBreakerPoint(
+  Future<void> _markBracketShared(
     BuildContext dialogCtx,
-    ContestantTally contestant,
+    List<String> bracketKeys,
   ) async {
+    if (bracketKeys.isEmpty) return;
     try {
-      final scoreRef = _sessionRef.collection('scores').doc(contestant.uid);
-      await scoreRef.set({
-        'score': FieldValue.increment(1),
-        'totalScore': FieldValue.increment(1),
-        'tieBreakerScore': FieldValue.increment(1),
-        'tieBreakerWon': true,
-        'tieBreakerManualAward': true,
-        'tieBreakerResolved': true,
+      await _sessionRef.set({
+        'sharedTieBrackets': FieldValue.arrayUnion(bracketKeys),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      _tieResolvedUids.add(contestant.uid);
+      if (dialogCtx.mounted) {
+        Navigator.pop(dialogCtx);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tie marked as KEEP SHARED. You can now publish winners once all ties are handled.',
+            ),
+            backgroundColor: Color(0xFF16A34A),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to mark shared rank: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _awardTieBreakerPoint(
+    BuildContext dialogCtx,
+    ContestantTally contestant,
+    List<ContestantTally> bracketMembers,
+    String bracketKey,
+  ) async {
+    try {
+      // Bracket-scoped tie-break:
+      // NEVER increment global `score` / `totalScore` / `regularScore`.
+      // Append `1` to the winner's tieBreakerHistory and `0` to all other
+      // members of this EXACT tied bracket so it can NEVER collide with or
+      // overtake an already-resolved higher rank or a higher regularScore!
+      final batch = FirebaseFirestore.instance.batch();
+      final Map<String, dynamic> sessionHistoryUpdates = {};
+
+      for (final member in bracketMembers) {
+        final bool isWinner = member.uid == contestant.uid;
+        final List<int> nextHistory = <int>[
+          ...member.tieBreakerHistory,
+          isWinner ? 1 : 0,
+        ];
+        final int nextTbScore =
+            member.tieBreakerScore + (isWinner ? 1 : 0);
+
+        final scoreRef = _sessionRef.collection('scores').doc(member.uid);
+        batch.set(scoreRef, {
+          'regularScore': member.regularScore,
+          'score': member.regularScore,
+          'totalScore': member.regularScore,
+          'tieBreakerHistory': nextHistory,
+          'tieBreakerScore': nextTbScore,
+          'tie_breaker_score': nextTbScore,
+          'tieBreakerWon': isWinner,
+          if (isWinner) 'tieBreakerManualAward': true,
+          'tieBreakerResolved': true,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        sessionHistoryUpdates['tieBreakerHistories.${member.uid}'] =
+            nextHistory;
+      }
+
+      batch.set(_sessionRef, {
+        'sharedTieBrackets': FieldValue.arrayRemove([bracketKey]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      batch.update(_sessionRef, sessionHistoryUpdates);
+
+      await batch.commit();
 
       if (dialogCtx.mounted) {
         Navigator.pop(dialogCtx);
@@ -977,7 +1285,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '+1 Point awarded to ${contestant.effectiveName}! Tie resolved.',
+              'Tie-break priority awarded to ${contestant.effectiveName} within Rank ${contestant.rank}!',
             ),
             backgroundColor: const Color(0xFF16A34A),
           ),
@@ -987,7 +1295,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to update score: $e'),
+            content: Text('Failed to resolve tie: $e'),
             backgroundColor: Colors.red,
           ),
         );
@@ -995,33 +1303,35 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
     }
   }
 
-  Future<void> _handleQuizAgain([
-    List<MapEntry<String, List<ContestantTally>>>? tiedEntries,
-  ]) async {
+  Future<void> _handleQuizAgain(
+    List<MapEntry<String, List<ContestantTally>>>? tiedEntries, {
+    List<QueryDocumentSnapshot<Map<String, dynamic>>>? allSortedTbDocs,
+    Set<String>? usedTbQuestionIds,
+  }) async {
     final List<String> tiedUids = [];
     final List<String> tiedNames = [];
     int tiedRank = 1;
     String tieBreakerFor = '';
+    String bracketKey = '';
 
+    // Always resolve ONE single tied bracket per tie-breaker round so two
+    // different score brackets are never mixed into one showdown.
     if (tiedEntries != null && tiedEntries.isNotEmpty) {
-      final ranks = tiedEntries
-          .map((e) => e.value.first.rank)
-          .toSet()
-          .toList()
-        ..sort();
-      if (ranks.isNotEmpty) {
-        tiedRank = ranks.first;
-        final rankStrings = ranks.map((r) {
-          if (r == 1) return '1st Place';
-          if (r == 2) return '2nd Place';
-          if (r == 3) return '3rd Place';
-          return 'Rank $r';
-        }).toList();
-        tieBreakerFor = rankStrings.join(' & ');
-      }
-
-      for (final entry in tiedEntries) {
-        for (final c in entry.value) {
+      final targetEntry = tiedEntries.first;
+      bracketKey = targetEntry.key;
+      final group = targetEntry.value;
+      if (group.isNotEmpty) {
+        tiedRank = group.first.rank;
+        if (tiedRank == 1) {
+          tieBreakerFor = '1st Place';
+        } else if (tiedRank == 2) {
+          tieBreakerFor = '2nd Place';
+        } else if (tiedRank == 3) {
+          tieBreakerFor = '3rd Place';
+        } else {
+          tieBreakerFor = 'Rank $tiedRank';
+        }
+        for (final c in group) {
           if (!tiedUids.contains(c.uid)) {
             tiedUids.add(c.uid);
             tiedNames.add(c.effectiveName);
@@ -1030,8 +1340,85 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       }
     }
 
+    // Determine the first UNUSED tie-breaker question index so Round 2+
+    // never repeats Tie-Breaker Question 1.
+    int startQuestionIndex = 0;
     try {
-      final sessionId = DateTime.now().millisecondsSinceEpoch.toString();
+      final sessionSnap = await _sessionRef.get();
+      final sData = sessionSnap.data() ?? const <String, dynamic>{};
+      final Set<String> usedIds = Set<String>.from(usedTbQuestionIds ?? const <String>{});
+      if (usedIds.isEmpty && sData['usedTieBreakerQuestionIds'] is List) {
+        for (final item in (sData['usedTieBreakerQuestionIds'] as List)) {
+          final id = item?.toString().trim() ?? '';
+          if (id.isNotEmpty) usedIds.add(id);
+        }
+      }
+
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> tbDocs =
+          allSortedTbDocs ?? [];
+      if (tbDocs.isEmpty) {
+        final qSnap = await _sessionRef.collection('questions').get();
+        tbDocs = qSnap.docs.where((doc) {
+          final d = doc.data();
+          final isTB = d['isTieBreaker'] == true;
+          final sLvl = (d['sessionLevel'] ?? d['level'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          return isTB ||
+              sLvl == 'tie breaker' ||
+              sLvl == 'tiebreaker' ||
+              sLvl == 'tie_breaker';
+        }).toList();
+        final rawTbIds = sData['tieBreakerQuestionIds'] ??
+            sData['levelQuestions']?['Tie Breaker'] ??
+            sData['levelQuestions']?['tie breaker'];
+        final List<String> tbOrder = [];
+        if (rawTbIds is List) {
+          for (final item in rawTbIds) {
+            final s = item?.toString().trim() ?? '';
+            if (s.isNotEmpty && !tbOrder.contains(s)) tbOrder.add(s);
+          }
+        }
+        tbDocs.sort((a, b) {
+          if (tbOrder.isNotEmpty) {
+            final aIdx = tbOrder.indexOf(a.id);
+            final bIdx = tbOrder.indexOf(b.id);
+            if (aIdx != -1 && bIdx != -1) return aIdx.compareTo(bIdx);
+            if (aIdx != -1) return -1;
+            if (bIdx != -1) return 1;
+          }
+          final ao = (a.data()['order'] as num?)?.toInt() ?? 999999;
+          final bo = (b.data()['order'] as num?)?.toInt() ?? 999999;
+          if (ao != bo) return ao.compareTo(bo);
+          return a.id.compareTo(b.id);
+        });
+      }
+
+      final int firstUnusedIdx = tbDocs.indexWhere(
+        (doc) => !usedIds.contains(doc.id),
+      );
+      if (tbDocs.isNotEmpty && firstUnusedIdx == -1) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'All prepared tie-breaker questions have been used. Please use manual BREAK TIE or KEEP SHARED.',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+        return;
+      }
+      startQuestionIndex = firstUnusedIdx >= 0 ? firstUnusedIdx : 0;
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final sessionId = nowMs.toString();
+      final roundId = 'tb_$nowMs';
+      final Map<String, int> freshRoundScores = {
+        for (final u in tiedUids) u: 0,
+      };
       final batch = FirebaseFirestore.instance.batch();
       final updateData = <String, dynamic>{
         'tieBreakerActive': true,
@@ -1039,7 +1426,10 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         'tieBreakerEnded': false,
         'tieBreakerWinnerUid': FieldValue.delete(),
         'tieBreakerWinnerName': FieldValue.delete(),
+        'tieBreakerLiveWinnerUid': FieldValue.delete(),
+        'tieBreakerLiveWinnerName': FieldValue.delete(),
         'endedLevel': FieldValue.delete(),
+        'levelEndedEarly': FieldValue.delete(),
         'levelEndedAt': FieldValue.delete(),
         'tieBreakerStarted': false,
         'showTieBreakerResult': false,
@@ -1048,10 +1438,14 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         'questionState': 'waiting',
         'isFinished': false,
         'finished': false,
-        'currentQuestion': 0,
-        'tieBreakerQuestionIndex': 0,
+        'currentQuestion': startQuestionIndex,
+        'tieBreakerQuestionIndex': startQuestionIndex,
+        'tieBreakerRoundStartIndex': startQuestionIndex,
         'tieBreakerReadyUids': <String>[],
         'tieBreakerSessionId': sessionId,
+        'tieBreakerRoundId': roundId,
+        'tieBreakerBracketKey': bracketKey,
+        'tieBreakerRoundScores': freshRoundScores,
         'updatedAt': FieldValue.serverTimestamp(),
       };
       if (tiedRank > 0) {
@@ -1177,12 +1571,22 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         await widget.onFinishQuiz!();
       }
 
-      // Always compute and persist official final ranks & scores for ALL contestants
-      // (both finalists and eliminated contestants) so Rank 1-5 see the celebration
-      // and Rank 6+ see their official rank dialog regardless of what screen they are on.
+      // Always compute and persist canonical official final ranks & scores for ALL contestants
+      // using CanonicalRankingService (regularScore DESC, tieBreakerHistory lexicographic DESC).
       final Map<String, int> ranksByUid = {};
       final Map<String, int> scoresByUid = {};
+      final Map<String, int> tbScoresByUid = {};
+      final Map<String, List<int>> tbHistoriesByUid = {};
       try {
+        final sessionSnap = await _sessionRef.get();
+        final sessionData = sessionSnap.data() ?? const <String, dynamic>{};
+        final sessionHistories = CanonicalRankingService.parseSessionHistories(
+          sessionData['tieBreakerHistories'],
+        );
+        final sharedBrackets = CanonicalRankingService.parseSharedBrackets(
+          sessionData['sharedTieBrackets'],
+        );
+
         final scoresSnap = await _sessionRef.collection('scores').get();
         final requestsSnap = await _sessionRef.collection('join_requests').get();
 
@@ -1194,7 +1598,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         };
 
         final Set<String> allUids = {...scoreByUid.keys, ...reqByUid.keys};
-        final List<Map<String, dynamic>> rows = [];
+        final List<CanonicalRankInput> rankInputs = [];
 
         for (final uid in allUids) {
           final rData = reqByUid[uid] ?? const <String, dynamic>{};
@@ -1233,17 +1637,6 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           final cachedResp = _contestantResponsesCache[uid];
           final int cachedTb =
               cachedResp != null ? (cachedResp['tbPoints'] as int? ?? 0) : 0;
-          final Set<String> tbKeys = {};
-          if (sData['scoredQuestions'] is Map) {
-            (sData['scoredQuestions'] as Map).forEach((k, v) {
-              final ks = k.toString();
-              if (ks.startsWith('tb_') &&
-                  (int.tryParse(v.toString()) ?? 0) > 0) {
-                final m = RegExp(r'q(\d+)$').firstMatch(ks);
-                tbKeys.add(m != null ? 'tb_q${m.group(1)}' : ks);
-              }
-            });
-          }
           final int dbTb = int.tryParse(
                 (sData['tieBreakerScore'] ??
                         sData['tie_breaker_score'] ??
@@ -1252,12 +1645,14 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                 '',
               ) ??
               0;
-          final int tiePts = sData['tieBreakerManualAward'] == true && dbTb > cachedTb
-              ? dbTb
-              : (cachedResp != null
-                  ? cachedTb
-                  : (tbKeys.isNotEmpty ? tbKeys.length : dbTb));
+          final int tiePts = sData['tieBreakerManualAward'] == true
+              ? (dbTb > cachedTb ? dbTb : (cachedTb > 0 ? cachedTb : 1))
+              : (dbTb > cachedTb ? dbTb : cachedTb);
 
+          final int explicitReg = int.tryParse(
+                sData['regularScore']?.toString() ?? '',
+              ) ??
+              0;
           final int stored = int.tryParse(
                 (sData['totalScore'] ??
                         sData['score'] ??
@@ -1267,10 +1662,15 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                 '',
               ) ??
               0;
-          final int regularScore =
-              lvlSum > 0 ? lvlSum : (stored - tiePts).clamp(0, stored);
-          final int totalScore =
-              lvlSum > 0 ? (lvlSum + tiePts) : (stored > 0 ? stored : tiePts);
+          final int regularScore = lvlSum > 0
+              ? lvlSum
+              : (explicitReg > 0 ? explicitReg : stored);
+
+          final List<int> history = CanonicalRankingService.parseHistory(
+            sessionHistories[uid] ?? sData['tieBreakerHistory'],
+            fallbackTieBreakerScore: tiePts,
+            fallbackWonTieBreaker: sData['tieBreakerWon'] == true,
+          );
 
           final bool isElim = sData['eliminated'] == true ||
               sData['isEliminated'] == true ||
@@ -1279,61 +1679,44 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               rData['isEliminated'] == true ||
               rStatus == 'eliminated';
 
-          final rawTime = sData['updatedAt'];
-          final int timeMs =
-              rawTime is Timestamp ? rawTime.millisecondsSinceEpoch : 0;
-          final String name = (rData['teamName'] ??
-                  sData['teamName'] ??
-                  rData['name'] ??
-                  sData['name'] ??
-                  uid)
-              .toString();
+          final String name = CanonicalRankingService.resolveDisplayName(
+            joinData: rData,
+            scoreData: sData,
+            uid: uid,
+          );
 
-          rows.add({
-            'uid': uid,
-            'regularScore': regularScore,
-            'tieBreakerScore': tiePts,
-            'totalScore': totalScore,
-            'eliminated': isElim,
-            'timeMs': timeMs,
-            'name': name,
-          });
+          rankInputs.add(
+            CanonicalRankInput(
+              uid: uid,
+              name: name,
+              regularScore: regularScore,
+              tieBreakerScore: tiePts,
+              tieBreakerHistory: history,
+              tieBreakerManualAward: sData['tieBreakerManualAward'] == true,
+              isEliminated: isElim,
+            ),
+          );
         }
 
-        rows.sort((a, b) {
-          final bool elimA = a['eliminated'] == true;
-          final bool elimB = b['eliminated'] == true;
-          if (elimA != elimB) return elimA ? 1 : -1;
-          final int regDiff =
-              (b['regularScore'] as int).compareTo(a['regularScore'] as int);
-          if (regDiff != 0) return regDiff;
-          final int tbDiff = (b['tieBreakerScore'] as int)
-              .compareTo(a['tieBreakerScore'] as int);
-          if (tbDiff != 0) return tbDiff;
-          final int tA = a['timeMs'] as int;
-          final int tB = b['timeMs'] as int;
-          if (tA > 0 && tB > 0 && tA != tB) return tA.compareTo(tB);
-          return (a['name'] as String).compareTo(b['name'] as String);
-        });
+        final canonicalResults = CanonicalRankingService.computeRankings(
+          rankInputs,
+          sharedTieBrackets: sharedBrackets,
+        );
 
-        int curRank = 1;
-        for (int i = 0; i < rows.length; i++) {
-          if (i > 0 &&
-              (rows[i]['regularScore'] != rows[i - 1]['regularScore'] ||
-                  rows[i]['tieBreakerScore'] !=
-                      rows[i - 1]['tieBreakerScore'] ||
-                  rows[i]['eliminated'] != rows[i - 1]['eliminated'])) {
-            curRank = i + 1;
+        for (final r in canonicalResults) {
+          ranksByUid[r.uid] = r.rank;
+          scoresByUid[r.uid] = r.regularScore;
+          tbScoresByUid[r.uid] = r.tieBreakerScore;
+          if (r.tieBreakerHistory.isNotEmpty) {
+            tbHistoriesByUid[r.uid] = r.tieBreakerHistory;
           }
-          final uid = rows[i]['uid'] as String;
-          ranksByUid[uid] = curRank;
-          scoresByUid[uid] = rows[i]['totalScore'] as int;
         }
 
         final batch = FirebaseFirestore.instance.batch();
         for (final req in requestsSnap.docs) {
           final rRank = ranksByUid[req.id];
           final rScore = scoresByUid[req.id];
+          final rTb = tbScoresByUid[req.id];
           if (rRank != null) {
             batch.set(req.reference, {
               'quizFinished': true,
@@ -1342,8 +1725,10 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               'rank': rRank,
               'levelRank': rRank,
               'currentRank': rRank,
+              if (rScore != null) 'regularScore': rScore,
               if (rScore != null) 'finalScore': rScore,
               if (rScore != null) 'score': rScore,
+              if (rTb != null) 'tieBreakerScore': rTb,
               'rankUpdatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
           }
@@ -1351,15 +1736,21 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         for (final doc in scoresSnap.docs) {
           final sRank = ranksByUid[doc.id];
           final sScore = scoresByUid[doc.id];
+          final sTb = tbScoresByUid[doc.id];
+          final sHist = tbHistoriesByUid[doc.id];
           if (sRank != null) {
             batch.set(doc.reference, {
               'finalRank': sRank,
               'rank': sRank,
               'levelRank': sRank,
               'currentRank': sRank,
+              if (sScore != null) 'regularScore': sScore,
               if (sScore != null) 'finalScore': sScore,
               if (sScore != null) 'score': sScore,
               if (sScore != null) 'totalScore': sScore,
+              if (sTb != null) 'tieBreakerScore': sTb,
+              if (sTb != null) 'tie_breaker_score': sTb,
+              if (sHist != null) 'tieBreakerHistory': sHist,
             }, SetOptions(merge: true));
           }
         }
@@ -1372,7 +1763,12 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
             'publishedWinnersAt': FieldValue.serverTimestamp(),
             'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
             if (ranksByUid.isNotEmpty) 'officialFinalRanks': ranksByUid,
+            if (ranksByUid.isNotEmpty) 'officialRanks': ranksByUid,
             if (scoresByUid.isNotEmpty) 'officialFinalScores': scoresByUid,
+            if (tbScoresByUid.isNotEmpty)
+              'officialTieBreakerScores': tbScoresByUid,
+            if (tbHistoriesByUid.isNotEmpty)
+              'tieBreakerHistories': tbHistoriesByUid,
             'finishedAt': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
           },
@@ -1642,44 +2038,41 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 : 0;
 
                             int tiePts;
-                            if (isManualTbAward && dbTiePts > cachedTb) {
+                            if (isManualTbAward) {
+                              tiePts = dbTiePts > cachedTb
+                                  ? dbTiePts
+                                  : (cachedTb > 0 ? cachedTb : 1);
+                            } else if (dbTiePts > cachedTb) {
                               tiePts = dbTiePts;
                             } else if (cachedResp != null) {
-                              // Authoritative: 1 pt per correct tie-breaker response
                               tiePts = cachedTb;
                             } else if (scoredTbKeys.isNotEmpty) {
-                              // Authoritative: 1 pt per distinct scored tie-breaker question
                               tiePts = scoredTbKeys.length;
                             } else {
                               tiePts = dbTiePts;
                             }
 
-                            if (scoredByLvl.isEmpty && cachedResp == null && tiePts > 0 && (levelPoints[1] ?? 0) >= tiePts) {
-                              final storedScore = stored;
-                              int currentSum = 0;
-                              for (final p in levelPoints.values) { currentSum += p; }
-                              if (currentSum > 0 && (currentSum + tiePts) > storedScore && (currentSum == storedScore || (currentSum - tiePts) <= storedScore)) {
-                                levelPoints[1] = (levelPoints[1] ?? 0) - tiePts;
-                                lvlSum -= tiePts;
-                              }
-                            }
+                            final Map<String, List<int>> sessionHistories =
+                                CanonicalRankingService.parseSessionHistories(
+                              sessionData['tieBreakerHistories'],
+                            );
+                            final List<int> tbHistory =
+                                CanonicalRankingService.parseHistory(
+                              sessionHistories[uid] ??
+                                  sData['tieBreakerHistory'],
+                              fallbackTieBreakerScore: tiePts,
+                              fallbackWonTieBreaker:
+                                  sData['tieBreakerWon'] == true,
+                            );
 
-                            int calculated = lvlSum + tiePts;
-                            int score = lvlSum > 0
-                                ? calculated
-                                : (calculated > 0 ? calculated : stored);
-
-                            // Auto-heal inflated tie-breaker or total score in Firestore
-                            if (cachedResp != null &&
-                                !isManualTbAward &&
-                                (dbTiePts != tiePts || (lvlSum > 0 && stored != score))) {
-                              _sessionRef.collection('scores').doc(uid).set({
-                                'tieBreakerScore': tiePts,
-                                'tie_breaker_score': tiePts,
-                                if (lvlSum > 0) 'score': score,
-                                if (lvlSum > 0) 'totalScore': score,
-                              }, SetOptions(merge: true)).catchError((_) {});
-                            }
+                            // NEVER add tie-breaker points into regularScore / global Total Score.
+                            final int explicitReg = int.tryParse(
+                                  sData['regularScore']?.toString() ?? '',
+                                ) ??
+                                0;
+                            final int score = lvlSum > 0
+                                ? lvlSum
+                                : (explicitReg > 0 ? explicitReg : stored);
 
                             final isElim = sData['eliminated'] == true ||
                                 sData['isEliminated'] == true ||
@@ -1777,7 +2170,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 isTeam: isTeam,
                                 teamMembers: members,
                                 score: score,
-                                rank: 1, // Will be computed
+                                rank: 1, // Will be computed canonically
                                 correctCount: correct,
                                 wrongCount: wrong,
                                 unansweredCount: unanswered,
@@ -1785,82 +2178,74 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 submissionTimeMs: respTimeMs,
                                 isEliminated: isElim,
                                 isTied: false,
+                                isManualTieBreak: isManualTbAward,
                                 levelPoints: levelPoints,
                                 eliminatedLevel: elimLevel,
                                 tieBreakerScore: tiePts,
+                                tieBreakerHistory: tbHistory,
+                                bracketKey: CanonicalRankingService.bracketKeyFor(
+                                  score,
+                                  tbHistory,
+                                ),
                               ),
                             );
                           }
 
-                          // 4. Sort and calculate accurate rankings & ties:
-                          //    PRIMARY: regularScore (regular levels only) DESC
-                          //    SECONDARY: tieBreakerScore DESC (breaks ties ONLY within the same regularScore)
-                          //    This guarantees a contestant who already locked Rank 1 (or any higher rank)
-                          //    can NEVER be overtaken by someone breaking a lower-rank tie!
-                          tallyList.sort((a, b) {
-                            final regDiff =
-                                b.regularScore.compareTo(a.regularScore);
-                            if (regDiff != 0) return regDiff;
+                          // 4. Compute canonical rankings & full tie detection across ALL contestants
+                          //    using (isEliminated ASC, regularScore DESC, tieBreakerHistory DESC).
+                          final sharedBrackets =
+                              CanonicalRankingService.parseSharedBrackets(
+                            sessionData['sharedTieBrackets'],
+                          );
+                          final officialRanks =
+                              sessionData['publishedWinners'] == true
+                                  ? CanonicalRankingService.parseOfficialRanks(
+                                      sessionData['officialFinalRanks'],
+                                    )
+                                  : null;
 
-                            final tbDiff = b.tieBreakerScore
-                                .compareTo(a.tieBreakerScore);
-                            if (tbDiff != 0) return tbDiff;
+                          final canonicalResults =
+                              CanonicalRankingService.computeRankings(
+                            tallyList
+                                .map(
+                                  (c) => CanonicalRankInput(
+                                    uid: c.uid,
+                                    name: c.effectiveName,
+                                    regularScore: c.regularScore,
+                                    tieBreakerScore: c.tieBreakerScore,
+                                    tieBreakerHistory: c.tieBreakerHistory,
+                                    tieBreakerManualAward: c.isManualTieBreak,
+                                    isEliminated: c.isEliminated,
+                                    submissionTimeMs: c.submissionTimeMs,
+                                  ),
+                                )
+                                .toList(),
+                            officialFinalRanks: officialRanks,
+                            sharedTieBrackets: sharedBrackets,
+                          );
 
-                            // If tie already resolved
-                            if (_tieResolvedUids.contains(a.uid) &&
-                                _tieResolvedUids.contains(b.uid)) {
-                              if (a.submissionTimeMs > 0 &&
-                                  b.submissionTimeMs > 0 &&
-                                  a.submissionTimeMs != b.submissionTimeMs) {
-                                return a.submissionTimeMs
-                                    .compareTo(b.submissionTimeMs);
-                              }
-                            }
-
-                            return a.effectiveName.compareTo(b.effectiveName);
-                          });
-
-                          // Group active contestants by (regularScore, tieBreakerScore) to identify tied groups
-                          final Map<String, List<ContestantTally>> scoreGroups =
-                              {};
-                          for (final c in tallyList) {
-                            if (!c.isEliminated &&
-                                !_tieResolvedUids.contains(c.uid)) {
-                              final key =
-                                  '${c.regularScore}_${c.tieBreakerScore}';
-                              scoreGroups.putIfAbsent(key, () => []).add(c);
-                            }
-                          }
-
-                          // Assign ranks (same regularScore AND same tieBreakerScore = same rank)
+                          final Map<String, ContestantTally> tallyByUid = {
+                            for (final c in tallyList) c.uid: c,
+                          };
                           final List<ContestantTally> rankedList = [];
                           bool hasAnyTie = false;
-                          int currentRank = 1;
+                          bool hasUnresolvedTie = false;
 
-                          for (int i = 0; i < tallyList.length; i++) {
-                            final c = tallyList[i];
-                            if (i > 0 &&
-                                (c.regularScore !=
-                                        tallyList[i - 1].regularScore ||
-                                    c.tieBreakerScore !=
-                                        tallyList[i - 1].tieBreakerScore)) {
-                              currentRank = i + 1;
-                            }
-
-                            final key =
-                                '${c.regularScore}_${c.tieBreakerScore}';
-                            final isTied = !c.isEliminated &&
-                                !_tieResolvedUids.contains(c.uid) &&
-                                (scoreGroups[key]?.length ?? 0) > 1;
-
-                            if (isTied) {
+                          for (final res in canonicalResults) {
+                            final base = tallyByUid[res.uid];
+                            if (base == null) continue;
+                            if (res.isTied) {
                               hasAnyTie = true;
+                              if (!res.isSharedBracket) {
+                                hasUnresolvedTie = true;
+                              }
                             }
-
                             rankedList.add(
-                              c.copyWith(
-                                rank: currentRank,
-                                isTied: isTied,
+                              base.copyWith(
+                                rank: res.rank,
+                                isTied: res.isTied,
+                                isSharedBracket: res.isSharedBracket,
+                                bracketKey: res.bracketKey,
                               ),
                             );
                           }
@@ -1900,8 +2285,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
 
                           final bool hasAdminTieBreaker =
                               _hasConfiguredTieBreaker(sessionData);
-                          final bool canPublish = !hasAnyTie ||
-                              (_tieBreakerCheckLoaded && !hasAdminTieBreaker);
+                          // Keep PUBLISH WINNERS disabled until EVERY tie bracket is
+                          // either resolved or explicitly marked KEEP SHARED.
+                          final bool canPublish = !hasUnresolvedTie;
 
                           return Column(
                             children: [
@@ -1910,6 +2296,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 totalContestants: rankedList.length,
                                 totalQuestions: totalQuizQuestions,
                                 hasAnyTie: hasAnyTie,
+                                hasUnresolvedTie: hasUnresolvedTie,
                                 hasAdminTieBreaker: hasAdminTieBreaker,
                               ),
 
@@ -1969,6 +2356,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
     required int totalContestants,
     required int totalQuestions,
     required bool hasAnyTie,
+    required bool hasUnresolvedTie,
     required bool hasAdminTieBreaker,
   }) {
     return Container(
@@ -2066,9 +2454,11 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      (_tieBreakerCheckLoaded && !hasAdminTieBreaker)
-                          ? 'Tie detected, but Admin did not set Tie Breaker questions. You can now tap "${widget.isFinal ? 'PUBLISH WINNERS' : 'LEVEL RESULTS'}" or review via "TIE BREAKER".'
-                          : 'Tie detected in scores! Tap "TIE BREAKER" below to review.',
+                      !hasUnresolvedTie
+                          ? 'Shared tie bracket(s) approved. You can now tap "${widget.isFinal ? 'PUBLISH WINNERS' : 'LEVEL RESULTS'}" or reopen "TIE BREAKER".'
+                          : ((_tieBreakerCheckLoaded && !hasAdminTieBreaker)
+                                ? 'Tie detected (no Admin Tie Breaker questions configured). Tap "TIE BREAKER" to resolve manually or mark "KEEP SHARED" before publishing.'
+                                : 'Tie detected! Tap "TIE BREAKER" below to resolve each tied bracket or mark "KEEP SHARED" before publishing.'),
                       style: TextStyle(
                         color: Colors.amber.shade900,
                         fontWeight: FontWeight.w700,
@@ -2364,7 +2754,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                   if (hasAnyTieBreakerScore)
                     DataCell(_buildTieBreakerScoreCell(c, sData, maxLevel)),
 
-                  // Total Score Cell (strictly accurate sum of displayed levels + tiebreaker)
+                  // Total Score Cell (strictly regular level points — never inflated by tie-breakers)
                   DataCell(
                     Builder(
                       builder: (context) {
@@ -2373,10 +2763,8 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                           rowSum +=
                               _getContestantLevelScore(c, lvl, sData, maxLevel);
                         }
-                        final tiePts = _getContestantTieBreakerScore(
-                            c, sData, maxLevel);
                         final int displayTotal =
-                            rowSum > 0 ? (rowSum + tiePts) : c.score;
+                            rowSum > 0 ? rowSum : c.regularScore;
                         return Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 11,

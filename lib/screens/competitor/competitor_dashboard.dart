@@ -19,6 +19,7 @@ import 'contestant_overall_tally_screen.dart';
 import 'published_winners_dialog.dart';
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 import '../../services/user_presence_service.dart';
 
 class CompetitorDashboard extends StatefulWidget {
@@ -71,8 +72,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
   static const String _currentLeaderboardSessionKey =
       'contestant_current_leaderboard_session';
   String? _currentLeaderboardSessionId;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-  _publishedWinnersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _publishedWinnersSub;
   final DateTime _dashboardOpenedAt = DateTime.now();
   bool _handlingPublishedWinners = false;
   bool _initialPublishedSnapshotProcessed = false;
@@ -149,7 +149,8 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
             int myScore = 0;
 
             final rawOfficialRanks = data['officialFinalRanks'];
-            if (rawOfficialRanks is Map && rawOfficialRanks.containsKey(myUid)) {
+            if (rawOfficialRanks is Map &&
+                rawOfficialRanks.containsKey(myUid)) {
               final rVal = rawOfficialRanks[myUid];
               if (rVal is num && rVal.toInt() > 0) {
                 myRank = rVal.toInt();
@@ -182,8 +183,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                 }
               } else {
                 final rData = reqSnap.data() ?? const <String, dynamic>{};
-                final rStatus =
-                    (rData['status'] ?? '').toString().trim().toLowerCase();
+                final rStatus = (rData['status'] ?? '')
+                    .toString()
+                    .trim()
+                    .toLowerCase();
                 if (rStatus == 'pending' ||
                     rStatus == 'rejected' ||
                     rStatus == 'declined' ||
@@ -201,8 +204,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                             '')
                         .toString()
                         .trim();
-                contestantDisplayName =
-                    rawTeam.isNotEmpty ? rawTeam : rawName;
+                contestantDisplayName = rawTeam.isNotEmpty ? rawTeam : rawName;
 
                 if (myRank == null) {
                   final rawR = rData['finalRank'] ?? rData['rank'];
@@ -238,7 +240,9 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                       : int.tryParse(rawR?.toString() ?? '');
                   if (myScore == 0) {
                     final rawS =
-                        sData['finalScore'] ?? sData['totalScore'] ?? sData['score'];
+                        sData['finalScore'] ??
+                        sData['totalScore'] ??
+                        sData['score'];
                     myScore = rawS is num
                         ? rawS.toInt()
                         : (int.tryParse(rawS?.toString() ?? '') ?? 0);
@@ -255,10 +259,12 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
 
             _handlingPublishedWinners = true;
             try {
-              final String quizTitle =
-                  (data['title'] ?? 'TechNoWiz Quiz').toString().trim();
+              final String quizTitle = (data['title'] ?? 'TechNoWiz Quiz')
+                  .toString()
+                  .trim();
               final String fallbackName =
-                  (profileData['teamName']?.toString().trim().isNotEmpty == true)
+                  (profileData['teamName']?.toString().trim().isNotEmpty ==
+                      true)
                   ? profileData['teamName'].toString().trim()
                   : (profileData['fullName'] ??
                             profileData['name'] ??
@@ -1161,8 +1167,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         'teamName': isTeam ? teamName : '',
         'teamMembers': teamMembers,
         'members': teamMembers,
-        if (currentSchool.isNotEmpty && currentSchool != 'Not yet set') 'school': currentSchool,
-        if (currentSchool.isNotEmpty && currentSchool != 'Not yet set') 'schoolName': currentSchool,
+        if (currentSchool.isNotEmpty && currentSchool != 'Not yet set')
+          'school': currentSchool,
+        if (currentSchool.isNotEmpty && currentSchool != 'Not yet set')
+          'schoolName': currentSchool,
         'quizCode': quizCode,
         'quizTitle': quizTitle,
         'status': 'pending',
@@ -1425,8 +1433,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         if (!context.mounted) return;
 
         final sessionData = sessionSnap.data() ?? <String, dynamic>{};
-        final sessionStatus =
-            (sessionData['status'] ?? '').toString().trim().toLowerCase();
+        final sessionStatus = (sessionData['status'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
         final bool isTieBreakerEnded =
             sessionData['tieBreakerEnded'] == true ||
             sessionData['tieBreakerResolved'] == true ||
@@ -2211,12 +2221,14 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               .replaceAll('-', '_')
               .replaceAll(' ', '_');
 
-          final isTieBreakerActive = data['tieBreakerActive'] == true ||
+          final isTieBreakerActive =
+              data['tieBreakerActive'] == true ||
               status.contains('tie_breaker') ||
               status.contains('tiebreaker') ||
               status.contains('tie');
 
-          final isFinished = data['isFinished'] == true ||
+          final isFinished =
+              data['isFinished'] == true ||
               data['isCompleted'] == true ||
               data['completed'] == true ||
               data['finished'] == true ||
@@ -3843,15 +3855,17 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
           : List<String>.from(fallbackTeamMembers);
 
       final isTeam = teamName.isNotEmpty;
-      final key = isTeam ? 'team:${teamName.toLowerCase()}' : 'solo:$uid';
+      // Key strictly by UID so team accounts never duplicate across join_requests & scores.
+      final key = uid;
 
-      String photoUrl = (user['photoUrl'] ??
-              user['photoURL'] ??
-              user['profileImageUrl'] ??
-              user['avatarUrl'] ??
-              fallbackPhotoUrl)
-          .toString()
-          .trim();
+      String photoUrl =
+          (user['photoUrl'] ??
+                  user['photoURL'] ??
+                  user['profileImageUrl'] ??
+                  user['avatarUrl'] ??
+                  fallbackPhotoUrl)
+              .toString()
+              .trim();
       if (photoUrl.isEmpty && uid == FirebaseAuth.instance.currentUser?.uid) {
         photoUrl = profileImageUrl;
       }
@@ -3981,11 +3995,12 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
           ? _parseTeamMemberList(rawMembers)
           : <String>[];
 
-      final docPhoto = (data['photoUrl'] ??
-              data['photoURL'] ??
-              data['profileImageUrl'] ??
-              '')
-          .toString();
+      final docPhoto =
+          (data['photoUrl'] ??
+                  data['photoURL'] ??
+                  data['profileImageUrl'] ??
+                  '')
+              .toString();
 
       addParticipant(
         uid: uid,
@@ -4013,14 +4028,30 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       final name =
           data['name']?.toString() ?? user['name']?.toString() ?? 'Contestant';
       final isTeam = teamName.isNotEmpty;
-      final key = isTeam ? 'team:${teamName.toLowerCase()}' : 'solo:$uid';
+      final key = uid;
 
       final score = _scoreToInt(data['totalScore'] ?? data['score']);
       final tbScore = extractTieBreakerScore(data);
-      final regScore = extractRegularScore(data, score, tbScore);
-      final effectiveTotal =
-          (regScore + tbScore) > score ? (regScore + tbScore) : score;
-      final isElim = data['eliminated'] == true ||
+      final storedReg = data['regularScore'] != null
+          ? _scoreToInt(data['regularScore'])
+          : -1;
+      final regScore = storedReg >= 0
+          ? storedReg
+          : extractRegularScore(data, score, tbScore);
+      final effectiveTotal = regScore;
+      final tbHistory = CanonicalRankingService.parseHistory(
+        data['tieBreakerHistory'],
+        fallbackTieBreakerScore: tbScore,
+        fallbackWonTieBreaker: data['tieBreakerWon'] == true,
+      );
+      final int? docRank =
+          (data['finalRank'] is num && (data['finalRank'] as num).toInt() > 0)
+          ? (data['finalRank'] as num).toInt()
+          : ((data['rank'] is num && (data['rank'] as num).toInt() > 0)
+                ? (data['rank'] as num).toInt()
+                : null);
+      final isElim =
+          data['eliminated'] == true ||
           data['isEliminated'] == true ||
           (data['status'] ?? '').toString().toLowerCase() == 'eliminated';
 
@@ -4028,22 +4059,30 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         grouped[key]!['score'] = effectiveTotal;
         grouped[key]!['regularScore'] = regScore;
         grouped[key]!['tieBreakerScore'] = tbScore;
+        grouped[key]!['tieBreakerHistory'] = tbHistory;
+        if (docRank != null) grouped[key]!['officialRank'] = docRank;
+        if (isTeam &&
+            (grouped[key]!['displayName']?.toString().isEmpty ?? true)) {
+          grouped[key]!['displayName'] = teamName;
+          grouped[key]!['isTeam'] = true;
+        }
         if (isElim) {
           grouped[key]!['eliminated'] = true;
           grouped[key]!['isEliminated'] = true;
         }
         if (grouped[key]!['photoUrl'] == null ||
             grouped[key]!['photoUrl'].toString().trim().isEmpty) {
-          final p = (user['photoUrl'] ??
-                  user['photoURL'] ??
-                  user['profileImageUrl'] ??
-                  user['avatarUrl'] ??
-                  data['photoUrl'] ??
-                  data['photoURL'] ??
-                  data['profileImageUrl'] ??
-                  '')
-              .toString()
-              .trim();
+          final p =
+              (user['photoUrl'] ??
+                      user['photoURL'] ??
+                      user['profileImageUrl'] ??
+                      user['avatarUrl'] ??
+                      data['photoUrl'] ??
+                      data['photoURL'] ??
+                      data['profileImageUrl'] ??
+                      '')
+                  .toString()
+                  .trim();
           if (p.isNotEmpty) grouped[key]!['photoUrl'] = p;
         }
       } else {
@@ -4052,11 +4091,12 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
             ? _parseTeamMemberList(rawMembers)
             : <String>[];
 
-        final docPhoto = (data['photoUrl'] ??
-                data['photoURL'] ??
-                data['profileImageUrl'] ??
-                '')
-            .toString();
+        final docPhoto =
+            (data['photoUrl'] ??
+                    data['photoURL'] ??
+                    data['profileImageUrl'] ??
+                    '')
+                .toString();
 
         addParticipant(
           uid: uid,
@@ -4089,6 +4129,20 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         b['regularScore'],
       ).compareTo(_scoreToInt(a['regularScore']));
       if (regCompare != 0) return regCompare;
+      final histA = (a['tieBreakerHistory'] is List)
+          ? (a['tieBreakerHistory'] as List)
+                .map((e) => int.tryParse(e.toString()) ?? 0)
+                .toList()
+          : <int>[];
+      final histB = (b['tieBreakerHistory'] is List)
+          ? (b['tieBreakerHistory'] as List)
+                .map((e) => int.tryParse(e.toString()) ?? 0)
+                .toList()
+          : <int>[];
+      if (histA.isNotEmpty || histB.isNotEmpty) {
+        final hc = CanonicalRankingService.compareHistories(histB, histA);
+        if (hc != 0) return hc;
+      }
       final tbCompare = _scoreToInt(
         b['tieBreakerScore'],
       ).compareTo(_scoreToInt(a['tieBreakerScore']));
@@ -4107,23 +4161,39 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
   }) {
     if (rows.isEmpty) return false;
 
-    final bool hasAnyScore = rows.any((r) => _scoreToInt(r['score']) > 0);
-    if (!hasAnyScore) return false;
-
-    final status = (sessionData['status'] ?? '').toString().trim().toLowerCase();
-    if (status == 'finished' ||
+    final status = (sessionData['status'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final officialRanks = CanonicalRankingService.parseOfficialRanks(
+      sessionData['officialFinalRanks'] ?? sessionData['officialRanks'],
+    );
+    if (sessionData['publishedWinners'] == true ||
+        sessionData['isFinished'] == true ||
+        sessionData['finished'] == true ||
+        officialRanks.isNotEmpty ||
+        status == 'finished' ||
         status == 'completed' ||
         status == 'ended' ||
-        status == 'level_pause' ||
-        status == 'contest_review' ||
-        status == 'tie_breaker' ||
         status == 'tie_breaker_ended') {
       return true;
     }
 
+    final bool hasAnyScore = rows.any((r) => _scoreToInt(r['score']) > 0);
+    if (!hasAnyScore) return false;
+
+    if (status == 'level_pause' ||
+        status == 'contest_review' ||
+        status.startsWith('tie_breaker')) {
+      return true;
+    }
+
     final int currentLevel = _scoreToInt(sessionData['currentLevel'] ?? 1);
-    final int currentQuestion = _scoreToInt(sessionData['currentQuestion'] ?? 0);
-    final bool answerRevealed = sessionData['showResult'] == true ||
+    final int currentQuestion = _scoreToInt(
+      sessionData['currentQuestion'] ?? 0,
+    );
+    final bool answerRevealed =
+        sessionData['showResult'] == true ||
         sessionData['answerRevealed'] == true ||
         sessionData['showAnswer'] == true;
     final int timerLeft = _scoreToInt(sessionData['timer'] ?? 0);
@@ -4161,7 +4231,10 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
             (row['status'] ?? '').toString().toLowerCase() == 'eliminated';
         return copy;
       }).toList();
-      return _LeaderboardProcessedData(tiers: const [], tableRows: unrankedRows);
+      return _LeaderboardProcessedData(
+        tiers: const [],
+        tableRows: unrankedRows,
+      );
     }
 
     // Partition into active vs eliminated
@@ -4188,12 +4261,36 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       return (total - tb).clamp(0, total);
     }
 
-    // Sort strictly by regularScore DESC, then tieBreakerScore DESC.
-    // Tie-breaker points ONLY resolve ties within the same regularScore
-    // and can NEVER tie with or overtake a higher locked rank.
+    List<int> historyOf(Map<String, dynamic> row) {
+      final raw = row['tieBreakerHistory'];
+      if (raw is List) {
+        return raw.map((e) => int.tryParse(e.toString()) ?? 0).toList();
+      }
+      return CanonicalRankingService.parseHistory(
+        null,
+        fallbackTieBreakerScore: _scoreToInt(row['tieBreakerScore']),
+      );
+    }
+
+    int? officialRankOf(Map<String, dynamic> row) {
+      final r = row['officialRank'];
+      if (r is num && r.toInt() > 0) return r.toInt();
+      return null;
+    }
+
+    // Sort canonically: officialRank (when published), regularScore DESC,
+    // lexicographic tieBreakerHistory DESC, then name.
     activeRows.sort((a, b) {
+      final oa = officialRankOf(a);
+      final ob = officialRankOf(b);
+      if (oa != null && ob != null && oa != ob) return oa.compareTo(ob);
       final regCompare = regularOf(b).compareTo(regularOf(a));
       if (regCompare != 0) return regCompare;
+      final histCompare = CanonicalRankingService.compareHistories(
+        historyOf(b),
+        historyOf(a),
+      );
+      if (histCompare != 0) return histCompare;
       final tbCompare = _scoreToInt(
         b['tieBreakerScore'],
       ).compareTo(_scoreToInt(a['tieBreakerScore']));
@@ -4203,22 +4300,32 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       );
     });
 
-    // Group ONLY consecutive rows with BOTH equal regularScore AND equal tieBreakerScore
+    // Group consecutive rows sharing the same canonical rank / bracket
     final List<_PodiumTierData> tiers = [];
     int currentRank = 1;
     int idx = 0;
     while (idx < activeRows.length) {
       final first = activeRows[idx];
+      final firstOfficial = officialRankOf(first);
       final firstReg = regularOf(first);
-      final firstTb = _scoreToInt(first['tieBreakerScore']);
+      final firstHist = historyOf(first);
       final firstDisplayScore = _scoreToInt(first['score']);
+      final assignedRank = firstOfficial ?? currentRank;
 
       final group = <Map<String, dynamic>>[first];
       int j = idx + 1;
       while (j < activeRows.length) {
         final next = activeRows[j];
-        if (regularOf(next) == firstReg &&
-            _scoreToInt(next['tieBreakerScore']) == firstTb) {
+        final nextOfficial = officialRankOf(next);
+        final bool sameGroup = (firstOfficial != null && nextOfficial != null)
+            ? nextOfficial == firstOfficial
+            : (regularOf(next) == firstReg &&
+                  CanonicalRankingService.compareHistories(
+                        historyOf(next),
+                        firstHist,
+                      ) ==
+                      0);
+        if (sameGroup) {
           group.add(next);
           j++;
         } else {
@@ -4228,15 +4335,17 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
 
       final isTied = group.length > 1;
       for (final item in group) {
-        item['rank'] = currentRank;
+        item['rank'] = assignedRank;
         item['isTied'] = isTied;
       }
-      tiers.add(_PodiumTierData(
-        rank: currentRank,
-        score: firstDisplayScore,
-        entries: group,
-        isTied: isTied,
-      ));
+      tiers.add(
+        _PodiumTierData(
+          rank: assignedRank,
+          score: firstDisplayScore,
+          entries: group,
+          isTied: isTied,
+        ),
+      );
       currentRank += group.length;
       idx = j;
     }
@@ -5001,34 +5110,27 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       }
     }
 
+    // Read per-level scores directly from scores/{uid} (readable by all signed-in
+    // contestants) instead of querying other contestants' private answers/{uid}/responses
+    // which firestore.rules denies.
     final uidLevelScores = <String, int>{};
-    await Future.wait(
-      allUids.map((uid) async {
-        try {
-          final responsesSnap = await sessionDoc.reference
-              .collection('answers')
-              .doc(uid)
-              .collection('responses')
-              .get();
-
-          int sum = 0;
-          for (final doc in responsesSnap.docs) {
-            final data = doc.data();
-            final lvl = _parseLeaderboardLevel(data['level']);
-            final isCorrect =
-                data['isCorrect'] == true ||
-                data['answerStatus']?.toString().toLowerCase() == 'correct';
-            if (lvl == selectedLevel && isCorrect) {
-              final pts = int.tryParse(data['points']?.toString() ?? '') ?? 1;
-              sum += pts;
-            }
-          }
-          uidLevelScores[uid] = sum;
-        } catch (_) {
-          uidLevelScores[uid] = 0;
-        }
-      }),
-    );
+    for (final doc in scoreDocs) {
+      final data = doc.data();
+      final uid = (data['uid']?.toString().trim().isNotEmpty == true)
+          ? data['uid'].toString().trim()
+          : doc.id;
+      int lvlScore = 0;
+      if (data['levelScores'] is Map) {
+        final ls = data['levelScores'] as Map;
+        final raw = ls['Level $selectedLevel'] ?? ls['$selectedLevel'];
+        lvlScore = _scoreToInt(raw);
+      }
+      final direct = _scoreToInt(
+        data['level${selectedLevel}Score'] ?? data['level_$selectedLevel'],
+      );
+      if (direct > lvlScore) lvlScore = direct;
+      uidLevelScores[uid] = lvlScore;
+    }
 
     final levelRows = <Map<String, dynamic>>[];
     for (final base in baseRows) {
@@ -5818,14 +5920,16 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     String photoUrl = '';
     for (final e in entries) {
       final p = (e['photoUrl'] ?? e['profileImageUrl'] ?? '').toString().trim();
-      if (p.isNotEmpty && (p.startsWith('http://') || p.startsWith('https://'))) {
+      if (p.isNotEmpty &&
+          (p.startsWith('http://') || p.startsWith('https://'))) {
         photoUrl = p;
         break;
       }
     }
 
-    final primaryEntry =
-        entries.isNotEmpty ? entries.first : <String, dynamic>{};
+    final primaryEntry = entries.isNotEmpty
+        ? entries.first
+        : <String, dynamic>{};
     final bool isTeam = primaryEntry['isTeam'] == true;
 
     if (photoUrl.isNotEmpty) {
@@ -5862,11 +5966,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     return Container(
       color: const Color(0xFFF1F5F9),
       child: Center(
-        child: Icon(
-          icon,
-          size: isFirst ? 28 : 24,
-          color: rankColor,
-        ),
+        child: Icon(icon, size: isFirst ? 28 : 24, color: rankColor),
       ),
     );
   }
@@ -5924,10 +6024,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (rows.isNotEmpty) ...[
-          _buildPodiumCard(
-            processed.tiers,
-            rankingsDeclared: rankingsDeclared,
-          ),
+          _buildPodiumCard(processed.tiers, rankingsDeclared: rankingsDeclared),
           const SizedBox(height: 16),
         ],
         Container(

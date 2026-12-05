@@ -16,6 +16,7 @@ import 'admin_leaderboard_screen.dart';
 import 'admin_sidebar.dart';
 import 'admin_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 
 // ============================================================================
 // TECHNOWIZ ADMIN REPORT & DOCUMENTATION CENTER
@@ -28,11 +29,7 @@ class AdminReportScreen extends StatefulWidget {
   final String? initialTab;
   final String? initialQuizCode;
 
-  const AdminReportScreen({
-    super.key,
-    this.initialTab,
-    this.initialQuizCode,
-  });
+  const AdminReportScreen({super.key, this.initialTab, this.initialQuizCode});
 
   @override
   State<AdminReportScreen> createState() => _AdminReportScreenState();
@@ -42,7 +39,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   String? selectedQuizCode;
-  String _selectedReportTab = 'rankings'; // 'rankings', 'scores', 'participants'
+  String _selectedReportTab =
+      'rankings'; // 'rankings', 'scores', 'participants'
   String _quizSearchQuery = '';
   String _participantSearchQuery = '';
 
@@ -96,8 +94,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       }
       if (widget.initialQuizCode == null &&
           prefs.containsKey(AdminNavPersistence.reportQuizCodeKey)) {
-        final savedCode =
-            prefs.getString(AdminNavPersistence.reportQuizCodeKey);
+        final savedCode = prefs.getString(
+          AdminNavPersistence.reportQuizCodeKey,
+        );
         if (savedCode != null && savedCode.isNotEmpty) {
           selectedQuizCode = savedCode;
         }
@@ -185,8 +184,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             .collection('quiz_sessions')
             .doc(selectedQuizCode!.trim())
             .set({
-          'certificateConfig': config.toMap(),
-        }, SetOptions(merge: true));
+              'certificateConfig': config.toMap(),
+            }, SetOptions(merge: true));
       }
     } catch (e) {
       debugPrint('Error saving certificate config: $e');
@@ -289,10 +288,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         await FirebaseFirestore.instance
             .collection('quiz_sessions')
             .doc(selectedQuizCode!.trim())
-            .set(
-          {'reportConfig': config.toMap()},
-          SetOptions(merge: true),
-        );
+            .set({'reportConfig': config.toMap()}, SetOptions(merge: true));
       }
     } catch (e) {
       debugPrint('Error saving report config: $e');
@@ -474,9 +470,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
     if (page == null || !mounted) return;
 
-    Navigator.of(context).pushReplacement(
-      adminPageRoute(page),
-    );
+    Navigator.of(context).pushReplacement(adminPageRoute(page));
   }
 
   Widget _adminDrawer() {
@@ -584,7 +578,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     }
   }
 
-  pw.Widget _buildPdfSignaturesRow(CertificateConfig config, PdfColor navyColor, String colorHex) {
+  pw.Widget _buildPdfSignaturesRow(
+    CertificateConfig config,
+    PdfColor navyColor,
+    String colorHex,
+  ) {
     final signatories = config.signatories;
     if (signatories.isEmpty) {
       return pw.SizedBox.shrink();
@@ -594,7 +592,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final double lineWidth = count == 1 ? 220 : (count == 2 ? 180 : 145);
 
     return pw.Row(
-      mainAxisAlignment: count == 1 ? pw.MainAxisAlignment.center : pw.MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: count == 1
+          ? pw.MainAxisAlignment.center
+          : pw.MainAxisAlignment.spaceBetween,
       crossAxisAlignment: pw.CrossAxisAlignment.end,
       children: [
         for (int i = 0; i < count; i++) ...[
@@ -666,7 +666,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final pdf = document ?? pw.Document();
     final config = customConfig ?? _certificateConfig;
 
-    final String dateString = quizDate.trim().isNotEmpty ? quizDate.trim() : _dateText();
+    final String dateString = quizDate.trim().isNotEmpty
+        ? quizDate.trim()
+        : _dateText();
 
     pw.MemoryImage? bsitLogoImage;
     try {
@@ -678,7 +680,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
     pw.MemoryImage? robotMascotImage;
     try {
-      final bytes = await rootBundle.load('assets/images/technowiz_cert_robot.png');
+      final bytes = await rootBundle.load(
+        'assets/images/technowiz_cert_robot.png',
+      );
       robotMascotImage = pw.MemoryImage(bytes.buffer.asUint8List());
     } catch (e) {
       debugPrint('Error loading technowiz_cert_robot asset: $e');
@@ -733,12 +737,30 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           : 'having actively participated and competed as an official ';
     }
 
-    final cornerTopLeftSvg = _getCertCornerTopLeftSvg(frameNavyHex, primaryColorHex);
-    final cornerTopRightSvg = _getCertCornerTopRightSvg(frameNavyHex, primaryColorHex);
-    final cornerBottomLeftSvg = _getCertCornerBottomLeftSvg(frameNavyHex, primaryColorHex);
-    final cornerBottomRightSvg = _getCertCornerBottomRightSvg(frameNavyHex, primaryColorHex);
-    final edgeTopBottomSvg = _getCertEdgeTopBottomSvg(frameNavyHex, primaryColorHex);
-    final edgeLeftRightSvg = _getCertEdgeLeftRightSvg(frameNavyHex, primaryColorHex);
+    final cornerTopLeftSvg = _getCertCornerTopLeftSvg(
+      frameNavyHex,
+      primaryColorHex,
+    );
+    final cornerTopRightSvg = _getCertCornerTopRightSvg(
+      frameNavyHex,
+      primaryColorHex,
+    );
+    final cornerBottomLeftSvg = _getCertCornerBottomLeftSvg(
+      frameNavyHex,
+      primaryColorHex,
+    );
+    final cornerBottomRightSvg = _getCertCornerBottomRightSvg(
+      frameNavyHex,
+      primaryColorHex,
+    );
+    final edgeTopBottomSvg = _getCertEdgeTopBottomSvg(
+      frameNavyHex,
+      primaryColorHex,
+    );
+    final edgeLeftRightSvg = _getCertEdgeLeftRightSvg(
+      frameNavyHex,
+      primaryColorHex,
+    );
 
     // Build list of recipients:
     // If team with members, each member receives their own personalized certificate with the team name!
@@ -756,16 +778,17 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     if (recipients.isEmpty) {
       final effective = teamName.trim().isNotEmpty
           ? teamName.trim()
-          : (contestantName.trim().isNotEmpty ? contestantName.trim() : 'Contestant');
-      recipients.add({
-        'name': effective,
-        'team': '',
-      });
+          : (contestantName.trim().isNotEmpty
+                ? contestantName.trim()
+                : 'Contestant');
+      recipients.add({'name': effective, 'team': ''});
     }
 
     for (final r in recipients) {
       final recipientName = r['name']!;
-      final teamSubtitle = r['team']!.isNotEmpty ? 'Member of Team: ${r['team']!}' : '';
+      final teamSubtitle = r['team']!.isNotEmpty
+          ? 'Member of Team: ${r['team']!}'
+          : '';
 
       pdf.addPage(
         pw.Page(
@@ -786,7 +809,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     child: pw.Container(
                       margin: const pw.EdgeInsets.all(6),
                       decoration: pw.BoxDecoration(
-                        border: pw.Border.all(color: primaryPdfColor, width: 1.2),
+                        border: pw.Border.all(
+                          color: primaryPdfColor,
+                          width: 1.2,
+                        ),
                       ),
                     ),
                   ),
@@ -795,22 +821,38 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   pw.Positioned(
                     top: 0,
                     left: 0,
-                    child: pw.SvgImage(svg: cornerTopLeftSvg, width: 70, height: 70),
+                    child: pw.SvgImage(
+                      svg: cornerTopLeftSvg,
+                      width: 70,
+                      height: 70,
+                    ),
                   ),
                   pw.Positioned(
                     top: 0,
                     right: 0,
-                    child: pw.SvgImage(svg: cornerTopRightSvg, width: 70, height: 70),
+                    child: pw.SvgImage(
+                      svg: cornerTopRightSvg,
+                      width: 70,
+                      height: 70,
+                    ),
                   ),
                   pw.Positioned(
                     bottom: 0,
                     left: 0,
-                    child: pw.SvgImage(svg: cornerBottomLeftSvg, width: 70, height: 70),
+                    child: pw.SvgImage(
+                      svg: cornerBottomLeftSvg,
+                      width: 70,
+                      height: 70,
+                    ),
                   ),
                   pw.Positioned(
                     bottom: 0,
                     right: 0,
-                    child: pw.SvgImage(svg: cornerBottomRightSvg, width: 70, height: 70),
+                    child: pw.SvgImage(
+                      svg: cornerBottomRightSvg,
+                      width: 70,
+                      height: 70,
+                    ),
                   ),
 
                   // Center Edge Ornaments
@@ -818,30 +860,57 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: pw.Center(child: pw.SvgImage(svg: edgeTopBottomSvg, width: 120, height: 14)),
+                    child: pw.Center(
+                      child: pw.SvgImage(
+                        svg: edgeTopBottomSvg,
+                        width: 120,
+                        height: 14,
+                      ),
+                    ),
                   ),
                   pw.Positioned(
                     bottom: 0,
                     left: 0,
                     right: 0,
-                    child: pw.Center(child: pw.SvgImage(svg: edgeTopBottomSvg, width: 120, height: 14)),
+                    child: pw.Center(
+                      child: pw.SvgImage(
+                        svg: edgeTopBottomSvg,
+                        width: 120,
+                        height: 14,
+                      ),
+                    ),
                   ),
                   pw.Positioned(
                     left: 0,
                     top: 0,
                     bottom: 0,
-                    child: pw.Center(child: pw.SvgImage(svg: edgeLeftRightSvg, width: 14, height: 120)),
+                    child: pw.Center(
+                      child: pw.SvgImage(
+                        svg: edgeLeftRightSvg,
+                        width: 14,
+                        height: 120,
+                      ),
+                    ),
                   ),
                   pw.Positioned(
                     right: 0,
                     top: 0,
                     bottom: 0,
-                    child: pw.Center(child: pw.SvgImage(svg: edgeLeftRightSvg, width: 14, height: 120)),
+                    child: pw.Center(
+                      child: pw.SvgImage(
+                        svg: edgeLeftRightSvg,
+                        width: 14,
+                        height: 120,
+                      ),
+                    ),
                   ),
 
                   // Center Certificate Content Body
                   pw.Padding(
-                    padding: const pw.EdgeInsets.symmetric(vertical: 20, horizontal: 36),
+                    padding: const pw.EdgeInsets.symmetric(
+                      vertical: 20,
+                      horizontal: 36,
+                    ),
                     child: pw.Column(
                       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: pw.CrossAxisAlignment.center,
@@ -856,7 +925,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                               width: 95,
                               child: pw.Center(
                                 child: bsitLogoImage != null
-                                    ? pw.Image(bsitLogoImage, width: 88, height: 88, fit: pw.BoxFit.contain)
+                                    ? pw.Image(
+                                        bsitLogoImage,
+                                        width: 88,
+                                        height: 88,
+                                        fit: pw.BoxFit.contain,
+                                      )
                                     : pw.Container(width: 88, height: 88),
                               ),
                             ),
@@ -865,11 +939,14 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                             pw.Expanded(
                               child: pw.Column(
                                 mainAxisSize: pw.MainAxisSize.min,
-                                crossAxisAlignment: pw.CrossAxisAlignment.center,
+                                crossAxisAlignment:
+                                    pw.CrossAxisAlignment.center,
                                 children: [
                                   pw.Text(
                                     config.universityName.trim().isNotEmpty
-                                        ? config.universityName.trim().toUpperCase()
+                                        ? config.universityName
+                                              .trim()
+                                              .toUpperCase()
                                         : 'CEBU TECHNOLOGICAL UNIVERSITY',
                                     textAlign: pw.TextAlign.center,
                                     style: pw.TextStyle(
@@ -895,7 +972,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                                   pw.SizedBox(height: 2),
                                   pw.Text(
                                     config.departmentName.trim().isNotEmpty
-                                        ? config.departmentName.trim().toUpperCase()
+                                        ? config.departmentName
+                                              .trim()
+                                              .toUpperCase()
                                         : 'BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY',
                                     textAlign: pw.TextAlign.center,
                                     style: pw.TextStyle(
@@ -914,7 +993,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                               width: 95,
                               child: pw.Center(
                                 child: robotMascotImage != null
-                                    ? pw.Image(robotMascotImage, width: 88, height: 88, fit: pw.BoxFit.contain)
+                                    ? pw.Image(
+                                        robotMascotImage,
+                                        width: 88,
+                                        height: 88,
+                                        fit: pw.BoxFit.contain,
+                                      )
                                     : pw.Container(width: 88, height: 88),
                               ),
                             ),
@@ -928,7 +1012,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                           children: [
                             pw.Text(
                               config.certificateWatermark.trim().isNotEmpty
-                                  ? config.certificateWatermark.trim().toUpperCase()
+                                  ? config.certificateWatermark
+                                        .trim()
+                                        .toUpperCase()
                                   : 'CERTIFICATE',
                               textAlign: pw.TextAlign.center,
                               style: pw.TextStyle(
@@ -1048,8 +1134,14 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
                         // Signatures: 3 Signatories with Scribbles & Lines
                         pw.Padding(
-                          padding: const pw.EdgeInsets.symmetric(horizontal: 20),
-                          child: _buildPdfSignaturesRow(config, navyPdfColor, frameNavyHex),
+                          padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
+                          child: _buildPdfSignaturesRow(
+                            config,
+                            navyPdfColor,
+                            frameNavyHex,
+                          ),
                         ),
                       ],
                     ),
@@ -1109,7 +1201,6 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     );
   }
 
-
   // =========================================================
   // OFFICIAL REPORT GENERATOR (PDF DOCUMENTATION EXPORT)
   // =========================================================
@@ -1138,11 +1229,14 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final topScore = rankings.isNotEmpty ? rankings.first.totalScore : 0;
     final averageScore = rankings.isNotEmpty
         ? (rankings.map((c) => c.totalScore).reduce((a, b) => a + b) /
-                rankings.length)
-            .toStringAsFixed(1)
+                  rankings.length)
+              .toStringAsFixed(1)
         : '0.0';
 
-    pw.Widget buildPdfHeader(pw.Context context, {required String sectionTitle}) {
+    pw.Widget buildPdfHeader(
+      pw.Context context, {
+      required String sectionTitle,
+    }) {
       return pw.Container(
         margin: const pw.EdgeInsets.only(bottom: 12),
         padding: const pw.EdgeInsets.only(bottom: 8),
@@ -1363,15 +1457,15 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         final meta = _getAdminLevelMeta(lvl, _currentQuizData);
         final lvlAvg = rankings.isNotEmpty
             ? (rankings
-                        .map((c) => _contestantScoreForLevel(c, lvl))
-                        .reduce((a, b) => a + b) /
-                    total)
-                .toStringAsFixed(1)
+                          .map((c) => _contestantScoreForLevel(c, lvl))
+                          .reduce((a, b) => a + b) /
+                      total)
+                  .toStringAsFixed(1)
             : '0.0';
         final lvlMax = rankings.isNotEmpty
             ? rankings
-                .map((c) => _contestantScoreForLevel(c, lvl))
-                .reduce((a, b) => a > b ? a : b)
+                  .map((c) => _contestantScoreForLevel(c, lvl))
+                  .reduce((a, b) => a > b ? a : b)
             : 0;
         final assessmentType = meta.questionType.isNotEmpty
             ? meta.questionType
@@ -1404,7 +1498,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               '$totalEliminated',
               '$topScore pts',
               '$averageScore pts',
-            ]
+            ],
           ],
           headerStyle: pw.TextStyle(
             fontSize: 9,
@@ -1419,7 +1513,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             fontSize: 9.5,
             fontWeight: pw.FontWeight.bold,
           ),
-          cellPadding: const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+          cellPadding: const pw.EdgeInsets.symmetric(
+            vertical: 6,
+            horizontal: 8,
+          ),
         ),
         pw.SizedBox(height: 18),
         pw.Text(
@@ -1450,14 +1547,16 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           cellStyle: const pw.TextStyle(fontSize: 8.5),
           cellAlignment: pw.Alignment.centerLeft,
           headerAlignment: pw.Alignment.centerLeft,
-          cellPadding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
+          cellPadding: const pw.EdgeInsets.symmetric(
+            vertical: 5,
+            horizontal: 6,
+          ),
         ),
       ];
     }
 
     List<pw.Widget> buildTable2Widgets() {
-      int regularScoreOf(ReportContestant c) =>
-          (c.totalScore - c.tieBreakerScore).clamp(0, c.totalScore);
+      int regularScoreOf(ReportContestant c) => c.totalScore;
 
       // Group active contestants by regular score to identify who tied.
       final Map<int, List<ReportContestant>> activeByRegScore = {};
@@ -1466,7 +1565,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         activeByRegScore.putIfAbsent(regularScoreOf(c), () => []).add(c);
       }
 
-      // Compute competition ranks and detect unresolved vs resolved ties.
+      // Use canonical competition ranks so exported PDF matches Final Tally & Winners Result 100%.
       final Map<String, int> rankByKey = {};
       final Set<String> unresolvedTieKeys = {};
       final Set<String> tiedGroupKeys = {};
@@ -1479,44 +1578,27 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         }
       }
 
-      int currentRank = 1;
-      int idx = 0;
-      while (idx < rankings.length) {
-        final c = rankings[idx];
+      final Map<int, List<ReportContestant>> byRank = {};
+      for (int i = 0; i < rankings.length; i++) {
+        final c = rankings[i];
         final key = c.id.isNotEmpty ? c.id : c.name;
-        if (c.isEliminated) {
-          rankByKey[key] = idx + 1;
-          idx++;
-          continue;
+        final int r = c.canonicalRank ?? (i + 1);
+        rankByKey[key] = r;
+        if (!c.isEliminated) {
+          byRank.putIfAbsent(r, () => []).add(c);
         }
-        final reg = regularScoreOf(c);
-        final tb = c.tieBreakerScore;
-        final sameGroup = <ReportContestant>[c];
-        int j = idx + 1;
-        while (j < rankings.length &&
-            !rankings[j].isEliminated &&
-            regularScoreOf(rankings[j]) == reg &&
-            rankings[j].tieBreakerScore == tb &&
-            rankings[j].wonTieBreaker == c.wonTieBreaker) {
-          sameGroup.add(rankings[j]);
-          j++;
-        }
-        for (final item in sameGroup) {
-          final k = item.id.isNotEmpty ? item.id : item.name;
-          rankByKey[k] = currentRank;
-          if (sameGroup.length > 1) {
-            unresolvedTieKeys.add(k);
+      }
+      for (final group in byRank.values) {
+        if (group.length > 1) {
+          for (final c in group) {
+            unresolvedTieKeys.add(c.id.isNotEmpty ? c.id : c.name);
           }
         }
-        currentRank += sameGroup.length;
-        idx = j;
       }
 
-      final bool hasTieBreakerOrTie = rankings.any(
-            (c) =>
-                c.didTieBreaker ||
-                c.wonTieBreaker ||
-                c.tieBreakerScore > 0,
+      final bool hasTieBreakerOrTie =
+          rankings.any(
+            (c) => c.didTieBreaker || c.wonTieBreaker || c.tieBreakerScore > 0,
           ) ||
           tiedGroupKeys.isNotEmpty;
 
@@ -1633,7 +1715,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               final key = c.id.isNotEmpty ? c.id : c.name;
               final rank = rankByKey[key] ?? (entry.key + 1);
               final bool isUnresolvedTie = unresolvedTieKeys.contains(key);
-              final bool wasInTie = tiedGroupKeys.contains(key) ||
+              final bool wasInTie =
+                  tiedGroupKeys.contains(key) ||
                   c.didTieBreaker ||
                   c.wonTieBreaker ||
                   c.tieBreakerScore > 0;
@@ -1691,7 +1774,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             cellStyle: const pw.TextStyle(fontSize: 7.8),
             cellAlignment: pw.Alignment.centerLeft,
             headerAlignment: pw.Alignment.centerLeft,
-            cellPadding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 5),
+            cellPadding: const pw.EdgeInsets.symmetric(
+              vertical: 4,
+              horizontal: 5,
+            ),
           ),
           if (tieSummaryLines.isNotEmpty) ...[
             pw.SizedBox(height: 12),
@@ -1763,12 +1849,15 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               final displayName = isTeam ? p.teamName : p.name;
               final memberList = p.members.isNotEmpty
                   ? p.members
-                  : (isTeam && p.name.isNotEmpty && p.name != p.teamName ? [p.name] : <String>[]);
+                  : (isTeam && p.name.isNotEmpty && p.name != p.teamName
+                        ? [p.name]
+                        : <String>[]);
               final effectiveSchool = p.school.isNotEmpty
                   ? p.school
                   : (_userSchoolCache[p.id]?.isNotEmpty == true
-                      ? _userSchoolCache[p.id]!
-                      : (_userNameSchoolCache[displayName.toLowerCase()] ?? '-'));
+                        ? _userSchoolCache[p.id]!
+                        : (_userNameSchoolCache[displayName.toLowerCase()] ??
+                              '-'));
               return [
                 '${entry.key + 1}',
                 displayName,
@@ -1781,9 +1870,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               fontWeight: pw.FontWeight.bold,
               color: PdfColors.white,
             ),
-            headerDecoration: const pw.BoxDecoration(
-              color: PdfColors.grey800,
-            ),
+            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey800),
             cellStyle: const pw.TextStyle(fontSize: 8),
             columnWidths: const {
               0: pw.FixedColumnWidth(26),
@@ -1791,7 +1878,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               2: pw.FlexColumnWidth(4.5),
               3: pw.FlexColumnWidth(3.5),
             },
-            cellPadding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+            cellPadding: const pw.EdgeInsets.symmetric(
+              vertical: 4,
+              horizontal: 6,
+            ),
           ),
       ];
     }
@@ -1802,7 +1892,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(32),
-          header: (context) => buildPdfHeader(context, sectionTitle: 'Score Summary & Statistics'),
+          header: (context) => buildPdfHeader(
+            context,
+            sectionTitle: 'Score Summary & Statistics',
+          ),
           footer: buildPdfFooter,
           build: (context) => [
             buildPdfEventInfoBox(),
@@ -1819,7 +1912,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(32),
-          header: (context) => buildPdfHeader(context, sectionTitle: 'Final Standings & Rankings'),
+          header: (context) => buildPdfHeader(
+            context,
+            sectionTitle: 'Final Standings & Rankings',
+          ),
           footer: buildPdfFooter,
           build: (context) => [
             buildPdfEventInfoBox(),
@@ -1836,7 +1932,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(32),
-          header: (context) => buildPdfHeader(context, sectionTitle: 'Contestant Records Directory'),
+          header: (context) => buildPdfHeader(
+            context,
+            sectionTitle: 'Contestant Records Directory',
+          ),
           footer: buildPdfFooter,
           build: (context) => [
             buildPdfEventInfoBox(),
@@ -1852,7 +1951,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(32),
-          header: (context) => buildPdfHeader(context, sectionTitle: 'Score Summary & Statistics'),
+          header: (context) => buildPdfHeader(
+            context,
+            sectionTitle: 'Score Summary & Statistics',
+          ),
           footer: buildPdfFooter,
           build: (context) => [
             buildPdfEventInfoBox(),
@@ -1868,7 +1970,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(32),
-          header: (context) => buildPdfHeader(context, sectionTitle: 'Final Standings & Rankings'),
+          header: (context) => buildPdfHeader(
+            context,
+            sectionTitle: 'Final Standings & Rankings',
+          ),
           footer: buildPdfFooter,
           build: (context) => [
             buildPdfEventInfoBox(),
@@ -1884,7 +1989,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(32),
-          header: (context) => buildPdfHeader(context, sectionTitle: 'Contestant Records Directory'),
+          header: (context) => buildPdfHeader(
+            context,
+            sectionTitle: 'Contestant Records Directory',
+          ),
           footer: buildPdfFooter,
           build: (context) => [
             buildPdfEventInfoBox(),
@@ -1898,10 +2006,14 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     }
 
     final docName = switch (section) {
-      ReportPrintSection.allSeparatePages => 'TechNoWiz_Official_Report_$quizCode.pdf',
-      ReportPrintSection.scoreSummaryOnly => 'TechNoWiz_Score_Summary_$quizCode.pdf',
-      ReportPrintSection.finalRankingsOnly => 'TechNoWiz_Final_Rankings_$quizCode.pdf',
-      ReportPrintSection.participantRecordsOnly => 'TechNoWiz_Contestant_Records_$quizCode.pdf',
+      ReportPrintSection.allSeparatePages =>
+        'TechNoWiz_Official_Report_$quizCode.pdf',
+      ReportPrintSection.scoreSummaryOnly =>
+        'TechNoWiz_Score_Summary_$quizCode.pdf',
+      ReportPrintSection.finalRankingsOnly =>
+        'TechNoWiz_Final_Rankings_$quizCode.pdf',
+      ReportPrintSection.participantRecordsOnly =>
+        'TechNoWiz_Contestant_Records_$quizCode.pdf',
     };
 
     await Printing.layoutPdf(
@@ -1954,9 +2066,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   List<String> _teamMembers(dynamic raw) {
     if (raw is List) {
       return raw
-          .map((e) => e is Map
-              ? (e['name'] ?? '').toString().trim()
-              : e.toString().trim())
+          .map(
+            (e) => e is Map
+                ? (e['name'] ?? '').toString().trim()
+                : e.toString().trim(),
+          )
           .where((e) => e.isNotEmpty)
           .toList();
     }
@@ -2005,70 +2119,67 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           .collection('responses')
           .get()
           .then((responsesSnap) {
-        if (!mounted) return;
-        final Map<int, int> userLevelScores = {};
-        int tbScoreCount = 0;
-        bool hasTbResponse = false;
+            if (!mounted) return;
+            final Map<int, int> userLevelScores = {};
+            int tbScoreCount = 0;
+            bool hasTbResponse = false;
 
-        for (final r in responsesSnap.docs) {
-          final rData = r.data();
-          final isCorrect = rData['isCorrect'] == true ||
-              (rData['answerStatus'] ?? '').toString().toLowerCase() ==
-                  'correct' ||
-              (rData['contestStatus'] ?? '').toString().toLowerCase() ==
-                  'approved';
-          final bool isTB = rData['isTieBreaker'] == true ||
-              r.id.startsWith('tb_') ||
-              (rData['level'] is num && (rData['level'] as num).toInt() == 0) ||
-              (rData['level']?.toString().toLowerCase().contains('tie') ?? false) ||
-              (rData['sessionLevel']?.toString().toLowerCase().contains('tie') ?? false) ||
-              (rData['questionType']?.toString().toLowerCase().contains('tie') ?? false);
-          if (isTB) {
-            // Strictly track tie-breaker separately (1 pt per correct answer)
-            // without adding to regular levels.
-            hasTbResponse = true;
-            if (isCorrect) {
-              tbScoreCount += 1;
+            for (final r in responsesSnap.docs) {
+              final rData = r.data();
+              final isCorrect =
+                  rData['isCorrect'] == true ||
+                  (rData['answerStatus'] ?? '').toString().toLowerCase() ==
+                      'correct' ||
+                  (rData['contestStatus'] ?? '').toString().toLowerCase() ==
+                      'approved';
+              final bool isTB =
+                  rData['isTieBreaker'] == true ||
+                  r.id.startsWith('tb_') ||
+                  (rData['level'] is num &&
+                      (rData['level'] as num).toInt() == 0) ||
+                  (rData['level']?.toString().toLowerCase().contains('tie') ??
+                      false) ||
+                  (rData['sessionLevel']?.toString().toLowerCase().contains(
+                        'tie',
+                      ) ??
+                      false) ||
+                  (rData['questionType']?.toString().toLowerCase().contains(
+                        'tie',
+                      ) ??
+                      false);
+              if (isTB) {
+                // Strictly track tie-breaker separately (1 pt per correct answer)
+                // without adding to regular levels.
+                hasTbResponse = true;
+                if (isCorrect) {
+                  tbScoreCount += 1;
+                }
+                continue;
+              }
+              final lvl = (rData['level'] as num?)?.toInt();
+              if (lvl == null || lvl <= 0) continue;
+              final pts = (rData['points'] as num?)?.toInt() ?? 0;
+              if (pts > 0 && isCorrect) {
+                userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
+              }
             }
-            continue;
-          }
-          final lvl = (rData['level'] as num?)?.toInt();
-          if (lvl == null || lvl <= 0) continue;
-          final pts = (rData['points'] as num?)?.toInt() ?? 0;
-          if (pts > 0 && isCorrect) {
-            userLevelScores[lvl] = (userLevelScores[lvl] ?? 0) + pts;
-          }
-        }
 
-        if (userLevelScores.isNotEmpty || hasTbResponse) {
-          setState(() {
-            if (userLevelScores.isNotEmpty) {
-              _levelScoresCache[uid] = userLevelScores;
+            if (userLevelScores.isNotEmpty || hasTbResponse) {
+              setState(() {
+                if (userLevelScores.isNotEmpty) {
+                  _levelScoresCache[uid] = userLevelScores;
+                }
+                if (hasTbResponse) {
+                  _tieBreakerParticipantUidsCache.add(uid);
+                  _tieBreakerScoresCache[uid] = tbScoreCount;
+                }
+              });
             }
-            if (hasTbResponse) {
-              _tieBreakerParticipantUidsCache.add(uid);
-              _tieBreakerScoresCache[uid] = tbScoreCount;
-            }
+          })
+          .catchError((_) {})
+          .whenComplete(() {
+            _syncingUids.remove(uid);
           });
-
-          final updateData = <String, dynamic>{};
-          for (final entry in userLevelScores.entries) {
-            updateData['level${entry.key}Score'] = entry.value;
-            updateData['levelScores.Level ${entry.key}'] = entry.value;
-          }
-          if (hasTbResponse && tbScoreCount > _toInt(data['tieBreakerScore'])) {
-            updateData['tieBreakerScore'] = tbScoreCount;
-            updateData['tie_breaker_score'] = tbScoreCount;
-          }
-          if (updateData.isNotEmpty) {
-            doc.reference
-                .set(updateData, SetOptions(merge: true))
-                .catchError((_) {});
-          }
-        }
-      }).catchError((_) {}).whenComplete(() {
-        _syncingUids.remove(uid);
-      });
     }
   }
 
@@ -2080,7 +2191,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     if (uids.isEmpty) return;
 
     for (final uid in uids) {
-      if (uid.isEmpty || _checkedSchoolUids.contains(uid) || _syncingSchoolUids.contains(uid)) continue;
+      if (uid.isEmpty ||
+          _checkedSchoolUids.contains(uid) ||
+          _syncingSchoolUids.contains(uid))
+        continue;
       _syncingSchoolUids.add(uid);
       _checkedSchoolUids.add(uid);
 
@@ -2089,38 +2203,44 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           .doc(uid)
           .get()
           .then((userSnap) {
-        if (!mounted) return;
-        if (userSnap.exists) {
-          final uData = userSnap.data() ?? {};
-          final school = (uData['schoolName'] ??
-                  uData['school'] ??
-                  uData['address'] ??
-                  uData['institution'] ??
-                  uData['campus'] ??
-                  uData['collegeDepartment'] ??
-                  '')
-              .toString()
-              .trim();
-          final name = (uData['displayName'] ??
-                  uData['name'] ??
-                  uData['fullName'] ??
-                  '')
-              .toString()
-              .trim();
+            if (!mounted) return;
+            if (userSnap.exists) {
+              final uData = userSnap.data() ?? {};
+              final school =
+                  (uData['schoolName'] ??
+                          uData['school'] ??
+                          uData['address'] ??
+                          uData['institution'] ??
+                          uData['campus'] ??
+                          uData['collegeDepartment'] ??
+                          '')
+                      .toString()
+                      .trim();
+              final name =
+                  (uData['displayName'] ??
+                          uData['name'] ??
+                          uData['fullName'] ??
+                          '')
+                      .toString()
+                      .trim();
 
-          if (name.isNotEmpty && school.isNotEmpty && school.toLowerCase() != 'not yet set') {
-            _userNameSchoolCache[name.toLowerCase()] = school;
-          }
+              if (name.isNotEmpty &&
+                  school.isNotEmpty &&
+                  school.toLowerCase() != 'not yet set') {
+                _userNameSchoolCache[name.toLowerCase()] = school;
+              }
 
-          if (school.isNotEmpty && school.toLowerCase() != 'not yet set') {
-            setState(() {
-              _userSchoolCache[uid] = school;
-            });
-          }
-        }
-      }).catchError((_) {}).whenComplete(() {
-        _syncingSchoolUids.remove(uid);
-      });
+              if (school.isNotEmpty && school.toLowerCase() != 'not yet set') {
+                setState(() {
+                  _userSchoolCache[uid] = school;
+                });
+              }
+            }
+          })
+          .catchError((_) {})
+          .whenComplete(() {
+            _syncingSchoolUids.remove(uid);
+          });
     }
   }
 
@@ -2138,12 +2258,13 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final rawTieUids = quizData['tieBreakerContestantUids'];
     final Set<String> sessionTieUids = rawTieUids is List
         ? rawTieUids
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toSet()
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toSet()
         : <String>{};
-    final String sessionTieWinnerUid =
-        (quizData['tieBreakerWinnerUid'] ?? '').toString().trim();
+    final String sessionTieWinnerUid = (quizData['tieBreakerWinnerUid'] ?? '')
+        .toString()
+        .trim();
 
     // 1. Join Requests
     for (final doc in requestDocs) {
@@ -2151,25 +2272,27 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       final status = (d['status'] ?? '').toString().toLowerCase();
       if (status == 'rejected' || status == 'denied') continue;
 
-      final name = (d['displayName'] ?? d['name'] ?? d['fullName'] ?? 'Contestant')
-          .toString()
-          .trim();
+      final name =
+          (d['displayName'] ?? d['name'] ?? d['fullName'] ?? 'Contestant')
+              .toString()
+              .trim();
       final team = (d['teamName'] ?? '').toString().trim();
       final members = _teamMembers(d['teamMembers'] ?? d['members']);
       final uid = (d['uid'] ?? doc.id).toString().trim();
-      final school = (d['school'] ??
-              d['schoolName'] ??
-              d['address'] ??
-              d['institution'] ??
-              d['campus'] ??
-              d['collegeDepartment'] ??
-              _userSchoolCache[uid] ??
-              _userSchoolCache[doc.id] ??
-              _userNameSchoolCache[name.toLowerCase()] ??
-              _userNameSchoolCache[team.toLowerCase()] ??
-              '')
-          .toString()
-          .trim();
+      final school =
+          (d['school'] ??
+                  d['schoolName'] ??
+                  d['address'] ??
+                  d['institution'] ??
+                  d['campus'] ??
+                  d['collegeDepartment'] ??
+                  _userSchoolCache[uid] ??
+                  _userSchoolCache[doc.id] ??
+                  _userNameSchoolCache[name.toLowerCase()] ??
+                  _userNameSchoolCache[team.toLowerCase()] ??
+                  '')
+              .toString()
+              .trim();
       final isElim = status == 'eliminated' || d['isEliminated'] == true;
 
       DateTime? regTime;
@@ -2199,33 +2322,38 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       final team = (d['teamName'] ?? '').toString().trim();
       final members = _teamMembers(d['teamMembers'] ?? d['members']);
       final uid = (d['uid'] ?? doc.id).toString().trim();
-      final school = (d['school'] ??
-              d['schoolName'] ??
-              d['address'] ??
-              d['institution'] ??
-              d['campus'] ??
-              d['collegeDepartment'] ??
-              _userSchoolCache[uid] ??
-              _userSchoolCache[doc.id] ??
-              _userNameSchoolCache[name.toLowerCase()] ??
-              _userNameSchoolCache[team.toLowerCase()] ??
-              '')
-          .toString()
-          .trim();
-      final isElim = (d['status'] ?? '').toString().toLowerCase() == 'eliminated' ||
-          d['isEliminated'] == true;
-
-      final existing = map[doc.id];
-      final mergedMembers = {...existing?.members ?? <String>[], ...members}.toList();
-      final effectiveSchool = school.isNotEmpty
-          ? school
-          : ((existing?.school.isNotEmpty ?? false)
-              ? existing!.school
-              : (_userSchoolCache[uid] ??
+      final school =
+          (d['school'] ??
+                  d['schoolName'] ??
+                  d['address'] ??
+                  d['institution'] ??
+                  d['campus'] ??
+                  d['collegeDepartment'] ??
+                  _userSchoolCache[uid] ??
                   _userSchoolCache[doc.id] ??
                   _userNameSchoolCache[name.toLowerCase()] ??
                   _userNameSchoolCache[team.toLowerCase()] ??
-                  ''));
+                  '')
+              .toString()
+              .trim();
+      final isElim =
+          (d['status'] ?? '').toString().toLowerCase() == 'eliminated' ||
+          d['isEliminated'] == true;
+
+      final existing = map[doc.id];
+      final mergedMembers = {
+        ...existing?.members ?? <String>[],
+        ...members,
+      }.toList();
+      final effectiveSchool = school.isNotEmpty
+          ? school
+          : ((existing?.school.isNotEmpty ?? false)
+                ? existing!.school
+                : (_userSchoolCache[uid] ??
+                      _userSchoolCache[doc.id] ??
+                      _userNameSchoolCache[name.toLowerCase()] ??
+                      _userNameSchoolCache[team.toLowerCase()] ??
+                      ''));
       map[doc.id] = ReportContestant(
         id: doc.id,
         name: name.isNotEmpty ? name : (existing?.name ?? 'Contestant'),
@@ -2248,20 +2376,22 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           .trim();
       final team = (d['teamName'] ?? '').toString().trim();
       final members = _teamMembers(d['teamMembers'] ?? d['members']);
-      final school = (d['school'] ??
-              d['schoolName'] ??
-              d['address'] ??
-              d['institution'] ??
-              d['campus'] ??
-              d['collegeDepartment'] ??
-              _userSchoolCache[uid] ??
-              _userSchoolCache[doc.id] ??
-              _userNameSchoolCache[name.toLowerCase()] ??
-              _userNameSchoolCache[team.toLowerCase()] ??
-              '')
-          .toString()
-          .trim();
-      final isElim = (d['status'] ?? '').toString().toLowerCase() == 'eliminated' ||
+      final school =
+          (d['school'] ??
+                  d['schoolName'] ??
+                  d['address'] ??
+                  d['institution'] ??
+                  d['campus'] ??
+                  d['collegeDepartment'] ??
+                  _userSchoolCache[uid] ??
+                  _userSchoolCache[doc.id] ??
+                  _userNameSchoolCache[name.toLowerCase()] ??
+                  _userNameSchoolCache[team.toLowerCase()] ??
+                  '')
+              .toString()
+              .trim();
+      final isElim =
+          (d['status'] ?? '').toString().toLowerCase() == 'eliminated' ||
           d['isEliminated'] == true ||
           d['eliminated'] == true;
 
@@ -2290,7 +2420,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
       for (final entry in d.entries) {
         final k = entry.key;
-        final match = RegExp(r'^level[_\s]*(\d+)(?:Score)?$', caseSensitive: false).firstMatch(k);
+        final match = RegExp(
+          r'^level[_\s]*(\d+)(?:Score)?$',
+          caseSensitive: false,
+        ).firstMatch(k);
         if (match != null) {
           final lvlNum = int.tryParse(match.group(1)!);
           if (lvlNum != null && !extractedLevels.containsKey(lvlNum)) {
@@ -2307,7 +2440,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       extractedLevels[3] = l3;
 
       final existing = map[uid];
-      final sumLevels = extractedLevels.values.fold<int>(0, (acc, pts) => acc + pts);
+      final sumLevels = extractedLevels.values.fold<int>(
+        0,
+        (acc, pts) => acc + pts,
+      );
       final tieBreakerFromDoc = _toInt(
         d['tieBreakerScore'] ??
             d['tie_breaker_score'] ??
@@ -2334,21 +2470,30 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         existing?.tieBreakerScore ?? 0,
       ].reduce((a, b) => a > b ? a : b);
 
-      int finalTotal = 0;
-      if (sumLevels > 0) {
-        finalTotal = sumLevels + effectiveTb;
-      } else {
-        finalTotal = total > effectiveTb ? total : (total + effectiveTb);
-        if (finalTotal > 0 && effectiveTb == 0) extractedLevels[1] = finalTotal;
+      final storedRegular = _toInt(d['regularScore'] ?? -1);
+      final int finalTotal = sumLevels > 0
+          ? sumLevels
+          : (storedRegular >= 0 ? storedRegular : total);
+      if (sumLevels == 0 && finalTotal > 0 && extractedLevels[1] == 0) {
+        extractedLevels[1] = finalTotal;
       }
 
-      if (effectiveTb <= 0 && finalTotal > sumLevels && sumLevels > 0) {
-        effectiveTb = finalTotal - sumLevels;
-      }
+      final sessionHistories = CanonicalRankingService.parseSessionHistories(
+        quizData['tieBreakerHistories'],
+      );
+      final tbHistory =
+          sessionHistories[uid] ??
+          CanonicalRankingService.parseHistory(
+            d['tieBreakerHistory'],
+            fallbackTieBreakerScore: effectiveTb,
+            fallbackWonTieBreaker: d['tieBreakerWon'] == true,
+          );
 
-      final bool didTb = sessionTieUids.contains(uid) ||
+      final bool didTb =
+          sessionTieUids.contains(uid) ||
           _tieBreakerParticipantUidsCache.contains(uid) ||
           effectiveTb > 0 ||
+          tbHistory.isNotEmpty ||
           d['tieBreakerWon'] == true ||
           d['tieBreakerResolved'] == true;
       final bool explicitWonTb =
@@ -2356,19 +2501,23 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           d['tieBreakerWon'] == true;
 
       int timeMs = 0;
-      final rawTime = d['lastSubmissionTime'] ?? d['updatedAt'] ?? d['answeredAt'];
+      final rawTime =
+          d['lastSubmissionTime'] ?? d['updatedAt'] ?? d['answeredAt'];
       if (rawTime is Timestamp) timeMs = rawTime.millisecondsSinceEpoch;
 
-      final mergedMembers = {...existing?.members ?? <String>[], ...members}.toList();
+      final mergedMembers = {
+        ...existing?.members ?? <String>[],
+        ...members,
+      }.toList();
       final effectiveSchool = school.isNotEmpty
           ? school
           : ((existing?.school.isNotEmpty ?? false)
-              ? existing!.school
-              : (_userSchoolCache[uid] ??
-                  _userSchoolCache[doc.id] ??
-                  _userNameSchoolCache[name.toLowerCase()] ??
-                  _userNameSchoolCache[team.toLowerCase()] ??
-                  ''));
+                ? existing!.school
+                : (_userSchoolCache[uid] ??
+                      _userSchoolCache[doc.id] ??
+                      _userNameSchoolCache[name.toLowerCase()] ??
+                      _userNameSchoolCache[team.toLowerCase()] ??
+                      ''));
       map[uid] = ReportContestant(
         id: uid,
         name: name.isNotEmpty ? name : (existing?.name ?? 'Contestant'),
@@ -2381,92 +2530,84 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         level3Score: l3,
         levelScores: extractedLevels,
         tieBreakerScore: effectiveTb,
+        tieBreakerHistory: tbHistory,
         didTieBreaker: didTb,
         wonTieBreaker: explicitWonTb,
         isEliminated: isElim || (existing?.isEliminated ?? false),
-        eliminatedLevel: d['eliminatedLevel'] != null ? _toInt(d['eliminatedLevel']) : null,
+        eliminatedLevel: d['eliminatedLevel'] != null
+            ? _toInt(d['eliminatedLevel'])
+            : null,
         status: (d['status'] ?? existing?.status ?? 'active').toString(),
         submissionTimeMs: timeMs,
         registeredAt: existing?.registeredAt,
       );
     }
 
-    final list = map.values.toList();
+    final rawList = map.values.toList();
+    final officialRanks = CanonicalRankingService.parseOfficialRanks(
+      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
+    );
+    final sharedBrackets = CanonicalRankingService.parseSharedBrackets(
+      quizData['sharedTieBrackets'],
+    );
+    final canonical = CanonicalRankingService.computeRankings(
+      rawList
+          .map(
+            (c) => CanonicalRankInput(
+              uid: c.id,
+              name: c.teamName.isNotEmpty ? c.teamName : c.name,
+              regularScore: c.totalScore,
+              isEliminated: c.isEliminated,
+              tieBreakerScore: c.tieBreakerScore,
+              tieBreakerHistory: c.tieBreakerHistory,
+            ),
+          )
+          .toList(),
+      officialFinalRanks: officialRanks,
+      sharedTieBrackets: sharedBrackets,
+    );
+    final byUid = {for (final r in canonical) r.uid: r};
 
-    // Auto-detect tie-breaker winner for any regular-score group that played
-    // a tie breaker when an explicit tieBreakerWon flag wasn't saved yet.
-    final Map<int, List<int>> tbGroupsByRegScore = {};
-    for (int i = 0; i < list.length; i++) {
-      final c = list[i];
-      if (!c.didTieBreaker || c.isEliminated) continue;
-      final reg = (c.totalScore - c.tieBreakerScore).clamp(0, c.totalScore);
-      tbGroupsByRegScore.putIfAbsent(reg, () => []).add(i);
-    }
-    for (final indices in tbGroupsByRegScore.values) {
-      final bool alreadyHasWinner = indices.any((i) => list[i].wonTieBreaker);
-      if (alreadyHasWinner) continue;
-      int bestTb = 0;
-      int? winnerIdx;
-      bool unique = false;
-      for (final i in indices) {
-        final tb = list[i].tieBreakerScore;
-        if (tb > bestTb) {
-          bestTb = tb;
-          winnerIdx = i;
-          unique = true;
-        } else if (tb == bestTb && tb > 0) {
-          unique = false;
-        }
-      }
-      if (winnerIdx != null && unique && bestTb > 0) {
-        final w = list[winnerIdx];
-        list[winnerIdx] = ReportContestant(
-          id: w.id,
-          name: w.name,
-          teamName: w.teamName,
-          members: w.members,
-          school: w.school,
-          totalScore: w.totalScore,
-          level1Score: w.level1Score,
-          level2Score: w.level2Score,
-          level3Score: w.level3Score,
-          levelScores: w.levelScores,
-          tieBreakerScore: w.tieBreakerScore,
-          didTieBreaker: true,
-          wonTieBreaker: true,
-          isEliminated: w.isEliminated,
-          eliminatedLevel: w.eliminatedLevel,
-          status: w.status,
-          submissionTimeMs: w.submissionTimeMs,
-          registeredAt: w.registeredAt,
-        );
-      }
-    }
+    final list = rawList.map((c) {
+      final cr = byUid[c.id];
+      return ReportContestant(
+        id: c.id,
+        name: c.name,
+        teamName: c.teamName,
+        members: c.members,
+        school: c.school,
+        totalScore: c.totalScore,
+        level1Score: c.level1Score,
+        level2Score: c.level2Score,
+        level3Score: c.level3Score,
+        levelScores: c.levelScores,
+        tieBreakerScore: c.tieBreakerScore,
+        tieBreakerHistory: c.tieBreakerHistory,
+        canonicalRank: cr?.rank,
+        didTieBreaker: c.didTieBreaker,
+        wonTieBreaker: c.wonTieBreaker,
+        isEliminated: c.isEliminated,
+        eliminatedLevel: c.eliminatedLevel,
+        status: c.status,
+        submissionTimeMs: c.submissionTimeMs,
+        registeredAt: c.registeredAt,
+      );
+    }).toList();
 
-    // Accurate Sorting:
-    // 1. Active above eliminated
-    // 2. Highest regular-level score first (excludes tie-breaker so locked higher ranks stay locked)
-    // 3. Highest tie-breaker score (breaks ties only within the same regular score)
-    // 4. Explicit tie-breaker winner above non-winner in the same regular score
-    // 5. Earliest submission time (speed tiebreaker)
-    // 6. Alphabetical name
     list.sort((a, b) {
       if (a.isEliminated != b.isEliminated) {
         return a.isEliminated ? 1 : -1;
       }
-      final regA = (a.totalScore - a.tieBreakerScore).clamp(0, a.totalScore);
-      final regB = (b.totalScore - b.tieBreakerScore).clamp(0, b.totalScore);
-      final r = regB.compareTo(regA);
+      final ra = a.canonicalRank ?? 999999;
+      final rb = b.canonicalRank ?? 999999;
+      if (ra != rb) return ra.compareTo(rb);
+      final r = b.totalScore.compareTo(a.totalScore);
       if (r != 0) return r;
-      final tb = b.tieBreakerScore.compareTo(a.tieBreakerScore);
-      if (tb != 0) return tb;
-      if (a.wonTieBreaker != b.wonTieBreaker) {
-        return a.wonTieBreaker ? -1 : 1;
-      }
-      if (a.submissionTimeMs > 0 && b.submissionTimeMs > 0) {
-        final t = a.submissionTimeMs.compareTo(b.submissionTimeMs);
-        if (t != 0) return t;
-      }
+      final hc = CanonicalRankingService.compareHistories(
+        b.tieBreakerHistory,
+        a.tieBreakerHistory,
+      );
+      if (hc != 0) return hc;
       return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
 
@@ -2554,8 +2695,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                             color: AdminThemeColors.pillBg,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: AdminThemeColors.primary
-                                  .withValues(alpha: 0.22),
+                              color: AdminThemeColors.primary.withValues(
+                                alpha: 0.22,
+                              ),
                               width: 1,
                             ),
                           ),
@@ -2637,7 +2779,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
               if (sessionSnap.hasError) {
                 return Center(
-                  child: Text('Error loading quiz sessions: ${sessionSnap.error}'),
+                  child: Text(
+                    'Error loading quiz sessions: ${sessionSnap.error}',
+                  ),
                 );
               }
 
@@ -2646,7 +2790,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               // Filter quizzes
               final filteredQuizzes = allQuizzes.where((doc) {
                 final d = doc.data();
-                final title = (d['title'] ?? d['quizName'] ?? '').toString().toLowerCase();
+                final title = (d['title'] ?? d['quizName'] ?? '')
+                    .toString()
+                    .toLowerCase();
                 final code = (d['quizCode'] ?? doc.id).toString().toLowerCase();
 
                 if (_quizSearchQuery.isNotEmpty) {
@@ -2660,7 +2806,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               QueryDocumentSnapshot<Map<String, dynamic>>? currentQuizDoc;
               if (selectedQuizCode != null && selectedQuizCode!.isNotEmpty) {
                 for (final doc in allQuizzes) {
-                  final code = (doc.data()['quizCode'] ?? doc.id).toString().trim();
+                  final code = (doc.data()['quizCode'] ?? doc.id)
+                      .toString()
+                      .trim();
                   if (code == selectedQuizCode || doc.id == selectedQuizCode) {
                     currentQuizDoc = doc;
                     break;
@@ -2671,7 +2819,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               // Default to first completed quiz or first active quiz if none selected
               if (currentQuizDoc == null && allQuizzes.isNotEmpty) {
                 currentQuizDoc = allQuizzes.first;
-                selectedQuizCode = (currentQuizDoc.data()['quizCode'] ?? currentQuizDoc.id).toString();
+                selectedQuizCode =
+                    (currentQuizDoc.data()['quizCode'] ?? currentQuizDoc.id)
+                        .toString();
               }
 
               return SingleChildScrollView(
@@ -2680,7 +2830,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Quiz Selector Header Card
-                    _buildQuizSelectorCard(allQuizzes, filteredQuizzes, currentQuizDoc),
+                    _buildQuizSelectorCard(
+                      allQuizzes,
+                      filteredQuizzes,
+                      currentQuizDoc,
+                    ),
                     const SizedBox(height: 16),
 
                     if (currentQuizDoc != null) ...[
@@ -2748,9 +2902,18 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> allQuizzes, {
     required bool isFullWidth,
   }) {
-    final validCode = allQuizzes.any((d) => (d.data()['quizCode'] ?? d.id).toString().trim() == selectedQuizCode)
+    final validCode =
+        allQuizzes.any(
+          (d) =>
+              (d.data()['quizCode'] ?? d.id).toString().trim() ==
+              selectedQuizCode,
+        )
         ? selectedQuizCode
-        : (allQuizzes.isNotEmpty ? (allQuizzes.first.data()['quizCode'] ?? allQuizzes.first.id).toString().trim() : null);
+        : (allQuizzes.isNotEmpty
+              ? (allQuizzes.first.data()['quizCode'] ?? allQuizzes.first.id)
+                    .toString()
+                    .trim()
+              : null);
 
     return Container(
       height: 38,
@@ -2772,7 +2935,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           dropdownColor: Colors.white,
           items: allQuizzes.map((doc) {
             final code = (doc.data()['quizCode'] ?? doc.id).toString().trim();
-            final title = (doc.data()['title'] ?? doc.data()['quizName'] ?? 'Quiz').toString().trim();
+            final title =
+                (doc.data()['title'] ?? doc.data()['quizName'] ?? 'Quiz')
+                    .toString()
+                    .trim();
             return DropdownMenuItem<String>(
               value: code,
               child: Text(
@@ -2885,9 +3051,13 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   ) {
     final data = quizDoc.data();
     final quizCode = (data['quizCode'] ?? quizDoc.id).toString().trim();
-    final quizTitle = (data['title'] ?? data['quizName'] ?? 'TechNoWiz Quiz').toString().trim();
+    final quizTitle = (data['title'] ?? data['quizName'] ?? 'TechNoWiz Quiz')
+        .toString()
+        .trim();
     final status = (data['status'] ?? 'Active').toString().trim();
-    final isFinished = status.toLowerCase() == 'finished' || status.toLowerCase() == 'completed';
+    final isFinished =
+        status.toLowerCase() == 'finished' ||
+        status.toLowerCase() == 'completed';
     final quizDate = _formatDateValue(data['date'] ?? data['quizDate']);
     final location = (data['location'] ?? data['venue'] ?? '').toString();
 
@@ -2912,12 +3082,16 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   .collection('participants')
                   .snapshots(),
               builder: (context, participantSnap) {
-                if ((requestSnap.connectionState == ConnectionState.waiting && !requestSnap.hasData) ||
-                    (scoreSnap.connectionState == ConnectionState.waiting && !scoreSnap.hasData)) {
+                if ((requestSnap.connectionState == ConnectionState.waiting &&
+                        !requestSnap.hasData) ||
+                    (scoreSnap.connectionState == ConnectionState.waiting &&
+                        !scoreSnap.hasData)) {
                   return const Center(
                     child: Padding(
                       padding: EdgeInsets.all(28),
-                      child: CircularProgressIndicator(color: AdminThemeColors.primary),
+                      child: CircularProgressIndicator(
+                        color: AdminThemeColors.primary,
+                      ),
                     ),
                   );
                 }
@@ -2948,7 +3122,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
                 // Participants roster
                 final participants = [...contestants];
-                participants.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+                participants.sort(
+                  (a, b) =>
+                      a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+                );
 
                 _currentQuizTitle = quizTitle;
                 _currentQuizData = data;
@@ -2975,7 +3152,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     const SizedBox(height: 16),
 
                     // Three Objective #4 Navigation Tabs
-                    _buildReportSegmentedTabs(contestants.length, participants.length),
+                    _buildReportSegmentedTabs(
+                      contestants.length,
+                      participants.length,
+                    ),
                     const SizedBox(height: 14),
 
                     // Active Tab View Content
@@ -3061,14 +3241,21 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.description_rounded, color: Colors.white, size: 13),
+                      const Icon(
+                        Icons.description_rounded,
+                        color: Colors.white,
+                        size: 13,
+                      ),
                       const SizedBox(width: 5),
                       Text(
                         'OFFICIAL REPORT',
@@ -3084,7 +3271,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: isFinished
                         ? const Color(0xFF10B981).withValues(alpha: 0.3)
@@ -3146,9 +3336,17 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: AdminThemeColors.primaryDark,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -3160,10 +3358,20 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   label: const Text('Print Certificates'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.4)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.4),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11.5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -3172,10 +3380,20 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   label: const Text('Manage Certificate'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.4)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.4),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11.5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
                   ),
                 ),
               ],
@@ -3192,9 +3410,24 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
   Widget _buildReportSegmentedTabs(int rankingCount, int participantCount) {
     final tabs = [
-      {'key': 'rankings', 'label': 'Final Rankings', 'icon': Icons.emoji_events_rounded, 'count': rankingCount},
-      {'key': 'scores', 'label': 'Score Summaries', 'icon': Icons.bar_chart_rounded, 'count': null},
-      {'key': 'participants', 'label': 'Contestant Records', 'icon': Icons.people_alt_rounded, 'count': participantCount},
+      {
+        'key': 'rankings',
+        'label': 'Final Rankings',
+        'icon': Icons.emoji_events_rounded,
+        'count': rankingCount,
+      },
+      {
+        'key': 'scores',
+        'label': 'Score Summaries',
+        'icon': Icons.bar_chart_rounded,
+        'count': null,
+      },
+      {
+        'key': 'participants',
+        'label': 'Contestant Records',
+        'icon': Icons.people_alt_rounded,
+        'count': participantCount,
+      },
     ];
 
     return Container(
@@ -3224,11 +3457,17 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               borderRadius: BorderRadius.circular(11),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 4,
+                ),
                 decoration: BoxDecoration(
                   gradient: isSelected
                       ? const LinearGradient(
-                          colors: [AdminThemeColors.primary, AdminThemeColors.primaryDark],
+                          colors: [
+                            AdminThemeColors.primary,
+                            AdminThemeColors.primaryDark,
+                          ],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         )
@@ -3241,7 +3480,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     Icon(
                       t['icon'] as IconData,
                       size: 16,
-                      color: isSelected ? Colors.white : AdminThemeColors.textMuted,
+                      color: isSelected
+                          ? Colors.white
+                          : AdminThemeColors.textMuted,
                     ),
                     const SizedBox(height: 3),
                     FittedBox(
@@ -3251,8 +3492,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                         maxLines: 1,
                         style: TextStyle(
                           fontSize: 10.5,
-                          fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                          color: isSelected ? Colors.white : AdminThemeColors.textPrimary,
+                          fontWeight: isSelected
+                              ? FontWeight.w900
+                              : FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white
+                              : AdminThemeColors.textPrimary,
                         ),
                       ),
                     ),
@@ -3283,7 +3528,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       return _buildEmptySection(
         icon: Icons.emoji_events_outlined,
         title: 'No Final Rankings Yet',
-        subtitle: 'Rankings will appear here as contestants participate and score points.',
+        subtitle:
+            'Rankings will appear here as contestants participate and score points.',
       );
     }
 
@@ -3378,8 +3624,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           physics: const NeverScrollableScrollPhysics(),
           itemCount: contestants.length,
           itemBuilder: (context, index) {
-            final rank = index + 1;
             final c = contestants[index];
+            final rank = c.canonicalRank ?? (index + 1);
             return _buildRankRowCard(rank, c, quizTitle);
           },
         ),
@@ -3442,7 +3688,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Text(
-              contestant.teamName.isNotEmpty ? contestant.teamName : contestant.name,
+              contestant.teamName.isNotEmpty
+                  ? contestant.teamName
+                  : contestant.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -3486,11 +3734,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 child: Text(
                   contestant.wonTieBreaker
                       ? (contestant.tieBreakerScore > 0
-                          ? 'TB WINNER (+${contestant.tieBreakerScore})'
-                          : 'TB WINNER')
+                            ? 'TB WINNER (+${contestant.tieBreakerScore})'
+                            : 'TB WINNER')
                       : (contestant.tieBreakerScore > 0
-                          ? 'TIE BREAKER (+${contestant.tieBreakerScore})'
-                          : 'TIE BREAKER'),
+                            ? 'TIE BREAKER (+${contestant.tieBreakerScore})'
+                            : 'TIE BREAKER'),
                   style: TextStyle(
                     fontSize: 7.5,
                     fontWeight: FontWeight.w900,
@@ -3514,8 +3762,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final displayName = isTeam ? c.teamName : c.name;
     final memberList = c.members.isNotEmpty
         ? c.members
-        : (isTeam && c.name.isNotEmpty && c.name != c.teamName ? [c.name] : <String>[]);
-    final membersText = memberList.isNotEmpty ? 'Members: ${memberList.join(', ')}' : '';
+        : (isTeam && c.name.isNotEmpty && c.name != c.teamName
+              ? [c.name]
+              : <String>[]);
+    final membersText = memberList.isNotEmpty
+        ? 'Members: ${memberList.join(', ')}'
+        : '';
 
     Color badgeBg;
     Color badgeBorder;
@@ -3546,7 +3798,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isTop3 ? badgeBorder.withValues(alpha: 0.5) : AdminThemeColors.border,
+          color: isTop3
+              ? badgeBorder.withValues(alpha: 0.5)
+              : AdminThemeColors.border,
           width: isTop3 ? 1.3 : 1.0,
         ),
       ),
@@ -3594,7 +3848,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     ),
                     if (c.isEliminated)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFEE2E2),
                           borderRadius: BorderRadius.circular(6),
@@ -3612,7 +3869,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 ),
                 if (membersText.isNotEmpty)
                   Text(
-                    c.school.isNotEmpty ? '$membersText • ${c.school}' : membersText,
+                    c.school.isNotEmpty
+                        ? '$membersText • ${c.school}'
+                        : membersText,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -3733,7 +3992,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           // Print / Download Certificate icon button
           IconButton(
             tooltip: 'Print / Download Certificate',
-            icon: const Icon(Icons.workspace_premium_rounded, size: 20, color: AdminThemeColors.primary),
+            icon: const Icon(
+              Icons.workspace_premium_rounded,
+              size: 20,
+              color: AdminThemeColors.primary,
+            ),
             onPressed: () => _printCertificate(
               contestantName: displayName,
               quizTitle: quizTitle,
@@ -3796,8 +4059,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       }
     }
 
-    final rawSettings =
-        quizData['levelSettings'] ?? quizData['level_settings'];
+    final rawSettings = quizData['levelSettings'] ?? quizData['level_settings'];
     if (rawSettings is Map) {
       for (final key in rawSettings.keys) {
         tryAddLevelKey(key);
@@ -3847,21 +4109,23 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       if (rawSettings is Map) {
         final target = 'level$level';
         for (final entry in rawSettings.entries) {
-          final norm = entry.key
-              .toString()
-              .toLowerCase()
-              .replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final norm = entry.key.toString().toLowerCase().replaceAll(
+            RegExp(r'[^a-z0-9]'),
+            '',
+          );
           if ((norm == target || norm == '$level') && entry.value is Map) {
             final map = entry.value as Map;
-            final rawDiff = (map['difficulty'] ??
-                    map['levelDifficulty'] ??
-                    map['description'] ??
-                    map['label'] ??
-                    '')
+            final rawDiff =
+                (map['difficulty'] ??
+                        map['levelDifficulty'] ??
+                        map['description'] ??
+                        map['label'] ??
+                        '')
+                    .toString()
+                    .trim();
+            final rawType = (map['questionType'] ?? map['type'] ?? '')
                 .toString()
                 .trim();
-            final rawType =
-                (map['questionType'] ?? map['type'] ?? '').toString().trim();
             if (rawDiff.isNotEmpty) difficulty = rawDiff;
             if (rawType.isNotEmpty) questionType = rawType;
             break;
@@ -3871,8 +4135,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       if (difficulty.isNotEmpty) break;
     }
 
-    final label =
-        difficulty.isNotEmpty ? 'Level $level ($difficulty)' : 'Level $level';
+    final label = difficulty.isNotEmpty
+        ? 'Level $level ($difficulty)'
+        : 'Level $level';
     return (label: label, difficulty: difficulty, questionType: questionType);
   }
 
@@ -3890,14 +4155,21 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       return _buildEmptySection(
         icon: Icons.bar_chart_rounded,
         title: 'No Score Data Available',
-        subtitle: 'Score summaries will calculate as contestants complete answers.',
+        subtitle:
+            'Score summaries will calculate as contestants complete answers.',
       );
     }
 
     final total = contestants.length;
-    final highest = contestants.map((c) => c.totalScore).reduce((a, b) => a > b ? a : b);
-    final lowest = contestants.map((c) => c.totalScore).reduce((a, b) => a < b ? a : b);
-    final avg = (contestants.map((c) => c.totalScore).reduce((a, b) => a + b) / total).toStringAsFixed(1);
+    final highest = contestants
+        .map((c) => c.totalScore)
+        .reduce((a, b) => a > b ? a : b);
+    final lowest = contestants
+        .map((c) => c.totalScore)
+        .reduce((a, b) => a < b ? a : b);
+    final avg =
+        (contestants.map((c) => c.totalScore).reduce((a, b) => a + b) / total)
+            .toStringAsFixed(1);
     final activeCount = contestants.where((c) => !c.isEliminated).length;
     final activeRate = ((activeCount / total) * 100).toStringAsFixed(0);
 
@@ -4004,11 +4276,12 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             builder: (_) {
               final lvl = configuredLevels[i];
               final meta = _getAdminLevelMeta(lvl, quizData);
-              final lvlAvg = (contestants
-                          .map((c) => _contestantScoreForLevel(c, lvl))
-                          .reduce((a, b) => a + b) /
-                      total)
-                  .toStringAsFixed(1);
+              final lvlAvg =
+                  (contestants
+                              .map((c) => _contestantScoreForLevel(c, lvl))
+                              .reduce((a, b) => a + b) /
+                          total)
+                      .toStringAsFixed(1);
               final lvlMax = contestants
                   .map((c) => _contestantScoreForLevel(c, lvl))
                   .reduce((a, b) => a > b ? a : b);
@@ -4034,7 +4307,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: color.withValues(alpha: 0.25)),
         boxShadow: const [
-          BoxShadow(color: Color(0x0617245A), blurRadius: 8, offset: Offset(0, 2)),
+          BoxShadow(
+            color: Color(0x0617245A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
         ],
       ),
       child: Row(
@@ -4095,7 +4372,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.analytics_rounded, size: 18, color: AdminThemeColors.primary),
+                    const Icon(
+                      Icons.analytics_rounded,
+                      size: 18,
+                      color: AdminThemeColors.primary,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -4113,7 +4394,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: AdminThemeColors.pillBg,
                         borderRadius: BorderRadius.circular(8),
@@ -4129,7 +4413,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                     ),
                     const SizedBox(width: 6),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xFFECFDF5),
                         borderRadius: BorderRadius.circular(8),
@@ -4150,7 +4437,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
           }
           return Row(
             children: [
-              const Icon(Icons.analytics_rounded, size: 20, color: AdminThemeColors.primary),
+              const Icon(
+                Icons.analytics_rounded,
+                size: 20,
+                color: AdminThemeColors.primary,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -4238,7 +4529,8 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 ),
                 child: TextField(
                   controller: _participantSearchController,
-                  onChanged: (val) => setState(() => _participantSearchQuery = val.trim()),
+                  onChanged: (val) =>
+                      setState(() => _participantSearchQuery = val.trim()),
                   decoration: InputDecoration(
                     contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     hintText: 'Search contestant by name or school...',
@@ -4315,13 +4607,17 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     final displayName = isTeam ? p.teamName : p.name;
     final memberList = p.members.isNotEmpty
         ? p.members
-        : (isTeam && p.name.isNotEmpty && p.name != p.teamName ? [p.name] : <String>[]);
-    final membersText = memberList.isNotEmpty ? 'Members: ${memberList.join(', ')}' : '';
+        : (isTeam && p.name.isNotEmpty && p.name != p.teamName
+              ? [p.name]
+              : <String>[]);
+    final membersText = memberList.isNotEmpty
+        ? 'Members: ${memberList.join(', ')}'
+        : '';
     final effectiveSchool = p.school.isNotEmpty
         ? p.school
         : (_userSchoolCache[p.id]?.isNotEmpty == true
-            ? _userSchoolCache[p.id]!
-            : (_userNameSchoolCache[displayName.toLowerCase()] ?? ''));
+              ? _userSchoolCache[p.id]!
+              : (_userNameSchoolCache[displayName.toLowerCase()] ?? ''));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -4377,18 +4673,30 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.school_outlined, size: 12, color: AdminThemeColors.primary),
+                    const Icon(
+                      Icons.school_outlined,
+                      size: 12,
+                      color: AdminThemeColors.primary,
+                    ),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        effectiveSchool.isNotEmpty ? effectiveSchool : 'School not set',
+                        effectiveSchool.isNotEmpty
+                            ? effectiveSchool
+                            : 'School not set',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: effectiveSchool.isNotEmpty ? AdminThemeColors.textPrimary : AdminThemeColors.textMuted,
+                          color: effectiveSchool.isNotEmpty
+                              ? AdminThemeColors.textPrimary
+                              : AdminThemeColors.textMuted,
                           fontSize: 10,
-                          fontWeight: effectiveSchool.isNotEmpty ? FontWeight.w600 : FontWeight.normal,
-                          fontStyle: effectiveSchool.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+                          fontWeight: effectiveSchool.isNotEmpty
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                          fontStyle: effectiveSchool.isNotEmpty
+                              ? FontStyle.normal
+                              : FontStyle.italic,
                         ),
                       ),
                     ),
@@ -4409,7 +4717,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             child: Text(
               p.isEliminated ? 'ELIMINATED' : p.status.toUpperCase(),
               style: TextStyle(
-                color: p.isEliminated ? const Color(0xFFDC2626) : const Color(0xFF10B981),
+                color: p.isEliminated
+                    ? const Color(0xFFDC2626)
+                    : const Color(0xFF10B981),
                 fontSize: 9,
                 fontWeight: FontWeight.w800,
               ),
@@ -4482,7 +4792,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       ),
       child: const Column(
         children: [
-          Icon(Icons.assignment_outlined, size: 40, color: AdminThemeColors.primary),
+          Icon(
+            Icons.assignment_outlined,
+            size: 40,
+            color: AdminThemeColors.primary,
+          ),
           SizedBox(height: 12),
           Text(
             'No Quiz Selected',
@@ -4520,6 +4834,8 @@ class ReportContestant {
   final int? eliminatedLevel;
   final String status;
   final int tieBreakerScore;
+  final List<int> tieBreakerHistory;
+  final int? canonicalRank;
   final bool didTieBreaker;
   final bool wonTieBreaker;
   final int submissionTimeMs;
@@ -4537,6 +4853,8 @@ class ReportContestant {
     this.level3Score = 0,
     this.levelScores = const {},
     this.tieBreakerScore = 0,
+    this.tieBreakerHistory = const [],
+    this.canonicalRank,
     this.didTieBreaker = false,
     this.wonTieBreaker = false,
     this.isEliminated = false,
@@ -4563,10 +4881,10 @@ class CertificateSignatory {
   });
 
   Map<String, dynamic> toMap() => {
-        'name': name,
-        'title': title,
-        'showLine': showLine,
-      };
+    'name': name,
+    'title': title,
+    'showLine': showLine,
+  };
 
   factory CertificateSignatory.fromMap(Map<String, dynamic> map) =>
       CertificateSignatory(
@@ -4602,46 +4920,46 @@ class CertificateConfig {
   });
 
   static CertificateConfig defaultTemplate() => CertificateConfig(
-        universityName: 'CEBU TECHNOLOGICAL UNIVERSITY',
-        campusName: 'TUBURAN & TABUELAN CAMPUSES',
-        departmentName: 'BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY',
-        certificateWatermark: 'CERTIFICATE',
-        certificateTitle: 'CERTIFICATE OF RECOGNITION',
-        certificateSubtitle: 'This certificate is proudly presented to',
-        eventName: 'TechNoWiz Quiz Competition',
-        occasionName: 'Information Technology Days',
-        venue: 'BSIT Building',
-        signatories: [
-          CertificateSignatory(
-            name: '',
-            title: 'Quiz Master / Event Facilitator',
-            showLine: true,
-          ),
-          CertificateSignatory(
-            name: '',
-            title: 'Department Chairperson',
-            showLine: true,
-          ),
-          CertificateSignatory(
-            name: '',
-            title: 'College Dean / Campus Director',
-            showLine: true,
-          ),
-        ],
-      );
+    universityName: 'CEBU TECHNOLOGICAL UNIVERSITY',
+    campusName: 'TUBURAN & TABUELAN CAMPUSES',
+    departmentName: 'BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY',
+    certificateWatermark: 'CERTIFICATE',
+    certificateTitle: 'CERTIFICATE OF RECOGNITION',
+    certificateSubtitle: 'This certificate is proudly presented to',
+    eventName: 'TechNoWiz Quiz Competition',
+    occasionName: 'Information Technology Days',
+    venue: 'BSIT Building',
+    signatories: [
+      CertificateSignatory(
+        name: '',
+        title: 'Quiz Master / Event Facilitator',
+        showLine: true,
+      ),
+      CertificateSignatory(
+        name: '',
+        title: 'Department Chairperson',
+        showLine: true,
+      ),
+      CertificateSignatory(
+        name: '',
+        title: 'College Dean / Campus Director',
+        showLine: true,
+      ),
+    ],
+  );
 
   Map<String, dynamic> toMap() => {
-        'universityName': universityName,
-        'campusName': campusName,
-        'departmentName': departmentName,
-        'certificateWatermark': certificateWatermark,
-        'certificateTitle': certificateTitle,
-        'certificateSubtitle': certificateSubtitle,
-        'eventName': eventName,
-        'occasionName': occasionName,
-        'venue': venue,
-        'signatories': signatories.map((s) => s.toMap()).toList(),
-      };
+    'universityName': universityName,
+    'campusName': campusName,
+    'departmentName': departmentName,
+    'certificateWatermark': certificateWatermark,
+    'certificateTitle': certificateTitle,
+    'certificateSubtitle': certificateSubtitle,
+    'eventName': eventName,
+    'occasionName': occasionName,
+    'venue': venue,
+    'signatories': signatories.map((s) => s.toMap()).toList(),
+  };
 
   factory CertificateConfig.fromMap(Map<String, dynamic> map) {
     final rawSigs = map['signatories'];
@@ -4660,24 +4978,25 @@ class CertificateConfig {
     }
 
     return CertificateConfig(
-      universityName:
-          (map['universityName'] ?? 'CEBU TECHNOLOGICAL UNIVERSITY').toString(),
-      campusName:
-          (map['campusName'] ?? 'TUBURAN & TABUELAN CAMPUSES').toString(),
+      universityName: (map['universityName'] ?? 'CEBU TECHNOLOGICAL UNIVERSITY')
+          .toString(),
+      campusName: (map['campusName'] ?? 'TUBURAN & TABUELAN CAMPUSES')
+          .toString(),
       departmentName:
-          (map['departmentName'] ?? 'BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY')
+          (map['departmentName'] ??
+                  'BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY')
               .toString(),
-      certificateWatermark:
-          (map['certificateWatermark'] ?? 'CERTIFICATE').toString(),
+      certificateWatermark: (map['certificateWatermark'] ?? 'CERTIFICATE')
+          .toString(),
       certificateTitle:
           (map['certificateTitle'] ?? 'CERTIFICATE OF RECOGNITION').toString(),
       certificateSubtitle:
-          (map['certificateSubtitle'] ?? 'This certificate is proudly presented to')
+          (map['certificateSubtitle'] ??
+                  'This certificate is proudly presented to')
               .toString(),
-      eventName:
-          (map['eventName'] ?? 'TechNoWiz Quiz Competition').toString(),
-      occasionName:
-          (map['occasionName'] ?? 'Information Technology Days').toString(),
+      eventName: (map['eventName'] ?? 'TechNoWiz Quiz Competition').toString(),
+      occasionName: (map['occasionName'] ?? 'Information Technology Days')
+          .toString(),
       venue: (map['venue'] ?? 'BSIT Building').toString(),
       signatories: sigs,
     );
@@ -4783,22 +5102,106 @@ class _SignatureScribblePainter extends CustomPainter {
     final path = Path();
     if (index == 0) {
       path.moveTo(size.width * 0.1, size.height * 0.7);
-      path.cubicTo(size.width * 0.2, size.height * 0.2, size.width * 0.3, size.height * 0.1, size.width * 0.38, size.height * 0.3);
-      path.cubicTo(size.width * 0.45, size.height * 0.5, size.width * 0.35, size.height * 0.8, size.width * 0.28, size.height * 0.85);
-      path.cubicTo(size.width * 0.4, size.height * 0.5, size.width * 0.6, size.height * 0.4, size.width * 0.7, size.height * 0.6);
-      path.cubicTo(size.width * 0.8, size.height * 0.3, size.width * 0.9, size.height * 0.5, size.width * 0.95, size.height * 0.55);
+      path.cubicTo(
+        size.width * 0.2,
+        size.height * 0.2,
+        size.width * 0.3,
+        size.height * 0.1,
+        size.width * 0.38,
+        size.height * 0.3,
+      );
+      path.cubicTo(
+        size.width * 0.45,
+        size.height * 0.5,
+        size.width * 0.35,
+        size.height * 0.8,
+        size.width * 0.28,
+        size.height * 0.85,
+      );
+      path.cubicTo(
+        size.width * 0.4,
+        size.height * 0.5,
+        size.width * 0.6,
+        size.height * 0.4,
+        size.width * 0.7,
+        size.height * 0.6,
+      );
+      path.cubicTo(
+        size.width * 0.8,
+        size.height * 0.3,
+        size.width * 0.9,
+        size.height * 0.5,
+        size.width * 0.95,
+        size.height * 0.55,
+      );
     } else if (index == 1) {
       path.moveTo(size.width * 0.15, size.height * 0.8);
-      path.cubicTo(size.width * 0.2, size.height * 0.2, size.width * 0.35, size.height * 0.1, size.width * 0.45, size.height * 0.2);
-      path.cubicTo(size.width * 0.5, size.height * 0.3, size.width * 0.4, size.height * 0.8, size.width * 0.35, size.height * 0.8);
-      path.cubicTo(size.width * 0.5, size.height * 0.4, size.width * 0.65, size.height * 0.5, size.width * 0.8, size.height * 0.3);
-      path.cubicTo(size.width * 0.88, size.height * 0.6, size.width * 0.92, size.height * 0.4, size.width * 0.96, size.height * 0.6);
+      path.cubicTo(
+        size.width * 0.2,
+        size.height * 0.2,
+        size.width * 0.35,
+        size.height * 0.1,
+        size.width * 0.45,
+        size.height * 0.2,
+      );
+      path.cubicTo(
+        size.width * 0.5,
+        size.height * 0.3,
+        size.width * 0.4,
+        size.height * 0.8,
+        size.width * 0.35,
+        size.height * 0.8,
+      );
+      path.cubicTo(
+        size.width * 0.5,
+        size.height * 0.4,
+        size.width * 0.65,
+        size.height * 0.5,
+        size.width * 0.8,
+        size.height * 0.3,
+      );
+      path.cubicTo(
+        size.width * 0.88,
+        size.height * 0.6,
+        size.width * 0.92,
+        size.height * 0.4,
+        size.width * 0.96,
+        size.height * 0.6,
+      );
     } else {
       path.moveTo(size.width * 0.1, size.height * 0.6);
-      path.cubicTo(size.width * 0.25, size.height * 0.1, size.width * 0.35, size.height * 0.2, size.width * 0.4, size.height * 0.7);
-      path.cubicTo(size.width * 0.35, size.height * 0.9, size.width * 0.5, size.height * 0.5, size.width * 0.6, size.height * 0.4);
-      path.cubicTo(size.width * 0.7, size.height * 0.3, size.width * 0.75, size.height * 0.7, size.width * 0.85, size.height * 0.5);
-      path.cubicTo(size.width * 0.9, size.height * 0.4, size.width * 0.95, size.height * 0.6, size.width * 0.98, size.height * 0.5);
+      path.cubicTo(
+        size.width * 0.25,
+        size.height * 0.1,
+        size.width * 0.35,
+        size.height * 0.2,
+        size.width * 0.4,
+        size.height * 0.7,
+      );
+      path.cubicTo(
+        size.width * 0.35,
+        size.height * 0.9,
+        size.width * 0.5,
+        size.height * 0.5,
+        size.width * 0.6,
+        size.height * 0.4,
+      );
+      path.cubicTo(
+        size.width * 0.7,
+        size.height * 0.3,
+        size.width * 0.75,
+        size.height * 0.7,
+        size.width * 0.85,
+        size.height * 0.5,
+      );
+      path.cubicTo(
+        size.width * 0.9,
+        size.height * 0.4,
+        size.width * 0.95,
+        size.height * 0.6,
+        size.width * 0.98,
+        size.height * 0.5,
+      );
     }
     canvas.drawPath(path, paint);
   }
@@ -4872,7 +5275,8 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
 
     _titleControllers = List.generate(3, (i) {
       if (i < sigs.length) return TextEditingController(text: sigs[i].title);
-      if (i == 0) return TextEditingController(text: 'Quiz Master / Event Facilitator');
+      if (i == 0)
+        return TextEditingController(text: 'Quiz Master / Event Facilitator');
       if (i == 1) return TextEditingController(text: 'Department Chairperson');
       return TextEditingController(text: 'College Dean / Campus Director');
     });
@@ -4932,8 +5336,10 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
           title: _titleControllers[i].text.trim().isNotEmpty
               ? _titleControllers[i].text.trim()
               : (i == 0
-                  ? 'Quiz Master / Event Facilitator'
-                  : (i == 1 ? 'Department Chairperson' : 'College Dean / Campus Director')),
+                    ? 'Quiz Master / Event Facilitator'
+                    : (i == 1
+                          ? 'Department Chairperson'
+                          : 'College Dean / Campus Director')),
           showLine: _showLines[i],
         ),
       );
@@ -5025,7 +5431,9 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(22),
+                ),
               ),
               child: Row(
                 children: [
@@ -5067,7 +5475,10 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white70,
+                    ),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -5077,24 +5488,40 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
             // Scrollable Settings Content
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Section 1: Institutional Header
-                    _buildSectionHeader('INSTITUTIONAL HEADER & DEPARTMENT', isDark),
+                    _buildSectionHeader(
+                      'INSTITUTIONAL HEADER & DEPARTMENT',
+                      isDark,
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _univController,
                       decoration: InputDecoration(
                         labelText: 'University / Institution Name',
                         hintText: 'e.g. CEBU TECHNOLOGICAL UNIVERSITY',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
@@ -5102,10 +5529,17 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       decoration: InputDecoration(
                         labelText: 'Campuses',
                         hintText: 'e.g. TUBURAN & TABUELAN CAMPUSES',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -5114,28 +5548,49 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       controller: _deptController,
                       decoration: InputDecoration(
                         labelText: 'Program / Department',
-                        hintText: 'e.g. BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        hintText:
+                            'e.g. BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 18),
 
                     // Section 2: Certificate Titles
-                    _buildSectionHeader('CERTIFICATE TITLES & PRESENTATION', isDark),
+                    _buildSectionHeader(
+                      'CERTIFICATE TITLES & PRESENTATION',
+                      isDark,
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _watermarkController,
                       decoration: InputDecoration(
                         labelText: 'Top Title Text (Yellow / Gold Accent)',
                         hintText: 'e.g. CERTIFICATE',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -5145,40 +5600,68 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       decoration: InputDecoration(
                         labelText: 'Main Certificate Title (Black / Navy)',
                         hintText: 'e.g. CERTIFICATE OF RECOGNITION',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _subtitleController,
                       decoration: InputDecoration(
                         labelText: 'Presentation Subtitle',
-                        hintText: 'e.g. This certificate is proudly presented to',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        hintText:
+                            'e.g. This certificate is proudly presented to',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
                       style: const TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 18),
 
                     // Section 3: Event & Citation Details
-                    _buildSectionHeader('EVENT & OCCASION DETAILS (CITATION)', isDark),
+                    _buildSectionHeader(
+                      'EVENT & OCCASION DETAILS (CITATION)',
+                      isDark,
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _eventController,
                       decoration: InputDecoration(
                         labelText: 'Event / Competition Name',
                         hintText: 'e.g. TechNoWiz Quiz Competition',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -5188,10 +5671,17 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       decoration: InputDecoration(
                         labelText: 'Occasion / Celebration',
                         hintText: 'e.g. Information Technology Days',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -5201,10 +5691,17 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       decoration: InputDecoration(
                         labelText: 'Venue / School Location',
                         hintText: 'e.g. BSIT Building',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         filled: true,
-                        fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        fillColor: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
                       ),
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -5216,7 +5713,9 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                     Container(
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                        color: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: isDark ? Colors.white12 : Colors.grey.shade300,
@@ -5228,10 +5727,13 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                           for (int count = 1; count <= 3; count++)
                             Expanded(
                               child: InkWell(
-                                onTap: () => setState(() => _signatoryCount = count),
+                                onTap: () =>
+                                    setState(() => _signatoryCount = count),
                                 borderRadius: BorderRadius.circular(10),
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 9),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 9,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: _signatoryCount == count
                                         ? const Color(0xFF4F46E5)
@@ -5240,8 +5742,9 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                     boxShadow: _signatoryCount == count
                                         ? [
                                             BoxShadow(
-                                              color: const Color(0xFF4F46E5)
-                                                  .withValues(alpha: 0.35),
+                                              color: const Color(
+                                                0xFF4F46E5,
+                                              ).withValues(alpha: 0.35),
                                               blurRadius: 6,
                                               offset: const Offset(0, 2),
                                             ),
@@ -5253,14 +5756,16 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                     count == 1
                                         ? '1 Signatory'
                                         : (count == 2
-                                            ? '2 Signatories'
-                                            : '3 Signatories'),
+                                              ? '2 Signatories'
+                                              : '3 Signatories'),
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
                                       color: _signatoryCount == count
                                           ? Colors.white
-                                          : (isDark ? Colors.white70 : Colors.black87),
+                                          : (isDark
+                                                ? Colors.white70
+                                                : Colors.black87),
                                     ),
                                   ),
                                 ),
@@ -5282,7 +5787,10 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _buildSectionHeader('REAL-TIME CERTIFICATE PREVIEW', isDark),
+                        _buildSectionHeader(
+                          'REAL-TIME CERTIFICATE PREVIEW',
+                          isDark,
+                        ),
                         ElevatedButton.icon(
                           onPressed: _isPreviewing
                               ? null
@@ -5291,25 +5799,37 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                   try {
                                     await widget.onPreview(_buildConfig());
                                   } finally {
-                                    if (mounted) setState(() => _isPreviewing = false);
+                                    if (mounted)
+                                      setState(() => _isPreviewing = false);
                                   }
                                 },
                           icon: _isPreviewing
                               ? const SizedBox(
                                   width: 14,
                                   height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
                                 )
                               : const Icon(Icons.print_rounded, size: 15),
                           label: const Text(
                             'Open Full Print PDF',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF0F172A),
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ],
@@ -5320,7 +5840,10 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       width: double.infinity,
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        border: Border.all(color: const Color(0xFF0B192C), width: 3.5),
+                        border: Border.all(
+                          color: const Color(0xFF0B192C),
+                          width: 3.5,
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.12),
@@ -5332,12 +5855,18 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                       child: Container(
                         margin: const EdgeInsets.all(3.5),
                         decoration: BoxDecoration(
-                          border: Border.all(color: const Color(0xFFD4AF37), width: 1.5),
+                          border: Border.all(
+                            color: const Color(0xFFD4AF37),
+                            width: 1.5,
+                          ),
                         ),
                         child: Container(
                           margin: const EdgeInsets.all(2.5),
                           decoration: BoxDecoration(
-                            border: Border.all(color: const Color(0xFF0B192C), width: 0.8),
+                            border: Border.all(
+                              color: const Color(0xFF0B192C),
+                              width: 0.8,
+                            ),
                           ),
                           child: CustomPaint(
                             foregroundPainter: const _CertificateCornerPainter(
@@ -5345,13 +5874,18 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                               gold: Color(0xFFD4AF37),
                             ),
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 18,
+                              ),
                               child: Column(
                                 children: [
                                   // Header Row: BSIT Logo + University Info + TechNoWiz Robot Mascot
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
                                     children: [
                                       // Left: BSIT Program Logo (Enlarged & Clean)
                                       SizedBox(
@@ -5362,7 +5896,12 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                             width: 66,
                                             height: 66,
                                             fit: BoxFit.contain,
-                                            errorBuilder: (context, error, stackTrace) => const SizedBox(width: 66, height: 66),
+                                            errorBuilder:
+                                                (context, error, stackTrace) =>
+                                                    const SizedBox(
+                                                      width: 66,
+                                                      height: 66,
+                                                    ),
                                           ),
                                         ),
                                       ),
@@ -5371,11 +5910,16 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                       Expanded(
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment: CrossAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.center,
                                           children: [
                                             Text(
-                                              _univController.text.trim().isNotEmpty
-                                                  ? _univController.text.trim().toUpperCase()
+                                              _univController.text
+                                                      .trim()
+                                                      .isNotEmpty
+                                                  ? _univController.text
+                                                        .trim()
+                                                        .toUpperCase()
                                                   : 'CEBU TECHNOLOGICAL UNIVERSITY',
                                               textAlign: TextAlign.center,
                                               style: const TextStyle(
@@ -5387,8 +5931,12 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              _campusController.text.trim().isNotEmpty
-                                                  ? _campusController.text.trim().toUpperCase()
+                                              _campusController.text
+                                                      .trim()
+                                                      .isNotEmpty
+                                                  ? _campusController.text
+                                                        .trim()
+                                                        .toUpperCase()
                                                   : 'TUBURAN & TABUELAN CAMPUSES',
                                               textAlign: TextAlign.center,
                                               style: const TextStyle(
@@ -5400,8 +5948,12 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              _deptController.text.trim().isNotEmpty
-                                                  ? _deptController.text.trim().toUpperCase()
+                                              _deptController.text
+                                                      .trim()
+                                                      .isNotEmpty
+                                                  ? _deptController.text
+                                                        .trim()
+                                                        .toUpperCase()
                                                   : 'BACHELOR OF SCIENCE IN INFORMATION TECHNOLOGY',
                                               textAlign: TextAlign.center,
                                               style: const TextStyle(
@@ -5424,7 +5976,12 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                             width: 66,
                                             height: 66,
                                             fit: BoxFit.contain,
-                                            errorBuilder: (context, error, stackTrace) => const SizedBox(width: 66, height: 66),
+                                            errorBuilder:
+                                                (context, error, stackTrace) =>
+                                                    const SizedBox(
+                                                      width: 66,
+                                                      height: 66,
+                                                    ),
                                           ),
                                         ),
                                       ),
@@ -5435,11 +5992,16 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                   // Title Section: Top Yellow/Gold text + Bottom Black/Navy text (Separated vertically)
                                   Column(
                                     mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
                                     children: [
                                       Text(
-                                        _watermarkController.text.trim().isNotEmpty
-                                            ? _watermarkController.text.trim().toUpperCase()
+                                        _watermarkController.text
+                                                .trim()
+                                                .isNotEmpty
+                                            ? _watermarkController.text
+                                                  .trim()
+                                                  .toUpperCase()
                                             : 'CERTIFICATE',
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
@@ -5452,7 +6014,9 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                       const SizedBox(height: 3),
                                       Text(
                                         _titleController.text.trim().isNotEmpty
-                                            ? _titleController.text.trim().toUpperCase()
+                                            ? _titleController.text
+                                                  .trim()
+                                                  .toUpperCase()
                                             : 'CERTIFICATE OF RECOGNITION',
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
@@ -5489,12 +6053,18 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                     ),
                                   ),
                                   const SizedBox(height: 3),
-                                  Container(width: 260, height: 1.2, color: const Color(0xFF0B192C)),
+                                  Container(
+                                    width: 260,
+                                    height: 1.2,
+                                    color: const Color(0xFF0B192C),
+                                  ),
                                   const SizedBox(height: 14),
 
                                   // Citation preview (Full academic sentence with bold rank)
                                   Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                    ),
                                     child: RichText(
                                       textAlign: TextAlign.center,
                                       text: TextSpan(
@@ -5532,10 +6102,16 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                         : MainAxisAlignment.spaceBetween,
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      for (int i = 0; i < _signatoryCount; i++) ...[
+                                      for (
+                                        int i = 0;
+                                        i < _signatoryCount;
+                                        i++
+                                      ) ...[
                                         Expanded(
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                            ),
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
@@ -5544,25 +6120,37 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                                   height: 22,
                                                   width: 80,
                                                   child: CustomPaint(
-                                                    painter: _SignatureScribblePainter(
-                                                      index: i,
-                                                      color: const Color(0xFF0B192C),
-                                                    ),
+                                                    painter:
+                                                        _SignatureScribblePainter(
+                                                          index: i,
+                                                          color: const Color(
+                                                            0xFF0B192C,
+                                                          ),
+                                                        ),
                                                   ),
                                                 ),
                                                 const SizedBox(height: 2),
                                                 if (_showLines[i])
                                                   Container(
                                                     height: 1.2,
-                                                    color: const Color(0xFF0B192C),
-                                                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                                                    color: const Color(
+                                                      0xFF0B192C,
+                                                    ),
+                                                    margin:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 4,
+                                                        ),
                                                   )
                                                 else
                                                   const SizedBox(height: 1.2),
                                                 const SizedBox(height: 3),
                                                 Text(
-                                                  _nameControllers[i].text.trim().isNotEmpty
-                                                      ? _nameControllers[i].text.trim().toUpperCase()
+                                                  _nameControllers[i].text
+                                                          .trim()
+                                                          .isNotEmpty
+                                                      ? _nameControllers[i].text
+                                                            .trim()
+                                                            .toUpperCase()
                                                       : 'AUTHORIZED SIGNATORY',
                                                   textAlign: TextAlign.center,
                                                   style: const TextStyle(
@@ -5573,8 +6161,12 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                                 ),
                                                 const SizedBox(height: 1),
                                                 Text(
-                                                  _titleControllers[i].text.trim().isNotEmpty
-                                                      ? _titleControllers[i].text.trim()
+                                                  _titleControllers[i].text
+                                                          .trim()
+                                                          .isNotEmpty
+                                                      ? _titleControllers[i]
+                                                            .text
+                                                            .trim()
                                                       : 'Designation',
                                                   textAlign: TextAlign.center,
                                                   style: const TextStyle(
@@ -5605,8 +6197,12 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
+                color: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(22),
+                ),
                 border: Border(
                   top: BorderSide(
                     color: isDark ? Colors.white12 : Colors.grey.shade200,
@@ -5619,7 +6215,9 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                     onPressed: _resetToDefault,
                     icon: const Icon(Icons.restart_alt_rounded, size: 16),
                     label: const Text('Reset', style: TextStyle(fontSize: 12)),
-                    style: TextButton.styleFrom(foregroundColor: Colors.grey.shade600),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.grey.shade600,
+                    ),
                   ),
                   const Spacer(),
                   OutlinedButton.icon(
@@ -5630,7 +6228,8 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                             try {
                               await widget.onPreview(_buildConfig());
                             } finally {
-                              if (mounted) setState(() => _isPreviewing = false);
+                              if (mounted)
+                                setState(() => _isPreviewing = false);
                             }
                           },
                     icon: _isPreviewing
@@ -5640,10 +6239,18 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.visibility_rounded, size: 16),
-                    label: const Text('Preview PDF', style: TextStyle(fontSize: 12)),
+                    label: const Text(
+                      'Preview PDF',
+                      style: TextStyle(fontSize: 12),
+                    ),
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -5671,12 +6278,20 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                             ),
                           )
                         : const Icon(Icons.check_rounded, size: 16),
-                    label: const Text('Save & Apply', style: TextStyle(fontSize: 12)),
+                    label: const Text(
+                      'Save & Apply',
+                      style: TextStyle(fontSize: 12),
+                    ),
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF4F46E5),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                 ],
@@ -5704,8 +6319,8 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
     final positionLabel = index == 0
         ? 'Signatory 1 (Left / Quiz Master)'
         : (index == 1
-            ? 'Signatory 2 (Center / Chairperson)'
-            : 'Signatory 3 (Right / Dean & Director)');
+              ? 'Signatory 2 (Center / Chairperson)'
+              : 'Signatory 3 (Right / Dean & Director)');
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -5777,10 +6392,17 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
             decoration: InputDecoration(
               labelText: 'Signatory Name',
               hintText: 'e.g. Dr. Arnel Tipdas (Leave empty for blank line)',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               filled: true,
-              fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              fillColor: isDark
+                  ? const Color(0xFF1E293B)
+                  : const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 11,
+              ),
               isDense: true,
             ),
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
@@ -5791,10 +6413,17 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
             decoration: InputDecoration(
               labelText: 'Designation / Title',
               hintText: 'e.g. Quiz Master / Chairperson / Dean',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               filled: true,
-              fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              fillColor: isDark
+                  ? const Color(0xFF1E293B)
+                  : const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 11,
+              ),
               isDense: true,
             ),
             style: const TextStyle(fontSize: 12.5),
@@ -5830,18 +6459,18 @@ class ReportSignatory {
   });
 
   Map<String, dynamic> toMap() => {
-        'label': label,
-        'name': name,
-        'title': title,
-        'showLine': showLine,
-      };
+    'label': label,
+    'name': name,
+    'title': title,
+    'showLine': showLine,
+  };
 
   factory ReportSignatory.fromMap(Map<String, dynamic> map) => ReportSignatory(
-        label: (map['label'] ?? '').toString(),
-        name: (map['name'] ?? '').toString(),
-        title: (map['title'] ?? '').toString(),
-        showLine: map['showLine'] != false,
-      );
+    label: (map['label'] ?? '').toString(),
+    name: (map['name'] ?? '').toString(),
+    title: (map['title'] ?? '').toString(),
+    showLine: map['showLine'] != false,
+  );
 }
 
 class ReportConfig {
@@ -5856,29 +6485,29 @@ class ReportConfig {
   });
 
   static ReportConfig defaultTemplate() => ReportConfig(
-        institutionTitle: 'TECHNOWIZ COMPETITION SYSTEM',
-        documentSubtitle: 'Official Session Report & Documentation',
-        signatories: [
-          ReportSignatory(
-            label: 'Prepared By:',
-            name: 'Administrator',
-            title: 'TechNoWiz Admin',
-            showLine: true,
-          ),
-          ReportSignatory(
-            label: 'Verified By:',
-            name: 'Quiz Master',
-            title: 'Event Head / Coordinator',
-            showLine: true,
-          ),
-        ],
-      );
+    institutionTitle: 'TECHNOWIZ COMPETITION SYSTEM',
+    documentSubtitle: 'Official Session Report & Documentation',
+    signatories: [
+      ReportSignatory(
+        label: 'Prepared By:',
+        name: 'Administrator',
+        title: 'TechNoWiz Admin',
+        showLine: true,
+      ),
+      ReportSignatory(
+        label: 'Verified By:',
+        name: 'Quiz Master',
+        title: 'Event Head / Coordinator',
+        showLine: true,
+      ),
+    ],
+  );
 
   Map<String, dynamic> toMap() => {
-        'institutionTitle': institutionTitle,
-        'documentSubtitle': documentSubtitle,
-        'signatories': signatories.map((s) => s.toMap()).toList(),
-      };
+    'institutionTitle': institutionTitle,
+    'documentSubtitle': documentSubtitle,
+    'signatories': signatories.map((s) => s.toMap()).toList(),
+  };
 
   factory ReportConfig.fromMap(Map<String, dynamic> map) {
     final rawSigs = map['signatories'];
@@ -5898,7 +6527,8 @@ class ReportConfig {
 
     return ReportConfig(
       institutionTitle:
-          (map['institutionTitle'] ?? 'TECHNOWIZ COMPETITION SYSTEM').toString(),
+          (map['institutionTitle'] ?? 'TECHNOWIZ COMPETITION SYSTEM')
+              .toString(),
       documentSubtitle:
           (map['documentSubtitle'] ?? 'Official Session Report & Documentation')
               .toString(),
@@ -5943,7 +6573,8 @@ class _ManageReportSignaturesDialog extends StatefulWidget {
       _ManageReportSignaturesDialogState();
 }
 
-class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDialog> {
+class _ManageReportSignaturesDialogState
+    extends State<_ManageReportSignaturesDialog> {
   int _signatoryCount = 2;
   late ReportPrintSection _activeSection;
   late final List<TextEditingController> _labelControllers;
@@ -5961,26 +6592,36 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
 
     _labelControllers = List.generate(3, (i) {
       if (i < widget.initialConfig.signatories.length) {
-        return TextEditingController(text: widget.initialConfig.signatories[i].label);
+        return TextEditingController(
+          text: widget.initialConfig.signatories[i].label,
+        );
       }
       return TextEditingController(
-        text: i == 0 ? 'Prepared By:' : (i == 1 ? 'Verified By:' : 'Approved By:'),
+        text: i == 0
+            ? 'Prepared By:'
+            : (i == 1 ? 'Verified By:' : 'Approved By:'),
       );
     });
 
     _nameControllers = List.generate(3, (i) {
       if (i < widget.initialConfig.signatories.length) {
-        return TextEditingController(text: widget.initialConfig.signatories[i].name);
+        return TextEditingController(
+          text: widget.initialConfig.signatories[i].name,
+        );
       }
       return TextEditingController(text: '');
     });
 
     _titleControllers = List.generate(3, (i) {
       if (i < widget.initialConfig.signatories.length) {
-        return TextEditingController(text: widget.initialConfig.signatories[i].title);
+        return TextEditingController(
+          text: widget.initialConfig.signatories[i].title,
+        );
       }
       return TextEditingController(
-        text: i == 0 ? 'TechNoWiz Admin' : (i == 1 ? 'Event Head / Coordinator' : 'Dean / Department Chair'),
+        text: i == 0
+            ? 'TechNoWiz Admin'
+            : (i == 1 ? 'Event Head / Coordinator' : 'Dean / Department Chair'),
       );
     });
 
@@ -6058,9 +6699,13 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
     final eliminatedCount = widget.participants.isNotEmpty
         ? widget.participants.where((c) => c.isEliminated).length
         : widget.rankings.where((c) => c.isEliminated).length;
-    final topScore = widget.rankings.isNotEmpty ? widget.rankings.first.totalScore : 0;
+    final topScore = widget.rankings.isNotEmpty
+        ? widget.rankings.first.totalScore
+        : 0;
     final avgScore = widget.rankings.isNotEmpty
-        ? (widget.rankings.map((c) => c.totalScore).reduce((a, b) => a + b) / widget.rankings.length).toStringAsFixed(1)
+        ? (widget.rankings.map((c) => c.totalScore).reduce((a, b) => a + b) /
+                  widget.rankings.length)
+              .toStringAsFixed(1)
         : '0.0';
 
     return Dialog(
@@ -6089,11 +6734,16 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
               padding: const EdgeInsets.fromLTRB(20, 18, 14, 18),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [AdminThemeColors.primaryDark, AdminThemeColors.primary],
+                  colors: [
+                    AdminThemeColors.primaryDark,
+                    AdminThemeColors.primary,
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(22),
+                ),
               ),
               child: Row(
                 children: [
@@ -6103,7 +6753,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                       color: Colors.white.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 20),
+                    child: const Icon(
+                      Icons.edit_note_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -6129,7 +6783,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white, size: 20),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -6145,13 +6803,20 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                   children: [
                     // Active Target Report Section Banner / Selector
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       margin: const EdgeInsets.only(bottom: 16),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF4F46E5).withValues(alpha: isDark ? 0.2 : 0.08),
+                        color: const Color(
+                          0xFF4F46E5,
+                        ).withValues(alpha: isDark ? 0.2 : 0.08),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: const Color(0xFF4F46E5).withValues(alpha: isDark ? 0.4 : 0.25),
+                          color: const Color(
+                            0xFF4F46E5,
+                          ).withValues(alpha: isDark ? 0.4 : 0.25),
                           width: 1.2,
                         ),
                       ),
@@ -6163,7 +6828,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                               color: const Color(0xFF4F46E5),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Icon(Icons.print_rounded, size: 16, color: Colors.white),
+                            child: const Icon(
+                              Icons.print_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -6185,7 +6854,9 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.bold,
-                                    color: isDark ? Colors.white : AdminThemeColors.textPrimary,
+                                    color: isDark
+                                        ? Colors.white
+                                        : AdminThemeColors.textPrimary,
                                   ),
                                 ),
                               ],
@@ -6194,9 +6865,13 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                           PopupMenuButton<ReportPrintSection>(
                             tooltip: 'Change Report Section',
                             initialValue: _activeSection,
-                            onSelected: (sec) => setState(() => _activeSection = sec),
+                            onSelected: (sec) =>
+                                setState(() => _activeSection = sec),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFF4F46E5),
                                 borderRadius: BorderRadius.circular(8),
@@ -6206,10 +6881,18 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                 children: const [
                                   Text(
                                     'Change',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                   SizedBox(width: 3),
-                                  Icon(Icons.arrow_drop_down_rounded, size: 16, color: Colors.white),
+                                  Icon(
+                                    Icons.arrow_drop_down_rounded,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
                                 ],
                               ),
                             ),
@@ -6227,7 +6910,8 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                 child: Text('Final Standings & Rankings'),
                               ),
                               const PopupMenuItem(
-                                value: ReportPrintSection.participantRecordsOnly,
+                                value:
+                                    ReportPrintSection.participantRecordsOnly,
                                 child: Text('Contestant Records Directory'),
                               ),
                             ],
@@ -6242,14 +6926,20 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.people_alt_rounded, size: 16, color: Color(0xFF4F46E5)),
+                            const Icon(
+                              Icons.people_alt_rounded,
+                              size: 16,
+                              color: Color(0xFF4F46E5),
+                            ),
                             const SizedBox(width: 6),
                             Text(
                               'Number of Signatories:',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : AdminThemeColors.textPrimary,
+                                color: isDark
+                                    ? Colors.white
+                                    : AdminThemeColors.textPrimary,
                               ),
                             ),
                           ],
@@ -6258,10 +6948,14 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                         Container(
                           width: double.infinity,
                           decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                            color: isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: isDark ? Colors.white12 : Colors.grey.shade300,
+                              color: isDark
+                                  ? Colors.white12
+                                  : Colors.grey.shade300,
                             ),
                           ),
                           padding: const EdgeInsets.all(4),
@@ -6270,10 +6964,13 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                               for (int count = 1; count <= 3; count++)
                                 Expanded(
                                   child: InkWell(
-                                    onTap: () => setState(() => _signatoryCount = count),
+                                    onTap: () =>
+                                        setState(() => _signatoryCount = count),
                                     borderRadius: BorderRadius.circular(10),
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(vertical: 9),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: _signatoryCount == count
                                             ? const Color(0xFF4F46E5)
@@ -6282,8 +6979,9 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                         boxShadow: _signatoryCount == count
                                             ? [
                                                 BoxShadow(
-                                                  color: const Color(0xFF4F46E5)
-                                                      .withValues(alpha: 0.35),
+                                                  color: const Color(
+                                                    0xFF4F46E5,
+                                                  ).withValues(alpha: 0.35),
                                                   blurRadius: 6,
                                                   offset: const Offset(0, 2),
                                                 ),
@@ -6292,21 +6990,30 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                       ),
                                       alignment: Alignment.center,
                                       child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (_signatoryCount == count) ...[
-                                            const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+                                            const Icon(
+                                              Icons.check_rounded,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
                                             const SizedBox(width: 4),
                                           ],
                                           Text(
-                                            count == 1 ? '1 Sig' : '$count Sigs',
+                                            count == 1
+                                                ? '1 Sig'
+                                                : '$count Sigs',
                                             style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w800,
                                               color: _signatoryCount == count
                                                   ? Colors.white
-                                                  : (isDark ? Colors.white70 : Colors.black87),
+                                                  : (isDark
+                                                        ? Colors.white70
+                                                        : Colors.black87),
                                             ),
                                           ),
                                         ],
@@ -6339,18 +7046,31 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: const [
-                            Icon(Icons.description_rounded, size: 16, color: Color(0xFF4F46E5)),
+                            Icon(
+                              Icons.description_rounded,
+                              size: 16,
+                              color: Color(0xFF4F46E5),
+                            ),
                             SizedBox(width: 6),
                             Text(
                               'REPORT DOCUMENT PREVIEW',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
                             ),
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
+                            color: const Color(
+                              0xFF4F46E5,
+                            ).withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: const Text(
@@ -6369,11 +7089,17 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                     // Realistic Official Report Sheet Container
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 16,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
+                        border: Border.all(
+                          color: const Color(0xFFCBD5E1),
+                          width: 1.2,
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.08),
@@ -6437,25 +7163,29 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Container(
-                            height: 2,
-                            color: const Color(0xFF6B21A8),
-                          ),
+                          Container(height: 2, color: const Color(0xFF6B21A8)),
                           const SizedBox(height: 10),
 
                           // 2. Event Info Box
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFF8FAFC),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                              border: Border.all(
+                                color: const Color(0xFFE2E8F0),
+                              ),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  widget.quizTitle.isNotEmpty ? widget.quizTitle : 'TechNoWiz Competition Quiz',
+                                  widget.quizTitle.isNotEmpty
+                                      ? widget.quizTitle
+                                      : 'TechNoWiz Competition Quiz',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -6472,7 +7202,10 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                         'Date: ${widget.quizDate.isNotEmpty ? widget.quizDate : _todayDateText()}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 8, color: Color(0xFF475569)),
+                                        style: const TextStyle(
+                                          fontSize: 8,
+                                          color: Color(0xFF475569),
+                                        ),
                                       ),
                                     ),
                                     Expanded(
@@ -6480,7 +7213,10 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                         'Location: ${widget.location.isNotEmpty ? widget.location : 'Main Campus'}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 8, color: Color(0xFF475569)),
+                                        style: const TextStyle(
+                                          fontSize: 8,
+                                          color: Color(0xFF475569),
+                                        ),
                                       ),
                                     ),
                                     Expanded(
@@ -6488,18 +7224,29 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                         children: [
                                           const Text(
                                             'Status: ',
-                                            style: TextStyle(fontSize: 8, color: Color(0xFF475569)),
+                                            style: TextStyle(
+                                              fontSize: 8,
+                                              color: Color(0xFF475569),
+                                            ),
                                           ),
                                           Flexible(
                                             child: Text(
-                                              widget.quizStatus.isNotEmpty ? widget.quizStatus.toUpperCase() : 'FINISHED',
+                                              widget.quizStatus.isNotEmpty
+                                                  ? widget.quizStatus
+                                                        .toUpperCase()
+                                                  : 'FINISHED',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 8,
                                                 fontWeight: FontWeight.bold,
-                                                color: widget.quizStatus.toUpperCase() == 'FINISHED' ||
-                                                        widget.quizStatus.toUpperCase() == 'COMPLETED'
+                                                color:
+                                                    widget.quizStatus
+                                                                .toUpperCase() ==
+                                                            'FINISHED' ||
+                                                        widget.quizStatus
+                                                                .toUpperCase() ==
+                                                            'COMPLETED'
                                                     ? const Color(0xFF15803D)
                                                     : const Color(0xFF2563EB),
                                               ),
@@ -6516,14 +7263,29 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                           const SizedBox(height: 12),
 
                           // Dynamically display the selected table/report in the live replica
-                          if (_activeSection == ReportPrintSection.scoreSummaryOnly) ...[
-                            _buildPreviewScoreSummary(totalParticipants, activeCount, eliminatedCount, topScore, avgScore),
-                          ] else if (_activeSection == ReportPrintSection.finalRankingsOnly) ...[
+                          if (_activeSection ==
+                              ReportPrintSection.scoreSummaryOnly) ...[
+                            _buildPreviewScoreSummary(
+                              totalParticipants,
+                              activeCount,
+                              eliminatedCount,
+                              topScore,
+                              avgScore,
+                            ),
+                          ] else if (_activeSection ==
+                              ReportPrintSection.finalRankingsOnly) ...[
                             _buildPreviewFinalStandings(),
-                          ] else if (_activeSection == ReportPrintSection.participantRecordsOnly) ...[
+                          ] else if (_activeSection ==
+                              ReportPrintSection.participantRecordsOnly) ...[
                             _buildPreviewTable3(),
                           ] else ...[
-                            _buildPreviewScoreSummary(totalParticipants, activeCount, eliminatedCount, topScore, avgScore),
+                            _buildPreviewScoreSummary(
+                              totalParticipants,
+                              activeCount,
+                              eliminatedCount,
+                              topScore,
+                              avgScore,
+                            ),
                             const SizedBox(height: 12),
                             _buildPreviewFinalStandings(),
                             const SizedBox(height: 12),
@@ -6547,23 +7309,38 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                     children: [
                                       if (_showLines[i])
                                         Container(
-                                          width: _signatoryCount == 1 ? 180 : double.infinity,
+                                          width: _signatoryCount == 1
+                                              ? 180
+                                              : double.infinity,
                                           height: 1.2,
                                           color: const Color(0xFF0F172A),
-                                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 2,
+                                          ),
                                         )
                                       else
                                         const SizedBox(height: 1.2),
                                       const SizedBox(height: 4),
                                       Text(
-                                        _labelControllers[i].text.trim().isNotEmpty &&
-                                                _nameControllers[i].text.trim().isNotEmpty
+                                        _labelControllers[i].text
+                                                    .trim()
+                                                    .isNotEmpty &&
+                                                _nameControllers[i].text
+                                                    .trim()
+                                                    .isNotEmpty
                                             ? '${_labelControllers[i].text.trim()} ${_nameControllers[i].text.trim()}'
-                                            : (_nameControllers[i].text.trim().isNotEmpty
-                                                ? _nameControllers[i].text.trim()
-                                                : (_labelControllers[i].text.trim().isNotEmpty
-                                                    ? _labelControllers[i].text.trim()
-                                                    : 'Signatory Name')),
+                                            : (_nameControllers[i].text
+                                                      .trim()
+                                                      .isNotEmpty
+                                                  ? _nameControllers[i].text
+                                                        .trim()
+                                                  : (_labelControllers[i].text
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? _labelControllers[i]
+                                                              .text
+                                                              .trim()
+                                                        : 'Signatory Name')),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -6573,7 +7350,9 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                         ),
                                       ),
                                       Text(
-                                        _titleControllers[i].text.trim().isNotEmpty
+                                        _titleControllers[i].text
+                                                .trim()
+                                                .isNotEmpty
                                             ? _titleControllers[i].text.trim()
                                             : 'Title / Designation',
                                         maxLines: 1,
@@ -6586,7 +7365,8 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                     ],
                                   ),
                                 ),
-                                if (i < _signatoryCount - 1) const SizedBox(width: 14),
+                                if (i < _signatoryCount - 1)
+                                  const SizedBox(width: 14),
                               ],
                             ],
                           ),
@@ -6596,18 +7376,26 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                           Container(
                             padding: const EdgeInsets.only(top: 6),
                             decoration: const BoxDecoration(
-                              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                              border: Border(
+                                top: BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 const Text(
                                   'TechNoWiz - System Generated Official Document',
-                                  style: TextStyle(fontSize: 7, color: Color(0xFF94A3B8)),
+                                  style: TextStyle(
+                                    fontSize: 7,
+                                    color: Color(0xFF94A3B8),
+                                  ),
                                 ),
                                 Text(
                                   _pageFooterText(_activeSection),
-                                  style: const TextStyle(fontSize: 7, color: Color(0xFF94A3B8)),
+                                  style: const TextStyle(
+                                    fontSize: 7,
+                                    color: Color(0xFF94A3B8),
+                                  ),
                                 ),
                               ],
                             ),
@@ -6624,8 +7412,12 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
+                color: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(22),
+                ),
                 border: Border(
                   top: BorderSide(
                     color: isDark ? Colors.white12 : Colors.grey.shade200,
@@ -6644,11 +7436,19 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                           children: [
                             TextButton.icon(
                               onPressed: _resetToDefault,
-                              icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                              label: const Text('Reset', style: TextStyle(fontSize: 12)),
+                              icon: const Icon(
+                                Icons.restart_alt_rounded,
+                                size: 16,
+                              ),
+                              label: const Text(
+                                'Reset',
+                                style: TextStyle(fontSize: 12),
+                              ),
                               style: TextButton.styleFrom(
                                 foregroundColor: Colors.grey.shade600,
-                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                               ),
                             ),
                             const Spacer(),
@@ -6658,22 +7458,39 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                   : () async {
                                       setState(() => _isPreviewing = true);
                                       try {
-                                        await widget.onPreview(_buildConfig(), _activeSection);
+                                        await widget.onPreview(
+                                          _buildConfig(),
+                                          _activeSection,
+                                        );
                                       } finally {
-                                        if (mounted) setState(() => _isPreviewing = false);
+                                        if (mounted)
+                                          setState(() => _isPreviewing = false);
                                       }
                                     },
                               icon: _isPreviewing
                                   ? const SizedBox(
                                       width: 14,
                                       height: 14,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     )
-                                  : const Icon(Icons.visibility_rounded, size: 15),
-                              label: Text('Preview PDF', style: const TextStyle(fontSize: 11.5)),
+                                  : const Icon(
+                                      Icons.visibility_rounded,
+                                      size: 15,
+                                    ),
+                              label: Text(
+                                'Preview PDF',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
                               ),
                             ),
                           ],
@@ -6690,7 +7507,8 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                       Navigator.of(context).pop();
                                     }
                                   } finally {
-                                    if (mounted) setState(() => _isSaving = false);
+                                    if (mounted)
+                                      setState(() => _isSaving = false);
                                   }
                                 },
                           icon: _isSaving
@@ -6705,13 +7523,21 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                               : const Icon(Icons.check_rounded, size: 16),
                           label: const Text(
                             'Save & Apply',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFF4F46E5),
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
                         ),
                       ],
@@ -6723,8 +7549,13 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                       TextButton.icon(
                         onPressed: _resetToDefault,
                         icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                        label: const Text('Reset', style: TextStyle(fontSize: 12)),
-                        style: TextButton.styleFrom(foregroundColor: Colors.grey.shade600),
+                        label: const Text(
+                          'Reset',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.grey.shade600,
+                        ),
                       ),
                       const Spacer(),
                       OutlinedButton.icon(
@@ -6733,22 +7564,36 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                             : () async {
                                 setState(() => _isPreviewing = true);
                                 try {
-                                  await widget.onPreview(_buildConfig(), _activeSection);
+                                  await widget.onPreview(
+                                    _buildConfig(),
+                                    _activeSection,
+                                  );
                                 } finally {
-                                  if (mounted) setState(() => _isPreviewing = false);
+                                  if (mounted)
+                                    setState(() => _isPreviewing = false);
                                 }
                               },
                         icon: _isPreviewing
                             ? const SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.visibility_rounded, size: 16),
-                        label: Text('Preview ${_sectionShortName(_activeSection)} PDF', style: const TextStyle(fontSize: 12)),
+                        label: Text(
+                          'Preview ${_sectionShortName(_activeSection)} PDF',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -6763,7 +7608,8 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                     Navigator.of(context).pop();
                                   }
                                 } finally {
-                                  if (mounted) setState(() => _isSaving = false);
+                                  if (mounted)
+                                    setState(() => _isSaving = false);
                                 }
                               },
                         icon: _isSaving
@@ -6776,12 +7622,20 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                                 ),
                               )
                             : const Icon(Icons.check_rounded, size: 16),
-                        label: const Text('Save & Apply', style: TextStyle(fontSize: 12)),
+                        label: const Text(
+                          'Save & Apply',
+                          style: TextStyle(fontSize: 12),
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF4F46E5),
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 9,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                       ),
                     ],
@@ -6799,8 +7653,8 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
     final positionLabel = index == 0
         ? 'Signatory 1 (Left / Prepared By)'
         : (index == 1
-            ? 'Signatory 2 (Right / Verified By)'
-            : 'Signatory 3 (Center / Approved By)');
+              ? 'Signatory 2 (Right / Verified By)'
+              : 'Signatory 3 (Center / Approved By)');
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -6875,13 +7729,23 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                   decoration: InputDecoration(
                     labelText: 'Prefix / Label',
                     hintText: 'e.g. Prepared By:',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     filled: true,
-                    fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    fillColor: isDark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFF8FAFC),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
                     isDense: true,
                   ),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -6892,13 +7756,23 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                   decoration: InputDecoration(
                     labelText: 'Signatory Name',
                     hintText: 'e.g. Administrator or Prof. Dela Cruz',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     filled: true,
-                    fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    fillColor: isDark
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFFF8FAFC),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     isDense: true,
                   ),
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -6909,10 +7783,17 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
             decoration: InputDecoration(
               labelText: 'Designation / Title',
               hintText: 'e.g. TechNoWiz Admin, Event Head / Coordinator',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               filled: true,
-              fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              fillColor: isDark
+                  ? const Color(0xFF1E293B)
+                  : const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
               isDense: true,
             ),
             style: const TextStyle(fontSize: 12.5),
@@ -6999,11 +7880,46 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: const [
-                    Text('Total Contestants', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold)),
-                    Text('Active / Completed', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold)),
-                    Text('Eliminated', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold)),
-                    Text('Top Score', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold)),
-                    Text('Average Score', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold)),
+                    Text(
+                      'Total Contestants',
+                      style: TextStyle(
+                        fontSize: 7.5,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Active / Completed',
+                      style: TextStyle(
+                        fontSize: 7.5,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Eliminated',
+                      style: TextStyle(
+                        fontSize: 7.5,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Top Score',
+                      style: TextStyle(
+                        fontSize: 7.5,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Average Score',
+                      style: TextStyle(
+                        fontSize: 7.5,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -7013,11 +7929,46 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    Text('$totalParticipants', style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                    Text('$activeCount', style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                    Text('$eliminatedCount', style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                    Text('$topScore pts', style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                    Text('$avgScore pts', style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                    Text(
+                      '$totalParticipants',
+                      style: const TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      '$activeCount',
+                      style: const TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      '$eliminatedCount',
+                      style: const TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      '$topScore pts',
+                      style: const TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      '$avgScore pts',
+                      style: const TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -7029,15 +7980,15 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
   }
 
   Widget _buildPreviewFinalStandings() {
-    int regularScoreOf(ReportContestant c) =>
-        (c.totalScore - c.tieBreakerScore).clamp(0, c.totalScore);
+    int regularScoreOf(ReportContestant c) => c.totalScore;
 
     final Map<int, List<ReportContestant>> activeByReg = {};
     for (final c in widget.rankings) {
       if (c.isEliminated) continue;
       activeByReg.putIfAbsent(regularScoreOf(c), () => []).add(c);
     }
-    final bool hasTieOrTb = widget.rankings.any(
+    final bool hasTieOrTb =
+        widget.rankings.any(
           (c) => c.didTieBreaker || c.wonTieBreaker || c.tieBreakerScore > 0,
         ) ||
         activeByReg.values.any((g) => g.length > 1);
@@ -7049,12 +8000,15 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
         (c) => c.didTieBreaker || c.wonTieBreaker || c.tieBreakerScore > 0,
       );
       if (group.length < 2 && !groupHasTb) continue;
-      final names = group.map((c) {
-        final disp = c.teamName.isNotEmpty ? c.teamName : c.name;
-        if (c.tieBreakerScore > 0) return '$disp (+${c.tieBreakerScore} TB)';
-        if (c.didTieBreaker || groupHasTb) return '$disp (0 TB)';
-        return disp;
-      }).join(' vs. ');
+      final names = group
+          .map((c) {
+            final disp = c.teamName.isNotEmpty ? c.teamName : c.name;
+            if (c.tieBreakerScore > 0)
+              return '$disp (+${c.tieBreakerScore} TB)';
+            if (c.didTieBreaker || groupHasTb) return '$disp (0 TB)';
+            return disp;
+          })
+          .join(' vs. ');
       tiedPreviewNotes.add('Tied at ${entry.key} pts: $names');
     }
 
@@ -7083,33 +8037,93 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 color: const Color(0xFF4C1D95),
                 child: Row(
                   children: [
-                    const SizedBox(width: 30, child: Text('Rank', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    const Expanded(child: Text('Contestant Name', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                    const SizedBox(
+                      width: 30,
+                      child: Text(
+                        'Rank',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const Expanded(
+                      child: Text(
+                        'Contestant Name',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                     if (hasTieOrTb)
-                      const SizedBox(width: 36, child: Text('TB', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    const SizedBox(width: 46, child: Text('Score', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    const SizedBox(width: 82, child: Text('Winners', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                      const SizedBox(
+                        width: 36,
+                        child: Text(
+                          'TB',
+                          style: TextStyle(
+                            fontSize: 7.5,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(
+                      width: 46,
+                      child: Text(
+                        'Score',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(
+                      width: 82,
+                      child: Text(
+                        'Winners',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
               if (widget.rankings.isEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 8,
+                  ),
                   color: Colors.white,
                   alignment: Alignment.center,
                   child: const Text(
                     'No contestants or scores recorded yet for this quiz.',
-                    style: TextStyle(fontSize: 7.5, color: Color(0xFF64748B), fontStyle: FontStyle.italic),
+                    style: TextStyle(
+                      fontSize: 7.5,
+                      color: Color(0xFF64748B),
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                 )
               else ...[
-                ...widget.rankings.take(3).toList().asMap().entries.map((entry) {
+                ...widget.rankings.take(3).toList().asMap().entries.map((
+                  entry,
+                ) {
                   final idx = entry.key;
                   final c = entry.value;
-                  final rank = '${idx + 1}';
+                  final int rankNum = c.canonicalRank ?? (idx + 1);
+                  final rank = '$rankNum';
                   final name = c.teamName.isNotEmpty ? c.teamName : c.name;
                   final regScore = regularScoreOf(c);
-                  final inTie = (activeByReg[regScore]?.length ?? 0) > 1 ||
+                  final inTie =
+                      (activeByReg[regScore]?.length ?? 0) > 1 ||
                       c.didTieBreaker ||
                       c.wonTieBreaker ||
                       c.tieBreakerScore > 0;
@@ -7120,12 +8134,14 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                   final award = c.isEliminated
                       ? 'Eliminated'
                       : (c.wonTieBreaker || c.tieBreakerScore > 0
-                            ? (idx == 0 ? 'Champion (TB)' : 'Rank ${idx + 1} (TB)')
+                            ? (rankNum == 1
+                                  ? 'Champion (TB)'
+                                  : 'Rank $rankNum (TB)')
                             : (inTie
-                                  ? 'Rank ${idx + 1} (Tied)'
-                                  : (idx == 0
+                                  ? 'Rank $rankNum (Tied)'
+                                  : (rankNum == 1
                                         ? 'Champion / Rank 1'
-                                        : 'Rank ${idx + 1}')));
+                                        : 'Rank $rankNum')));
                   return _buildPreviewStandingRow(
                     rank,
                     name,
@@ -7137,12 +8153,19 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 }),
                 if (widget.rankings.length > 3)
                   Container(
-                    padding: const EdgeInsets.symmetric(vertical: 2.5, horizontal: 8),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 2.5,
+                      horizontal: 8,
+                    ),
                     color: const Color(0xFFF8FAFC),
                     alignment: Alignment.centerLeft,
                     child: Text(
                       '+ ${widget.rankings.length - 3} more contestant(s) included in official PDF export',
-                      style: const TextStyle(fontSize: 6.5, color: Color(0xFF94A3B8), fontStyle: FontStyle.italic),
+                      style: const TextStyle(
+                        fontSize: 6.5,
+                        color: Color(0xFF94A3B8),
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
                   ),
               ],
@@ -7217,21 +8240,68 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 color: const Color(0xFF4C1D95),
                 child: Row(
                   children: const [
-                    SizedBox(width: 24, child: Text('#', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    Expanded(flex: 3, child: Text('Contestant / Team', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    Expanded(flex: 3, child: Text('Members', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
-                    Expanded(flex: 3, child: Text('School Name', style: TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.bold))),
+                    SizedBox(
+                      width: 24,
+                      child: Text(
+                        '#',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Contestant / Team',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Members',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'School Name',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
               if (list.isEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 8,
+                  ),
                   color: Colors.white,
                   alignment: Alignment.center,
                   child: const Text(
                     'No contestant records found for this quiz.',
-                    style: TextStyle(fontSize: 7.5, color: Color(0xFF64748B), fontStyle: FontStyle.italic),
+                    style: TextStyle(
+                      fontSize: 7.5,
+                      color: Color(0xFF64748B),
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                 )
               else ...[
@@ -7242,30 +8312,90 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                   final displayName = isTeam ? p.teamName : p.name;
                   final memberList = p.members.isNotEmpty
                       ? p.members
-                      : (isTeam && p.name.isNotEmpty && p.name != p.teamName ? [p.name] : <String>[]);
-                  final membersText = memberList.isNotEmpty ? memberList.join(', ') : '-';
+                      : (isTeam && p.name.isNotEmpty && p.name != p.teamName
+                            ? [p.name]
+                            : <String>[]);
+                  final membersText = memberList.isNotEmpty
+                      ? memberList.join(', ')
+                      : '-';
                   final schoolText = p.school.isNotEmpty ? p.school : '-';
                   return Container(
-                    padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 8),
-                    color: idx % 2 == 0 ? const Color(0xFFF8FAFC) : Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 3.5,
+                      horizontal: 8,
+                    ),
+                    color: idx % 2 == 0
+                        ? const Color(0xFFF8FAFC)
+                        : Colors.white,
                     child: Row(
                       children: [
-                        SizedBox(width: 24, child: Text('${idx + 1}', style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)))),
-                        Expanded(flex: 3, child: Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)))),
-                        Expanded(flex: 3, child: Text(membersText, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 7.5, color: Color(0xFF475569)))),
-                        Expanded(flex: 3, child: Text(schoolText, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 7.5, color: Color(0xFF475569)))),
+                        SizedBox(
+                          width: 24,
+                          child: Text(
+                            '${idx + 1}',
+                            style: const TextStyle(
+                              fontSize: 7.5,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 7.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            membersText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 7.5,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            schoolText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 7.5,
+                              color: Color(0xFF475569),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   );
                 }),
                 if (list.length > 3)
                   Container(
-                    padding: const EdgeInsets.symmetric(vertical: 2.5, horizontal: 8),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 2.5,
+                      horizontal: 8,
+                    ),
                     color: const Color(0xFFF8FAFC),
                     alignment: Alignment.centerLeft,
                     child: Text(
                       '+ ${list.length - 3} more participant(s) included in official directory PDF',
-                      style: const TextStyle(fontSize: 6.5, color: Color(0xFF94A3B8), fontStyle: FontStyle.italic),
+                      style: const TextStyle(
+                        fontSize: 6.5,
+                        color: Color(0xFF94A3B8),
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
                   ),
               ],
@@ -7293,7 +8423,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
             width: 30,
             child: Text(
               rank,
-              style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+              style: const TextStyle(
+                fontSize: 7.5,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF0F172A),
+              ),
             ),
           ),
           Expanded(
@@ -7301,7 +8435,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+              style: const TextStyle(
+                fontSize: 7.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF0F172A),
+              ),
             ),
           ),
           if (tbText != null)
@@ -7322,7 +8460,11 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
             width: 46,
             child: Text(
               score,
-              style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Color(0xFF581C87)),
+              style: const TextStyle(
+                fontSize: 7.5,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF581C87),
+              ),
             ),
           ),
           SizedBox(
@@ -7336,7 +8478,9 @@ class _ManageReportSignaturesDialogState extends State<_ManageReportSignaturesDi
                 fontWeight: FontWeight.bold,
                 color: rank == '1'
                     ? const Color(0xFFB45309)
-                    : (award == 'Eliminated' ? const Color(0xFFDC2626) : const Color(0xFF475569)),
+                    : (award == 'Eliminated'
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF475569)),
               ),
             ),
           ),
@@ -7372,7 +8516,8 @@ class _ExportReportOptionsDialog extends StatefulWidget {
       _ExportReportOptionsDialogState();
 }
 
-class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> {
+class _ExportReportOptionsDialogState
+    extends State<_ExportReportOptionsDialog> {
   late ReportPrintSection _selectedSection;
   bool _isExporting = false;
 
@@ -7390,7 +8535,8 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
       {
         'section': ReportPrintSection.allSeparatePages,
         'title': 'Complete Official Report (All Sections on Separate Pages)',
-        'subtitle': 'Prints Score Summary, Final Standings, and Contestant Directory each on its own clean, dedicated page with official header and signatures.',
+        'subtitle':
+            'Prints Score Summary, Final Standings, and Contestant Directory each on its own clean, dedicated page with official header and signatures.',
         'icon': Icons.auto_stories_rounded,
         'badge': 'RECOMMENDED',
         'badgeColor': const Color(0xFF10B981),
@@ -7398,7 +8544,8 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
       {
         'section': ReportPrintSection.scoreSummaryOnly,
         'title': 'Score Summary & Statistics',
-        'subtitle': 'Prints overall competition statistics, active/eliminated counts, top score, average scores, and level difficulty breakdown on 1 dedicated page.',
+        'subtitle':
+            'Prints overall competition statistics, active/eliminated counts, top score, average scores, and level difficulty breakdown on 1 dedicated page.',
         'icon': Icons.bar_chart_rounded,
         'badge': 'PAGE 1',
         'badgeColor': const Color(0xFF4F46E5),
@@ -7406,7 +8553,8 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
       {
         'section': ReportPrintSection.finalRankingsOnly,
         'title': 'Final Standings & Rankings',
-        'subtitle': 'Prints official contestant rankings, Level 1/2/3 breakdown, total score points, and Champion / Runner-up finalist honors.',
+        'subtitle':
+            'Prints official contestant rankings, Level 1/2/3 breakdown, total score points, and Champion / Runner-up finalist honors.',
         'icon': Icons.emoji_events_rounded,
         'badge': 'PAGE 2',
         'badgeColor': const Color(0xFFF59E0B),
@@ -7414,7 +8562,8 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
       {
         'section': ReportPrintSection.participantRecordsOnly,
         'title': 'Contestant Records Directory',
-        'subtitle': 'Prints full directory of registered contestants and teams, student members, and school names.',
+        'subtitle':
+            'Prints full directory of registered contestants and teams, student members, and school names.',
         'icon': Icons.people_alt_rounded,
         'badge': 'PAGE 3',
         'badgeColor': const Color(0xFF0284C7),
@@ -7447,11 +8596,16 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
               padding: const EdgeInsets.fromLTRB(20, 18, 14, 18),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [AdminThemeColors.primaryDark, AdminThemeColors.primary],
+                  colors: [
+                    AdminThemeColors.primaryDark,
+                    AdminThemeColors.primary,
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(22),
+                ),
               ),
               child: Row(
                 children: [
@@ -7461,7 +8615,11 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                       color: Colors.white.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.picture_as_pdf_rounded, color: Colors.white, size: 20),
+                    child: const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -7489,7 +8647,11 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white, size: 20),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -7509,7 +8671,9 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                         fontSize: 11,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 0.7,
-                        color: isDark ? Colors.white70 : AdminThemeColors.textMuted,
+                        color: isDark
+                            ? Colors.white70
+                            : AdminThemeColors.textMuted,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -7517,7 +8681,10 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                     for (final opt in options) ...[
                       InkWell(
                         onTap: () {
-                          setState(() => _selectedSection = opt['section'] as ReportPrintSection);
+                          setState(
+                            () => _selectedSection =
+                                opt['section'] as ReportPrintSection,
+                          );
                         },
                         borderRadius: BorderRadius.circular(14),
                         child: AnimatedContainer(
@@ -7525,14 +8692,22 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: _selectedSection == opt['section']
-                                ? const Color(0xFF4F46E5).withValues(alpha: isDark ? 0.2 : 0.08)
-                                : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
+                                ? const Color(
+                                    0xFF4F46E5,
+                                  ).withValues(alpha: isDark ? 0.2 : 0.08)
+                                : (isDark
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFFF8FAFC)),
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
                               color: _selectedSection == opt['section']
                                   ? const Color(0xFF4F46E5)
-                                  : (isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
-                              width: _selectedSection == opt['section'] ? 1.8 : 1.0,
+                                  : (isDark
+                                        ? Colors.white10
+                                        : const Color(0xFFE2E8F0)),
+                              width: _selectedSection == opt['section']
+                                  ? 1.8
+                                  : 1.0,
                             ),
                           ),
                           child: Row(
@@ -7547,7 +8722,9 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                                   border: Border.all(
                                     color: _selectedSection == opt['section']
                                         ? const Color(0xFF4F46E5)
-                                        : (isDark ? Colors.white38 : Colors.grey.shade400),
+                                        : (isDark
+                                              ? Colors.white38
+                                              : Colors.grey.shade400),
                                     width: 2,
                                   ),
                                 ),
@@ -7581,15 +8758,24 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                                             style: TextStyle(
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.bold,
-                                              color: isDark ? Colors.white : AdminThemeColors.textPrimary,
+                                              color: isDark
+                                                  ? Colors.white
+                                                  : AdminThemeColors
+                                                        .textPrimary,
                                             ),
                                           ),
                                         ),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
                                           decoration: BoxDecoration(
-                                            color: (opt['badgeColor'] as Color).withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(6),
+                                            color: (opt['badgeColor'] as Color)
+                                                .withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
                                           ),
                                           child: Text(
                                             opt['badge'] as String,
@@ -7607,7 +8793,9 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                                       opt['subtitle'] as String,
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: isDark ? Colors.white70 : Colors.grey.shade600,
+                                        color: isDark
+                                            ? Colors.white70
+                                            : Colors.grey.shade600,
                                         height: 1.3,
                                       ),
                                     ),
@@ -7627,15 +8815,23 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                        color: isDark
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: isDark ? Colors.white10 : const Color(0xFFCBD5E1),
+                          color: isDark
+                              ? Colors.white10
+                              : const Color(0xFFCBD5E1),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.draw_rounded, size: 18, color: Color(0xFF4F46E5)),
+                          const Icon(
+                            Icons.draw_rounded,
+                            size: 18,
+                            color: Color(0xFF4F46E5),
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -7643,31 +8839,49 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                               children: [
                                 const Text(
                                   'Report Signatures:',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  widget.reportConfig.signatories.map((s) {
-                                    final p = s.label.trim();
-                                    final n = s.name.trim();
-                                    return p.isNotEmpty && n.isNotEmpty
-                                        ? '$p $n'
-                                        : (n.isNotEmpty ? n : (p.isNotEmpty ? p : 'Signatory'));
-                                  }).join('  •  '),
+                                  widget.reportConfig.signatories
+                                      .map((s) {
+                                        final p = s.label.trim();
+                                        final n = s.name.trim();
+                                        return p.isNotEmpty && n.isNotEmpty
+                                            ? '$p $n'
+                                            : (n.isNotEmpty
+                                                  ? n
+                                                  : (p.isNotEmpty
+                                                        ? p
+                                                        : 'Signatory'));
+                                      })
+                                      .join('  •  '),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 10.5,
-                                    color: isDark ? Colors.white70 : Colors.black87,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.black87,
                                   ),
                                 ),
                               ],
                             ),
                           ),
                           TextButton.icon(
-                            onPressed: () => widget.onEditSignatures(_selectedSection),
+                            onPressed: () =>
+                                widget.onEditSignatures(_selectedSection),
                             icon: const Icon(Icons.edit_rounded, size: 14),
-                            label: const Text('Edit', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            label: const Text(
+                              'Edit',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                             style: TextButton.styleFrom(
                               foregroundColor: const Color(0xFF4F46E5),
                               visualDensity: VisualDensity.compact,
@@ -7685,8 +8899,12 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
+                color: isDark
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(22),
+                ),
                 border: Border(
                   top: BorderSide(
                     color: isDark ? Colors.white12 : Colors.grey.shade200,
@@ -7715,20 +8933,31 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
                         ? const SizedBox(
                             width: 14,
                             height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Icon(Icons.print_rounded, size: 16),
                     label: Text(
                       _selectedSection == ReportPrintSection.allSeparatePages
                           ? 'Print All Pages'
                           : 'Print Selected Table',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF4F46E5),
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                 ],
@@ -7740,4 +8969,3 @@ class _ExportReportOptionsDialogState extends State<_ExportReportOptionsDialog> 
     );
   }
 }
-
