@@ -46,6 +46,33 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           .toString()
           .trim();
 
+  Timer? _scheduledRevealTimer;
+  int _scheduledRevealTargetMs = 0;
+
+  void _scheduleQuestionStartReveal(int targetServerMs) {
+    if (_scheduledRevealTargetMs == targetServerMs &&
+        (_scheduledRevealTimer?.isActive ?? false)) {
+      return;
+    }
+    _scheduledRevealTimer?.cancel();
+    _scheduledRevealTargetMs = targetServerMs;
+    _scheduledRevealTimer = Timer.periodic(
+      const Duration(milliseconds: 30),
+      (t) {
+        if (!mounted) {
+          t.cancel();
+          return;
+        }
+        if (ServerClockService.instance.nowMs >= targetServerMs) {
+          t.cancel();
+          _scheduledRevealTimer = null;
+          _scheduledRevealTargetMs = 0;
+          setState(() {});
+        }
+      },
+    );
+  }
+
   void _syncTimerFromEndsAt() {
     if (!mounted || wasPaused || _hasExitedToDashboard) return;
     final int? endsAt = _questionEndsAtMs;
@@ -208,6 +235,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     super.initState();
     PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.addObserver(this);
+    ServerClockService.instance.addSyncListener(_syncTimerFromEndsAt);
     ServerClockService.instance.sync().then((_) => _syncTimerFromEndsAt());
     _localLevelPoints.clear();
     _scoredQuestionKeys.clear();
@@ -2706,10 +2734,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                           : 1)))
         : questionNumber;
 
-    final dynamic rawCountdownStart = _latestQuizData['countdownStartServerMs'];
-    final int? countdownStartServerMs = rawCountdownStart is num
-        ? rawCountdownStart.toInt()
-        : int.tryParse(rawCountdownStart?.toString() ?? '');
+    final int? countdownStartServerMs =
+        ServerClockService.resolveAuthoritativeCountdownStartMs(_latestQuizData);
     final int countdownDurationSeconds =
         int.tryParse(
           _latestQuizData['countdownDurationSeconds']?.toString() ?? '',
@@ -11310,10 +11336,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           // The result screen stays visible (with the CONFIRM / CANCEL
           // card) until the Quiz Master moves on. Then the contestant
           // joins the 3-2-1-GO countdown together with everyone else.
-          final dynamic rawCountdownStart = quizData['countdownStartServerMs'];
-          final int countdownStartMs = rawCountdownStart is num
-              ? rawCountdownStart.toInt()
-              : (int.tryParse(rawCountdownStart?.toString() ?? '') ?? 0);
+          final int countdownStartMs =
+              ServerClockService.resolveAuthoritativeCountdownStartMs(
+                quizData,
+              ) ??
+              0;
           final bool isFreshCountdown =
               (countdownActive || status == "countdown") &&
               countdownStartMs > 0 &&
@@ -11623,6 +11650,29 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           if (countdownActive || status == 'countdown') {
             return synchronizedCountdownScreen(
               countdown,
+              questionNumber: isTieBreakerActive
+                  ? ((currentQuestion >= 0) ? (currentQuestion + 1) : 1)
+                  : _getQuestionNumberWithinLevel(currentQuestion),
+            );
+          }
+
+          // Zero-lag pre-committed handoff: Quiz Master writes status=active
+          // 500ms before GO! finishes with the exact shared future timestamp
+          // `questionStartsAtServerMs`. Hold GO! until that exact millisecond
+          // so Quiz Master and every Contestant reveal the question together.
+          final int? scheduledQuestionStartMs =
+              ServerClockService.resolveAuthoritativeQuestionStartMs(quizData);
+          if (status == 'active' &&
+              !isManuallyPaused &&
+              !answered &&
+              !resultRevealed &&
+              scheduledQuestionStartMs != null &&
+              scheduledQuestionStartMs > ServerClockService.instance.nowMs &&
+              (scheduledQuestionStartMs - ServerClockService.instance.nowMs) <=
+                  2500) {
+            _scheduleQuestionStartReveal(scheduledQuestionStartMs);
+            return synchronizedCountdownScreen(
+              0,
               questionNumber: isTieBreakerActive
                   ? ((currentQuestion >= 0) ? (currentQuestion + 1) : 1)
                   : _getQuestionNumberWithinLevel(currentQuestion),
@@ -14759,6 +14809,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void dispose() {
     PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.removeObserver(this);
+    ServerClockService.instance.removeSyncListener(_syncTimerFromEndsAt);
+    _scheduledRevealTimer?.cancel();
     timer?.cancel();
     _contestantDecisionSubscription?.cancel();
     _sessionDeletionSubscription?.cancel();

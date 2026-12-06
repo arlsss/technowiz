@@ -98,6 +98,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   String? _tieBreakerLeadingName;
   String _lastSyncedLiveStateSignature = '';
   int? _questionEndsAtMs;
+  int? _countdownAnchorStartMs;
   int _activeQuestionDurationSeconds = 30;
   int? _pausedRemainingMs;
 
@@ -877,6 +878,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 (snapData['status'] ?? '').toString().toLowerCase();
             final bool snapPaused =
                 snapStatus == 'paused' || snapData['manuallyPaused'] == true;
+            if (snapStatus == 'countdown' &&
+                snapData['countdownAnchorAt'] is Timestamp) {
+              final int? authCountdownStart =
+                  ServerClockService.resolveAuthoritativeCountdownStartMs(
+                snapData,
+              );
+              if (authCountdownStart != null && authCountdownStart > 0) {
+                _countdownAnchorStartMs = authCountdownStart;
+              }
+            }
             if (_isRunning &&
                 !_isFinished &&
                 !snapPaused &&
@@ -1957,15 +1968,17 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             ? _questions[questionIndex].id
             : null;
 
-    // Shared server-clock schedule:
-    // +300ms propagation lead-in -> 3s countdown (3, 2, 1) -> 1s GO! -> active question.
+    // Shared authoritative server-clock schedule:
+    // Firestore stamps `countdownAnchorAt` when this write commits ->
+    // +600ms propagation lead-in so every Contestant receives it BEFORE 3 begins ->
+    // 3s countdown (3, 2, 1) -> 1s GO! -> zero-lag pre-committed active question!
     const int countdownDurationSeconds = 3;
-    final int countdownStartServerMs =
-        ServerClockService.instance.nowMs + 300;
-    final int questionStartServerMs =
-        countdownStartServerMs + (countdownDurationSeconds + 1) * 1000;
-    final int questionEndsAtServerMs =
-        questionStartServerMs + configuredSeconds * 1000;
+    const int countdownLeadInMs = 600;
+    final int fallbackCountdownStartMs =
+        ServerClockService.instance.nowMs + countdownLeadInMs;
+    final int fallbackQuestionStartMs =
+        fallbackCountdownStartMs + (countdownDurationSeconds + 1) * 1000;
+    _countdownAnchorStartMs = null;
 
     await quizDoc.reference.update({
       'status': 'countdown',
@@ -1987,13 +2000,17 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       'currentLevel': level,
       'countdown': countdownDurationSeconds,
       'countdownDurationSeconds': countdownDurationSeconds,
-      'countdownStartServerMs': countdownStartServerMs,
-      'questionStartServerMs': questionStartServerMs,
+      'countdownAnchorAt': FieldValue.serverTimestamp(),
+      'countdownLeadInMs': countdownLeadInMs,
+      'countdownStartServerMs': fallbackCountdownStartMs,
+      'questionStartServerMs': fallbackQuestionStartMs,
+      'questionStartsAtServerMs': FieldValue.delete(),
       'questionDurationSeconds': configuredSeconds,
       'configuredTimerSeconds': configuredSeconds,
       'countdownActive': true,
       'timer': 0,
       'timerAnchorAt': FieldValue.delete(),
+      'timerLeadInMs': FieldValue.delete(),
       'timerAnchorDurationMs': FieldValue.delete(),
       'questionEndsAtServerMs': FieldValue.delete(),
       'questionEndsAtMs': FieldValue.delete(),
@@ -2026,6 +2043,12 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
     if (!mounted) return;
 
+    // If snapshot already delivered the server-stamped countdownAnchorAt, adopt it immediately.
+    if (_quizData?['countdownAnchorAt'] is Timestamp) {
+      _countdownAnchorStartMs =
+          ServerClockService.resolveAuthoritativeCountdownStartMs(_quizData);
+    }
+
     setState(() {
       _status = 'countdown';
       _isRunning = false;
@@ -2040,70 +2063,86 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     });
 
     int lastPublishedCountdown = countdownDurationSeconds;
-    bool activating = false;
+    bool preCommitStarted = false;
+    bool preCommitCompleted = false;
+    int? committedQuestionStartMs;
+    int? committedQuestionEndsAtMs;
 
-    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
+    Future<void> preCommitActiveQuestion(int targetStartMs) async {
+      final int targetEndsAtMs = targetStartMs + configuredSeconds * 1000;
+      bool activated = false;
+      for (int attempt = 0; attempt < 5 && !activated; attempt++) {
+        try {
+          await quizDoc.reference.update({
+            'status': 'active',
+            'countdown': 0,
+            'countdownActive': false,
+            'timer': configuredSeconds,
+            'questionDurationSeconds': configuredSeconds,
+            'configuredTimerSeconds': configuredSeconds,
+            'questionStartsAtServerMs': targetStartMs,
+            'timerAnchorAt': Timestamp.fromMillisecondsSinceEpoch(targetStartMs),
+            'timerLeadInMs': 0,
+            'timerAnchorDurationMs': configuredSeconds * 1000,
+            'questionStartedAtMs': targetStartMs,
+            'questionEndsAtServerMs': targetEndsAtMs,
+            'questionEndsAtMs': targetEndsAtMs,
+            'pausedRemainingSeconds': FieldValue.delete(),
+            'pausedRemainingMs': FieldValue.delete(),
+            'manuallyPaused': false,
+            'startedAt': FieldValue.serverTimestamp(),
+          });
+          activated = true;
+        } catch (e) {
+          debugPrint('QUESTION ACTIVATION RETRY ${attempt + 1}: $e');
+          await Future<void>.delayed(
+            Duration(milliseconds: 350 * (attempt + 1)),
+          );
+          if (!mounted) return;
+        }
+      }
+      if (!activated) {
+        if (mounted) {
+          _timer?.cancel();
+          _showMessage(
+            'Unable to start the question timer. Please check your connection and tap the button again.',
+            isError: true,
+          );
+        }
+        return;
+      }
+      committedQuestionStartMs = targetStartMs;
+      committedQuestionEndsAtMs = targetEndsAtMs;
+      preCommitCompleted = true;
+    }
+
+    _timer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
       }
 
+      final int activeCountdownStartMs =
+          _countdownAnchorStartMs ?? fallbackCountdownStartMs;
+      final int activeQuestionStartMs =
+          committedQuestionStartMs ??
+          (activeCountdownStartMs + (countdownDurationSeconds + 1) * 1000);
       final int nowServerMs = ServerClockService.instance.nowMs;
-      if (nowServerMs >= questionStartServerMs) {
-        if (activating) return;
-        activating = true;
+
+      // Pre-commit `status: active` 500ms before GO! finishes so every
+      // Contestant already receives the active question + exact future
+      // `questionStartsAtServerMs` BEFORE GO! ends (zero network handoff lag!).
+      if (!preCommitStarted && nowServerMs >= activeQuestionStartMs - 500) {
+        preCommitStarted = true;
+        committedQuestionStartMs = activeQuestionStartMs;
+        preCommitActiveQuestion(activeQuestionStartMs);
+      }
+
+      if (nowServerMs >= activeQuestionStartMs && preCommitCompleted) {
         timer.cancel();
-
-        bool activated = false;
-        int fallbackEndsAtMs = questionEndsAtServerMs;
-        for (int attempt = 0; attempt < 5 && !activated; attempt++) {
-          try {
-            final int activationNowMs = ServerClockService.instance.nowMs;
-            fallbackEndsAtMs = activationNowMs + configuredSeconds * 1000;
-            await quizDoc.reference.update({
-              'status': 'active',
-              'countdown': 0,
-              'countdownActive': false,
-              'timer': configuredSeconds,
-              'questionDurationSeconds': configuredSeconds,
-              'configuredTimerSeconds': configuredSeconds,
-              'timerAnchorAt': FieldValue.serverTimestamp(),
-              'timerAnchorDurationMs': configuredSeconds * 1000,
-              'questionStartedAtMs': activationNowMs,
-              'questionEndsAtServerMs': fallbackEndsAtMs,
-              'questionEndsAtMs': fallbackEndsAtMs,
-              'pausedRemainingSeconds': FieldValue.delete(),
-              'pausedRemainingMs': FieldValue.delete(),
-              'manuallyPaused': false,
-              'startedAt': FieldValue.serverTimestamp(),
-            });
-            activated = true;
-          } catch (e) {
-            debugPrint('QUESTION ACTIVATION RETRY ${attempt + 1}: $e');
-            await Future<void>.delayed(
-              Duration(milliseconds: 400 * (attempt + 1)),
-            );
-            if (!mounted) return;
-          }
-        }
-        if (!activated) {
-          _showMessage(
-            'Unable to start the question timer. Please check your connection and tap the button again.',
-            isError: true,
-          );
-          return;
-        }
-
-        if (!mounted) return;
-
-        final int? syncedFromSnap =
-            ServerClockService.resolveAuthoritativeEndsAtMs(_quizData);
         final int effectiveEndsAtMs =
-            (_quizData?['timerAnchorAt'] is Timestamp &&
-                    syncedFromSnap != null &&
-                    syncedFromSnap > 0)
-                ? syncedFromSnap
-                : fallbackEndsAtMs;
+            committedQuestionEndsAtMs ??
+            (activeQuestionStartMs + configuredSeconds * 1000);
         final int initialRem = ServerClockService.instance
             .computeRemainingSeconds(
               endsAtServerMs: effectiveEndsAtMs,
@@ -2125,7 +2164,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
       final int computedCountdown = ServerClockService.instance
           .computeCountdownValue(
-            startServerMs: countdownStartServerMs,
+            startServerMs: activeCountdownStartMs,
             durationSeconds: countdownDurationSeconds,
           );
 
@@ -2135,7 +2174,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
       // Fire-and-forget Firestore countdown update for backward compatibility
       // without ever blocking or introducing lag into the synchronized ticker.
-      if (computedCountdown != lastPublishedCountdown) {
+      if (!preCommitStarted && computedCountdown != lastPublishedCountdown) {
         lastPublishedCountdown = computedCountdown;
         quizDoc.reference
             .update({'countdown': computedCountdown})
@@ -2487,7 +2526,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       'status': 'paused',
       'timer': pausedSeconds,
       'timerAnchorAt': FieldValue.delete(),
+      'timerLeadInMs': FieldValue.delete(),
       'timerAnchorDurationMs': FieldValue.delete(),
+      'questionStartsAtServerMs': FieldValue.delete(),
       'questionEndsAtServerMs': FieldValue.delete(),
       'questionEndsAtMs': FieldValue.delete(),
       'pausedRemainingSeconds': pausedSeconds,
@@ -2549,17 +2590,21 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               ? _questions[_currentQuestion].id
               : null;
 
+      const int resumeLeadInMs = 400;
       final int nowServerMs = ServerClockService.instance.nowMs;
-      final int fallbackEndsAtServerMs = nowServerMs + remainingMs;
+      final int fallbackEndsAtServerMs =
+          nowServerMs + resumeLeadInMs + remainingMs;
       _pausedRemainingMs = null;
 
       await quizDoc.reference.update({
         'status': 'active',
         'timer': remaining,
         'questionDurationSeconds': remaining,
+        'questionStartsAtServerMs': FieldValue.delete(),
         'timerAnchorAt': FieldValue.serverTimestamp(),
+        'timerLeadInMs': resumeLeadInMs,
         'timerAnchorDurationMs': remainingMs,
-        'questionStartedAtMs': nowServerMs,
+        'questionStartedAtMs': nowServerMs + resumeLeadInMs,
         'questionEndsAtServerMs': fallbackEndsAtServerMs,
         'questionEndsAtMs': fallbackEndsAtServerMs,
         'pausedRemainingSeconds': FieldValue.delete(),
@@ -2585,7 +2630,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                   authEndsFromSnap != null &&
                   authEndsFromSnap > 0)
               ? authEndsFromSnap
-              : (ServerClockService.instance.nowMs + remainingMs);
+              : (ServerClockService.instance.nowMs +
+                    resumeLeadInMs +
+                    remainingMs);
 
       setState(() {
         _status = 'active';
@@ -2600,6 +2647,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           'status': 'active',
           'timer': remaining,
           'questionDurationSeconds': remaining,
+          'timerLeadInMs': resumeLeadInMs,
           'timerAnchorDurationMs': remainingMs,
           'questionEndsAtServerMs': effectiveEndsAtMs,
           'questionEndsAtMs': effectiveEndsAtMs,

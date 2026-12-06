@@ -5,6 +5,7 @@ import 'quizmaster_theme.dart';
 import 'quizmaster_dashboard.dart';
 import 'quiz_control_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../services/server_clock_service.dart';
 
 class ContestantReadinessPage extends StatefulWidget {
   final String quizCode;
@@ -50,6 +51,7 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
   @override
   void initState() {
     super.initState();
+    ServerClockService.instance.sync();
     _saveCurrentPage();
     _listenForSessionDeletion();
   }

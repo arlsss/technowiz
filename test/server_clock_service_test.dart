@@ -154,6 +154,35 @@ void main() {
         }),
         1700000004800,
       );
+      // Includes timerLeadInMs when resuming from a manual pause
+      expect(
+        ServerClockService.resolveAuthoritativeEndsAtMs({
+          'timerAnchorAt': anchor,
+          'timerLeadInMs': 400,
+          'timerAnchorDurationMs': 5000,
+        }),
+        1700000005400,
+      );
+    });
+
+    test('resolveAuthoritativeCountdownStartMs and QuestionStartMs use server anchors cleanly', () {
+      final anchor = Timestamp.fromMillisecondsSinceEpoch(1700000000000);
+      expect(
+        ServerClockService.resolveAuthoritativeCountdownStartMs({
+          'countdownAnchorAt': anchor,
+          'countdownLeadInMs': 600,
+          'countdownStartServerMs': 1699999999500,
+        }),
+        1700000000600,
+      );
+      expect(
+        ServerClockService.resolveAuthoritativeQuestionStartMs({
+          'questionStartsAtServerMs': 1700000004600,
+          'timerAnchorAt': anchor,
+          'timerLeadInMs': 400,
+        }),
+        1700000004600,
+      );
     });
   });
 }

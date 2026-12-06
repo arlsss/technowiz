@@ -52,13 +52,21 @@ class _QuizCountdownScreenState extends State<QuizCountdownScreen> {
     return widget.countdown;
   }
 
+  void _onClockSynced() {
+    if (!mounted) return;
+    final next = _computeDisplayCountdown();
+    if (next != _displayCountdown) {
+      setState(() => _displayCountdown = next);
+    }
+  }
+
   void _configureTicker() {
     _syncTimer?.cancel();
     _syncTimer = null;
     _displayCountdown = _computeDisplayCountdown();
     if (widget.countdownStartServerMs != null &&
         widget.countdownStartServerMs! > 0) {
-      _syncTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      _syncTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
         if (!mounted) return;
         final next = _computeDisplayCountdown();
         if (next != _displayCountdown) {
@@ -71,6 +79,10 @@ class _QuizCountdownScreenState extends State<QuizCountdownScreen> {
   @override
   void initState() {
     super.initState();
+    ServerClockService.instance.addSyncListener(_onClockSynced);
+    if (!ServerClockService.instance.hasSynced) {
+      ServerClockService.instance.sync();
+    }
     _configureTicker();
   }
 
@@ -86,6 +98,7 @@ class _QuizCountdownScreenState extends State<QuizCountdownScreen> {
 
   @override
   void dispose() {
+    ServerClockService.instance.removeSyncListener(_onClockSynced);
     _syncTimer?.cancel();
     super.dispose();
   }

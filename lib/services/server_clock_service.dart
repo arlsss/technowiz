@@ -10,9 +10,30 @@ class ServerClockService {
   static final ServerClockService instance = ServerClockService._();
 
   int _offsetMs = 0;
+  int _bestRttMs = 1 << 30;
   bool _hasSynced = false;
   DateTime? _lastSyncedAt;
   Future<void>? _inFlightSync;
+  final List<VoidCallback> _syncListeners = [];
+
+  /// Registers a callback invoked whenever clock offset updates cleanly.
+  void addSyncListener(VoidCallback listener) {
+    if (!_syncListeners.contains(listener)) {
+      _syncListeners.add(listener);
+    }
+  }
+
+  void removeSyncListener(VoidCallback listener) {
+    _syncListeners.remove(listener);
+  }
+
+  void _notifySyncListeners() {
+    for (final listener in List<VoidCallback>.from(_syncListeners)) {
+      try {
+        listener();
+      } catch (_) {}
+    }
+  }
 
   /// Current estimated Firestore server UTC time in milliseconds.
   int get nowMs => DateTime.now().millisecondsSinceEpoch + _offsetMs;
@@ -52,10 +73,10 @@ class ServerClockService {
       int? bestOffsetMs;
       int bestRttMs = 1 << 30;
 
-      // Take up to 3 quick probes and keep the lowest-RTT sample (standard
-      // NTP clock filter) so a single slow Wi-Fi/mobile packet cannot skew
-      // Quiz Master and Contestant timers by 1 second.
-      for (int probe = 0; probe < 3; probe++) {
+      // Take 4 rapid probes (probe 0 warms up WebChannel/TLS if cold) and keep
+      // the lowest-RTT sample (standard NTP minimum-delay clock filter) so both
+      // Quiz Master and Contestant agree on server time to within ~20-50ms.
+      for (int probe = 0; probe < 4; probe++) {
         try {
           final int t0 = DateTime.now().millisecondsSinceEpoch;
           await userRef.set({
@@ -76,8 +97,8 @@ class ServerClockService {
               bestRttMs = writeRtt;
               bestOffsetMs = sampleOffset;
             }
-            // If RTT is already ultra-low (< 120ms), no need for extra probes.
-            if (bestRttMs <= 120 && probe >= 1) {
+            // Stop early once we have a crisp low-latency sample after warmup.
+            if (probe >= 2 && bestRttMs <= 90) {
               break;
             }
           }
@@ -87,32 +108,93 @@ class ServerClockService {
       }
 
       if (bestOffsetMs != null) {
-        _offsetMs = bestOffsetMs;
+        // Do not let a noisy >1500ms spike replace an already-accurate sync.
+        final bool shouldAdopt = !_hasSynced ||
+            bestRttMs <= _bestRttMs + 150 ||
+            bestRttMs <= 600;
+        if (shouldAdopt) {
+          _offsetMs = bestOffsetMs;
+          _bestRttMs = bestRttMs;
+        }
         _hasSynced = true;
         _lastSyncedAt = DateTime.now();
         debugPrint(
           'SERVER CLOCK SYNCED: offset=${_offsetMs}ms (bestWriteRtt=${bestRttMs}ms)',
         );
+        _notifySyncListeners();
       }
     } catch (e) {
       debugPrint('SERVER CLOCK SYNC WARNING (falling back to local clock): $e');
     }
   }
 
+  /// Resolves the authoritative server-clock start time (epoch ms) for the
+  /// synchronized `3 -> 2 -> 1 -> GO!` countdown. Prefers Firestore's own
+  /// server-stamped `countdownAnchorAt` + `countdownLeadInMs`, eliminating
+  /// sender write-RTT and clock bias completely.
+  static int? resolveAuthoritativeCountdownStartMs(
+    Map<String, dynamic>? quizData,
+  ) {
+    if (quizData == null) return null;
+    final dynamic rawAnchor = quizData['countdownAnchorAt'];
+    final dynamic rawLead = quizData['countdownLeadInMs'];
+    final int leadMs = rawLead is num
+        ? rawLead.toInt().clamp(0, 5000)
+        : (int.tryParse(rawLead?.toString() ?? '') ?? 0).clamp(0, 5000);
+    if (rawAnchor is Timestamp) {
+      return rawAnchor.millisecondsSinceEpoch + leadMs;
+    }
+
+    final dynamic rawStart = quizData['countdownStartServerMs'];
+    final int? parsedStart = rawStart is num
+        ? rawStart.toInt()
+        : int.tryParse(rawStart?.toString() ?? '');
+    return (parsedStart != null && parsedStart > 0) ? parsedStart : null;
+  }
+
+  /// Resolves the exact server-clock timestamp when an active question's timer
+  /// begins (used for zero-lag pre-committed `GO! -> Question` handoff).
+  static int? resolveAuthoritativeQuestionStartMs(
+    Map<String, dynamic>? quizData,
+  ) {
+    if (quizData == null) return null;
+    final dynamic rawStart = quizData['questionStartsAtServerMs'];
+    final int? parsedExplicit = rawStart is num
+        ? rawStart.toInt()
+        : int.tryParse(rawStart?.toString() ?? '');
+    if (parsedExplicit != null && parsedExplicit > 0) {
+      return parsedExplicit;
+    }
+
+    final dynamic rawAnchor = quizData['timerAnchorAt'];
+    final dynamic rawLead = quizData['timerLeadInMs'];
+    final int leadMs = rawLead is num
+        ? rawLead.toInt().clamp(0, 5000)
+        : (int.tryParse(rawLead?.toString() ?? '') ?? 0).clamp(0, 5000);
+    if (rawAnchor is Timestamp) {
+      return rawAnchor.millisecondsSinceEpoch + leadMs;
+    }
+    return null;
+  }
+
   /// Resolves the authoritative server-clock deadline (in epoch ms) for an
   /// active question. Prefers Firestore's server-stamped `timerAnchorAt` +
-  /// `timerAnchorDurationMs` (which eliminates client write-RTT and sender
-  /// clock bias completely), falling back cleanly to `questionEndsAtServerMs`
-  /// or `questionEndsAtMs` while a local write is still pending server ack.
+  /// `timerLeadInMs` + `timerAnchorDurationMs` (which eliminates client
+  /// write-RTT and sender clock bias completely), falling back cleanly to
+  /// `questionEndsAtServerMs` / `questionEndsAtMs` while pending server ack.
   static int? resolveAuthoritativeEndsAtMs(Map<String, dynamic>? quizData) {
     if (quizData == null) return null;
     final dynamic rawAnchor = quizData['timerAnchorAt'];
     final dynamic rawDurationMs = quizData['timerAnchorDurationMs'];
+    final dynamic rawLead = quizData['timerLeadInMs'];
+    final int leadMs = rawLead is num
+        ? rawLead.toInt().clamp(0, 5000)
+        : (int.tryParse(rawLead?.toString() ?? '') ?? 0).clamp(0, 5000);
     final int? durationMs = rawDurationMs is num
         ? rawDurationMs.toInt()
         : int.tryParse(rawDurationMs?.toString() ?? '');
     if (rawAnchor is Timestamp && durationMs != null && durationMs > 0) {
-      return rawAnchor.millisecondsSinceEpoch + durationMs;
+      return rawAnchor.millisecondsSinceEpoch + leadMs + durationMs;
     }
 
     final dynamic rawEnds =

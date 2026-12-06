@@ -15,6 +15,7 @@ import 'competitor_dashboard.dart';
 import 'published_winners_dialog.dart';
 import 'technowiz_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../services/server_clock_service.dart';
 
 class WaitingRoomScreen extends StatefulWidget {
   final String quizCode;
@@ -180,6 +181,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
   void initState() {
     super.initState();
     PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
+    ServerClockService.instance.sync();
     _saveWaitingRoomPage();
     _listenForSessionDeletion();
 
@@ -1075,11 +1077,19 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
     int countdown, {
     int questionNumber = 1,
     int? currentLevel,
+    Map<String, dynamic>? quizData,
   }) {
+    final int? countdownStartMs =
+        ServerClockService.resolveAuthoritativeCountdownStartMs(quizData);
+    final int countdownDur =
+        int.tryParse(quizData?['countdownDurationSeconds']?.toString() ?? '') ??
+        3;
     return QuizCountdownScreen(
       countdown: countdown,
       questionNumber: questionNumber,
       currentLevel: currentLevel,
+      countdownStartServerMs: countdownStartMs,
+      countdownDurationSeconds: countdownDur,
     );
   }
 
@@ -1610,6 +1620,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
               countdown,
               questionNumber: questionNumber,
               currentLevel: activeCountdownLevel,
+              quizData: quizData,
             );
           }
 
