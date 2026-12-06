@@ -365,7 +365,9 @@ class _ContestantOverallTallyScreenState
                 final rawLevelQuestions = sessionData['levelQuestions'];
                 if (rawLevelQuestions is Map) {
                   for (final key in rawLevelQuestions.keys) {
-                    final m = RegExp(r'(\d+)').firstMatch(key.toString());
+                    final keyStr = key.toString().toLowerCase();
+                    if (keyStr.contains('tie')) continue;
+                    final m = RegExp(r'(\d+)').firstMatch(keyStr);
                     if (m != null) {
                       final l = int.tryParse(m.group(1)!);
                       if (l != null && l > 0) allLevels.add(l);
@@ -375,7 +377,9 @@ class _ContestantOverallTallyScreenState
                 final rawLevels = sessionData['levels'];
                 if (rawLevels is List) {
                   for (final lvl in rawLevels) {
-                    final m = RegExp(r'(\d+)').firstMatch(lvl.toString());
+                    final lvlStr = lvl.toString().toLowerCase();
+                    if (lvlStr.contains('tie')) continue;
+                    final m = RegExp(r'(\d+)').firstMatch(lvlStr);
                     if (m != null) {
                       final l = int.tryParse(m.group(1)!);
                       if (l != null && l > 0) allLevels.add(l);
@@ -963,10 +967,33 @@ class _ContestantOverallTallyScreenState
 
                                         for (final doc in responseDocs) {
                                           final data = doc.data();
+                                          final int? rawLvlNum =
+                                              data['level'] is num
+                                              ? (data['level'] as num).toInt()
+                                              : int.tryParse(
+                                                  data['level']?.toString() ??
+                                                      '',
+                                                );
                                           final bool isTb =
                                               data['isTieBreaker'] == true ||
                                               doc.id.startsWith('tb_') ||
+                                              rawLvlNum == 0 ||
+                                              (data['tieBreakerRoundId']
+                                                      ?.toString()
+                                                      .trim()
+                                                      .isNotEmpty ??
+                                                  false) ||
                                               (data['level']
+                                                      ?.toString()
+                                                      .toLowerCase()
+                                                      .contains('tie') ??
+                                                  false) ||
+                                              (data['sessionLevel']
+                                                      ?.toString()
+                                                      .toLowerCase()
+                                                      .contains('tie') ??
+                                                  false) ||
+                                              (data['questionType']
                                                       ?.toString()
                                                       .toLowerCase()
                                                       .contains('tie') ??
@@ -977,23 +1004,13 @@ class _ContestantOverallTallyScreenState
                                                   .toString()
                                                   .trim()
                                                   .toLowerCase();
-                                          final String selectedText =
-                                              (data['selectedAnswer'] ?? '')
-                                                  .toString()
-                                                  .trim();
                                           final bool isCorrect =
                                               data['isCorrect'] == true ||
                                               ansStatus == 'correct' ||
                                               data['contestStatus'] ==
                                                   'approved';
 
-                                          final bool isUnanswered =
-                                              ansStatus == 'unanswered' ||
-                                              (selectedText.isEmpty &&
-                                                  !isCorrect);
-                                          final bool isWrong =
-                                              !isCorrect &&
-                                              (!isTb || !isUnanswered);
+                                          final bool isWrong = !isCorrect;
 
                                           final bool isContest =
                                               (data['contestStatus'] != null &&
@@ -1016,14 +1033,14 @@ class _ContestantOverallTallyScreenState
                                             if (isCorrect) {
                                               tbCorrect++;
                                               tbPointsFromResponses += 1;
-                                            } else if (isWrong) {
+                                            } else {
                                               tbWrong++;
                                             }
                                             if (isContest) tbContest++;
                                             continue;
                                           }
 
-                                          int level = 1;
+                                          int level = 0;
                                           final rawLvl =
                                               data['level'] ??
                                               data['sessionLevel'];
@@ -1040,6 +1057,9 @@ class _ContestantOverallTallyScreenState
                                               if (p != null) level = p;
                                             }
                                           }
+                                          // Never allow level 0 / tie-breaker docs
+                                          // into Level 1, Level 2, etc.
+                                          if (level <= 0) continue;
 
                                           if (isCorrect) {
                                             correctByLevel[level] =
@@ -1056,6 +1076,14 @@ class _ContestantOverallTallyScreenState
                                                 1;
                                           }
                                         }
+
+                                        final bool wasInTieBreaker =
+                                            tieBreakerContestantUids.contains(
+                                              _currentUid,
+                                            ) ||
+                                            resolvedTieUids.contains(
+                                              _currentUid,
+                                            );
 
                                         final int actualTbFromResponses =
                                             tbPointsFromResponses > 0
@@ -1086,6 +1114,7 @@ class _ContestantOverallTallyScreenState
                                           tbCorrect: tbCorrect,
                                           tbWrong: tbWrong,
                                           tbContest: tbContest,
+                                          wasInTieBreaker: wasInTieBreaker,
                                           effectiveTbPoints: effectiveTbPoints,
                                           publishedWinners: publishedWinners,
                                           isTieBreakerInProgress:
@@ -1192,6 +1221,7 @@ class _ContestantOverallTallyScreenState
     required int tbCorrect,
     required int tbWrong,
     required int tbContest,
+    bool wasInTieBreaker = false,
     int effectiveTbPoints = 0,
     bool publishedWinners = false,
     bool isTieBreakerInProgress = false,
@@ -1217,24 +1247,35 @@ class _ContestantOverallTallyScreenState
         ? (me.teamName.isNotEmpty ? me.teamName : me.name)
         : me.name;
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFBBF7D0), width: 1.8),
-        boxShadow: [
-          BoxShadow(
-            color: primaryGreen.withValues(alpha: 0.12),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
+    final bool showSeparateTieBreakerCard =
+        wasInTieBreaker ||
+        effectiveTbPoints > 0 ||
+        me.isManualTieBreak ||
+        tbCorrect > 0 ||
+        tbWrong > 0 ||
+        tbContest > 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFFBBF7D0), width: 1.8),
+            boxShadow: [
+              BoxShadow(
+                color: primaryGreen.withValues(alpha: 0.12),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
           // Top Row: Avatar + Name (with Members if Team)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1927,11 +1968,111 @@ class _ContestantOverallTallyScreenState
             ),
             const SizedBox(height: 10),
           ],
-          if (effectiveTbPoints > 0 ||
-              me.isManualTieBreak ||
-              tbCorrect > 0 ||
-              tbWrong > 0 ||
-              tbContest > 0) ...[
+
+          if (!showSeparateTieBreakerCard) ...[
+            const SizedBox(height: 6),
+            // Bottom reminder badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: isTieBreakerInProgress
+                    ? const Color(0xFFFFF7ED)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isTieBreakerInProgress
+                      ? const Color(0xFFFED7AA)
+                      : const Color(0xFFE2E8F0),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    isTieBreakerInProgress
+                        ? Icons.balance_rounded
+                        : (publishedWinners
+                              ? Icons.emoji_events_rounded
+                              : Icons.hourglass_top_rounded),
+                    size: 16,
+                    color: isTieBreakerInProgress
+                        ? const Color(0xFFEA580C)
+                        : (publishedWinners
+                              ? primaryGreen
+                              : const Color(0xFF64748B)),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      isTieBreakerInProgress
+                          ? "Please wait, there's a tie breaker currently in progress."
+                          : (publishedWinners
+                                ? "Winners officially announced by the Quiz Master."
+                                : "Please wait for the quizmaster to announce the winners."),
+                      style: TextStyle(
+                        color: isTieBreakerInProgress
+                            ? const Color(0xFF9A3412)
+                            : (publishedWinners
+                                  ? const Color(0xFF14532D)
+                                  : const Color(0xFF475569)),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+
+    // ==========================================================
+    // SEPARATE TIE BREAKER CARD (Strictly separated from Level 1, Level 2, etc.)
+    // ==========================================================
+    if (showSeparateTieBreakerCard) ...[
+      const SizedBox(height: 14),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xFFFDE68A), width: 1.8),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.bolt_rounded,
+                  size: 18,
+                  color: Color(0xFFD97706),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  "TIE BREAKER POINTS BREAKDOWN",
+                  style: TextStyle(
+                    color: Colors.amber.shade900,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             _buildLevelBreakdownCard(
               title: me.isManualTieBreak && tbCorrect == 0
                   ? "Tie Breaker (Manual Adjustment)"
@@ -1945,67 +2086,66 @@ class _ContestantOverallTallyScreenState
               isTieBreaker: true,
               isManualTieBreak: me.isManualTieBreak,
             ),
-          ],
-
-          const SizedBox(height: 16),
-
-          // Bottom reminder badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: BoxDecoration(
-              color: isTieBreakerInProgress
-                  ? const Color(0xFFFFF7ED)
-                  : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
                 color: isTieBreakerInProgress
-                    ? const Color(0xFFFED7AA)
-                    : const Color(0xFFE2E8F0),
-                width: 1,
+                    ? const Color(0xFFFFF7ED)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isTieBreakerInProgress
+                      ? const Color(0xFFFED7AA)
+                      : const Color(0xFFE2E8F0),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    isTieBreakerInProgress
+                        ? Icons.balance_rounded
+                        : (publishedWinners
+                              ? Icons.emoji_events_rounded
+                              : Icons.hourglass_top_rounded),
+                    size: 16,
+                    color: isTieBreakerInProgress
+                        ? const Color(0xFFEA580C)
+                        : (publishedWinners
+                              ? primaryGreen
+                              : const Color(0xFF64748B)),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      isTieBreakerInProgress
+                          ? "Please wait, there's a tie breaker currently in progress."
+                          : (publishedWinners
+                                ? "Winners officially announced by the Quiz Master."
+                                : "Please wait for the quizmaster to announce the winners."),
+                      style: TextStyle(
+                        color: isTieBreakerInProgress
+                            ? const Color(0xFF9A3412)
+                            : (publishedWinners
+                                  ? const Color(0xFF14532D)
+                                  : const Color(0xFF475569)),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  isTieBreakerInProgress
-                      ? Icons.balance_rounded
-                      : (publishedWinners
-                            ? Icons.emoji_events_rounded
-                            : Icons.hourglass_top_rounded),
-                  size: 16,
-                  color: isTieBreakerInProgress
-                      ? const Color(0xFFEA580C)
-                      : (publishedWinners
-                            ? primaryGreen
-                            : const Color(0xFF64748B)),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    isTieBreakerInProgress
-                        ? "Please wait, there's a tie breaker currently in progress."
-                        : (publishedWinners
-                              ? "Winners officially announced by the Quiz Master."
-                              : "Please wait for the quizmaster to announce the winners."),
-                    style: TextStyle(
-                      color: isTieBreakerInProgress
-                          ? const Color(0xFF9A3412)
-                          : (publishedWinners
-                                ? const Color(0xFF14532D)
-                                : const Color(0xFF475569)),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    );
+    ],
+  ],
+);
   }
 
   // ==========================================================
