@@ -12,6 +12,7 @@ import 'quiz_instructions_screen.dart';
 import 'quiz_preparation_screen.dart';
 import 'quiz_countdown_screen.dart';
 import 'competitor_dashboard.dart';
+import 'published_winners_dialog.dart';
 import 'technowiz_theme.dart';
 import '../../navigation_persistence.dart';
 
@@ -178,6 +179,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
   @override
   void initState() {
     super.initState();
+    PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     _saveWaitingRoomPage();
     _listenForSessionDeletion();
 
@@ -1292,6 +1294,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
   @override
   void dispose() {
+    PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
     _joinConfirmationTimer?.cancel();
     _participantRemovalSubscription?.cancel();
     _joinRequestRemovalSubscription?.cancel();
@@ -1402,13 +1405,17 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
           final bool publishedWinners = quizData['publishedWinners'] == true;
           if (publishedWinners && !_navigatedToQuiz) {
             _navigatedToQuiz = true;
+            CompetitorNavPersistence.savePage(
+              'quiz_screen',
+              quizCode: widget.quizCode,
+            );
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted || !context.mounted) return;
-              Navigator.pushReplacement(
-                context,
+              if (!mounted) return;
+              Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                 MaterialPageRoute(
                   builder: (_) => QuizScreen(quizCode: widget.quizCode),
                 ),
+                (route) => route.isFirst,
               );
             });
           }

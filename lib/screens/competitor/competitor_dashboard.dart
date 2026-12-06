@@ -146,6 +146,14 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               continue;
             }
 
+            // If a quiz screen (QuizScreen, ContestantOverallTallyScreen,
+            // WaitingRoomScreen, PartialRankingScreen, etc.) is already open
+            // for this quiz, let that active screen handle the immediate
+            // transition so Dashboard never causes a push/pop race condition.
+            if (PublishedWinnersTracker.hasActiveQuizScreen(quizCode)) {
+              continue;
+            }
+
             // Determine if the current contestant participated & their final rank/score
             int? myRank;
             int myScore = 0;
@@ -280,15 +288,16 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               if (myRank >= 1 && myRank <= 5) {
                 // Rank 1 to Rank 5: open the full Winners Celebration & Party
                 // Popper screen immediately (even over nested dashboard tabs).
-                await CompetitorNavPersistence.savePage(
+                CompetitorNavPersistence.savePage(
                   'quiz_screen',
                   quizCode: quizCode,
                 );
                 if (mounted) {
-                  Navigator.of(context, rootNavigator: true).push(
+                  Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                     MaterialPageRoute(
                       builder: (_) => QuizScreen(quizCode: quizCode),
                     ),
+                    (route) => route.isFirst,
                   );
                 }
               } else {

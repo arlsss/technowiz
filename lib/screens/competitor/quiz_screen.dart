@@ -206,6 +206,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.addObserver(this);
     ServerClockService.instance.sync();
     _localLevelPoints.clear();
@@ -784,7 +785,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       if (savedInstructionsLevel != null && savedInstructionsLevel > 1) {
         _nextLevelInstructionsLevel = savedInstructionsLevel;
       }
-      if (savedCongratsTab != null &&
+      if (_lastPublishedCelebrationToken == 0 &&
+          _latestQuizData['publishedWinners'] != true &&
+          savedCongratsTab != null &&
           (savedCongratsTab == 0 || savedCongratsTab == 1)) {
         _finishedCongratulationsTabIndex = savedCongratsTab;
       }
@@ -14622,6 +14625,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     _contestantDecisionSubscription?.cancel();
@@ -14668,10 +14672,17 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
   @override
   void initState() {
     super.initState();
+    PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     CompetitorNavPersistence.savePage(
       widget.isFinal ? 'final_ranking' : 'partial_ranking',
       quizCode: widget.quizCode,
     );
+  }
+
+  @override
+  void dispose() {
+    PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
+    super.dispose();
   }
 
   Future<void> _handleBack(BuildContext context) async {
@@ -14821,21 +14832,18 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                   sessionData?['publishedWinners'] == true;
               if (isPublishedWinners && !_hasAutoNavigated) {
                 _hasAutoNavigated = true;
-                WidgetsBinding.instance.addPostFrameCallback((_) async {
-                  await CompetitorNavPersistence.savePage(
-                    'quiz_screen',
-                    quizCode: quizCode,
+                CompetitorNavPersistence.savePage(
+                  'quiz_screen',
+                  quizCode: quizCode,
+                );
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
+                  Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+                    MaterialPageRoute(
+                      builder: (_) => QuizScreen(quizCode: quizCode),
+                    ),
+                    (route) => route.isFirst,
                   );
-                  if (!context.mounted) return;
-                  if (Navigator.canPop(context)) {
-                    Navigator.pop(context);
-                  } else {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (_) => QuizScreen(quizCode: quizCode),
-                      ),
-                    );
-                  }
                 });
               }
               final officialRanks = isPublishedWinners

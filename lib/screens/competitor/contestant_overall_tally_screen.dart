@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -5,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'technowiz_theme.dart';
 import 'quiz_screen.dart';
 import 'competitor_dashboard.dart';
+import 'published_winners_dialog.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
 
@@ -39,11 +41,50 @@ class _ContestantOverallTallyScreenState
   String get _currentUid => FirebaseAuth.instance.currentUser?.uid ?? '';
   bool _isCurrentTieParticipant = false;
   bool _hasAutoNavigated = false;
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _sessionStream;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _publishedWinnersSub;
 
   @override
   void initState() {
     super.initState();
+    PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
+    final sessionRef = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .doc(widget.quizCode);
+    _sessionStream = sessionRef.snapshots();
+    _publishedWinnersSub = sessionRef.snapshots().listen((snap) {
+      final data = snap.data();
+      if (data != null && data['publishedWinners'] == true) {
+        _openPublishedWinnersCelebration();
+      }
+    });
     _saveOverallTallyState();
+  }
+
+  @override
+  void dispose() {
+    _publishedWinnersSub?.cancel();
+    PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
+    super.dispose();
+  }
+
+  void _openPublishedWinnersCelebration() {
+    if (_hasAutoNavigated || !mounted) return;
+    _hasAutoNavigated = true;
+    CompetitorNavPersistence.savePage(
+      'quiz_screen',
+      quizCode: widget.quizCode,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => QuizScreen(quizCode: widget.quizCode),
+        ),
+        (route) => route.isFirst,
+      );
+    });
   }
 
   Future<void> _saveOverallTallyState() async {
@@ -238,7 +279,7 @@ class _ContestantOverallTallyScreenState
           ),
           body: SafeArea(
             child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: sessionRef.snapshots(),
+              stream: _sessionStream,
               builder: (context, sessionSnap) {
                 final sessionData = sessionSnap.data?.data() ?? {};
                 final bool publishedWinners =
@@ -309,27 +350,11 @@ class _ContestantOverallTallyScreenState
                     ? rawNames.map((e) => e.toString()).toList()
                     : <String>[];
 
-                // If Quiz Master publishes winners, immediately return to Quiz Screen to reveal the Trophy & Celebration!
+                // If Quiz Master publishes winners, immediately open QuizScreen
+                // celebration (with party poppers for Rank 1-5) without any
+                // Navigator.pop() race condition.
                 if (publishedWinners && !_hasAutoNavigated) {
-                  _hasAutoNavigated = true;
-                  WidgetsBinding.instance.addPostFrameCallback((_) async {
-                    await CompetitorNavPersistence.savePage(
-                      'quiz_screen',
-                      quizCode: widget.quizCode,
-                    );
-                    if (context.mounted) {
-                      if (!widget.fromDashboard && Navigator.of(context).canPop()) {
-                        Navigator.of(context).pop();
-                      } else {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                QuizScreen(quizCode: widget.quizCode),
-                          ),
-                        );
-                      }
-                    }
-                  });
+                  _openPublishedWinnersCelebration();
                 }
 
                 if (!publishedWinners &&

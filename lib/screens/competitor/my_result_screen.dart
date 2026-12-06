@@ -37,9 +37,16 @@ class _MyResultScreenState extends State<MyResultScreen> {
   @override
   void initState() {
     super.initState();
+    PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     _sessionStream = _session.snapshots();
     _myRequestStream = _myRequest.snapshots();
     _scoresStream = _session.collection('scores').snapshots();
+  }
+
+  @override
+  void dispose() {
+    PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
+    super.dispose();
   }
 
   int _scoreOf(Map<String, dynamic> data) {
@@ -150,10 +157,11 @@ class _MyResultScreenState extends State<MyResultScreen> {
                   'quiz_screen',
                   quizCode: widget.quizCode,
                 );
-                Navigator.of(context).pushReplacement(
+                Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                   MaterialPageRoute(
                     builder: (_) => QuizScreen(quizCode: widget.quizCode),
                   ),
+                  (route) => route.isFirst,
                 );
               }
             });

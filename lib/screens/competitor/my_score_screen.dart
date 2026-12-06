@@ -33,12 +33,19 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
   @override
   void initState() {
     super.initState();
+    PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     final sessionRef = FirebaseFirestore.instance
         .collection('quiz_sessions')
         .doc(widget.quizCode);
     _sessionStream = sessionRef.snapshots();
     _scoresStream = sessionRef.collection('scores').snapshots();
     _saveCurrentState();
+  }
+
+  @override
+  void dispose() {
+    PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
+    super.dispose();
   }
 
   Future<void> _saveCurrentState() async {
@@ -159,11 +166,14 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                         'quiz_screen',
                         quizCode: widget.quizCode,
                       );
-                      Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(
-                          builder: (_) => QuizScreen(quizCode: widget.quizCode),
-                        ),
-                      );
+                      Navigator.of(context, rootNavigator: true)
+                          .pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  QuizScreen(quizCode: widget.quizCode),
+                            ),
+                            (route) => route.isFirst,
+                          );
                     }
                   });
                 }

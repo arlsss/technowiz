@@ -20,6 +20,27 @@ String formatOrdinalRank(int rank) {
 class PublishedWinnersTracker {
   static const String _prefsKey = 'seen_published_winners_tokens_v1';
   static final Set<String> _memorySeen = <String>{};
+  static final Map<String, int> _activeQuizScreenCounts = <String, int>{};
+
+  static void registerActiveQuizScreen(String quizCode) {
+    final key = quizCode.trim();
+    if (key.isEmpty) return;
+    _activeQuizScreenCounts[key] = (_activeQuizScreenCounts[key] ?? 0) + 1;
+  }
+
+  static void unregisterActiveQuizScreen(String quizCode) {
+    final key = quizCode.trim();
+    if (key.isEmpty) return;
+    final next = (_activeQuizScreenCounts[key] ?? 0) - 1;
+    if (next <= 0) {
+      _activeQuizScreenCounts.remove(key);
+    } else {
+      _activeQuizScreenCounts[key] = next;
+    }
+  }
+
+  static bool hasActiveQuizScreen(String quizCode) =>
+      (_activeQuizScreenCounts[quizCode.trim()] ?? 0) > 0;
 
   static String buildKey(String quizCode, int token) => '${quizCode}_$token';
 
