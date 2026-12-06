@@ -2,23 +2,35 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-class CompetitorScoreScreen extends StatelessWidget {
+class CompetitorScoreScreen extends StatefulWidget {
   const CompetitorScoreScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final String uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+  State<CompetitorScoreScreen> createState() => _CompetitorScoreScreenState();
+}
 
+class _CompetitorScoreScreenState extends State<CompetitorScoreScreen> {
+  late final Stream<QuerySnapshot> _scoreStream;
+
+  @override
+  void initState() {
+    super.initState();
+    final String uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    _scoreStream = FirebaseFirestore.instance
+        .collectionGroup('scores')
+        .where(FieldPath.documentId, isEqualTo: uid)
+        .snapshots();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text("My Score"),
         centerTitle: true,
       ),
       body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collectionGroup('scores')
-            .where(FieldPath.documentId, isEqualTo: uid)
-            .snapshots(),
+        stream: _scoreStream,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());

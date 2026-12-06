@@ -24,9 +24,17 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
   static const Color borderGreen = Color(0xFFDCEFE1);
   static const Color textDark = Color(0xFF172033);
 
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _sessionStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _scoresStream;
+
   @override
   void initState() {
     super.initState();
+    final sessionRef = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .doc(widget.quizCode);
+    _sessionStream = sessionRef.snapshots();
+    _scoresStream = sessionRef.collection('scores').snapshots();
     _saveCurrentState();
   }
 
@@ -81,9 +89,6 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
   @override
   Widget build(BuildContext context) {
     final String? uid = FirebaseAuth.instance.currentUser?.uid;
-    final sessionRef = FirebaseFirestore.instance
-        .collection('quiz_sessions')
-        .doc(widget.quizCode);
 
     return TechCircuitBackground(
       baseColor: lightGreen,
@@ -125,7 +130,7 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
           },
           child: SafeArea(
             child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: sessionRef.snapshots(),
+              stream: _sessionStream,
               builder: (context, sessionSnap) {
                 final sessionData = sessionSnap.data?.data() ?? {};
                 final status =
@@ -140,7 +145,7 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                     : '';
 
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: sessionRef.collection('scores').snapshots(),
+                  stream: _scoresStream,
                   builder: (context, scoreSnap) {
                     if (!scoreSnap.hasData) {
                       return const Center(

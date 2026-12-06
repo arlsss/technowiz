@@ -84,6 +84,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   bool _isRestoringAdminPage = false;
 
+  final Map<String, Stream<QuerySnapshot<Map<String, dynamic>>>>
+  _cachedCollectionStreams = {};
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _collectionStream(
+    String cacheKey,
+    String collectionName,
+  ) {
+    return _cachedCollectionStreams.putIfAbsent(
+      cacheKey,
+      () => FirebaseFirestore.instance.collection(collectionName).snapshots(),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -497,7 +510,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     Widget page,
     String pageKey,
   ) async {
-    await _saveLastAdminPage(pageKey);
+    _saveLastAdminPage(pageKey);
     if (!context.mounted) return;
 
     debugPrint('TECHNOWIZ ADMIN NAVIGATING TO: $pageKey');
@@ -999,7 +1012,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     required String title,
   }) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection(collectionName).snapshots(),
+      stream: _collectionStream('overview_$collectionName', collectionName),
 
       builder: (context, snapshot) {
         String count = "0";
@@ -1637,9 +1650,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ],
                 ),
                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection("quiz_sessions")
-                      .snapshots(),
+                  stream: _collectionStream('recent_sessions', "quiz_sessions"),
                   builder: (context, snapshot) {
                     if (snapshot.hasError) {
                       return const Padding(
@@ -1872,7 +1883,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
     bool onlyLastWeek = false,
   }) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection(collection).snapshots(),
+      stream: _collectionStream(
+        'metric_${collection}_${onlyOngoing}_$onlyLastWeek',
+        collection,
+      ),
       builder: (context, snapshot) {
         int count = 0;
         if (snapshot.hasData) {
@@ -2241,7 +2255,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
     required Color background,
   }) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.collection(collection).snapshots(),
+      stream: _collectionStream(
+        'user_role_${collection}_$role',
+        collection,
+      ),
       builder: (context, snapshot) {
         int count = 0;
         if (snapshot.hasData) {

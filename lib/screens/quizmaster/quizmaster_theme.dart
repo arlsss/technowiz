@@ -76,9 +76,13 @@ class QuizMasterCircuitBackground extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: CustomPaint(
-              painter: QuizMasterCircuitPainter(darkTheme: darkTheme),
+          RepaintBoundary(
+            child: IgnorePointer(
+              child: CustomPaint(
+                isComplex: true,
+                willChange: false,
+                painter: QuizMasterCircuitPainter(darkTheme: darkTheme),
+              ),
             ),
           ),
           child,

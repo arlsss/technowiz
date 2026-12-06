@@ -609,7 +609,8 @@ class _ManageQuizScreenState extends State<ManageQuizScreen> {
           // LOADING
           // ----------------------------------------------------
 
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const Center(
               child: CircularProgressIndicator(color: primaryBlue),
             );

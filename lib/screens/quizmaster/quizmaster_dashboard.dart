@@ -52,10 +52,18 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
   final Set<int> _hoveredMenuItems = <int>{};
   bool _navigationInProgress = false;
   bool _isRestoringQuizMasterPage = false;
+  late final Stream<QuerySnapshot> _mainQuizSessionsStream;
+  late final Stream<QuerySnapshot> _headerQuizSessionsStream;
 
   @override
   void initState() {
     super.initState();
+    _mainQuizSessionsStream = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .snapshots();
+    _headerQuizSessionsStream = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .snapshots();
     UserPresenceService.instance.setOnline();
 
     if (widget.restoreLastPage) {
@@ -568,7 +576,8 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
 
                         builder: (context, snapshot) {
                           if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
+                                  ConnectionState.waiting &&
+                              !snapshot.hasData) {
                             return const Center(
                               child: CircularProgressIndicator(
                                 color: primaryBlue,
@@ -1217,9 +1226,7 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
   Widget _buildMainContent() {
     return SafeArea(
       child: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('quiz_sessions')
-            .snapshots(),
+        stream: _mainQuizSessionsStream,
 
         builder: (context, snapshot) {
           final docs = snapshot.hasData
@@ -1402,9 +1409,7 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
                       ),
                     ),
                     StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('quiz_sessions')
-                          .snapshots(),
+                      stream: _headerQuizSessionsStream,
                       builder: (context, snapshot) {
                         if (!snapshot.hasData) {
                           return const SizedBox.shrink();

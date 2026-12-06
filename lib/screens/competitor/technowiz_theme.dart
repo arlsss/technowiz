@@ -44,9 +44,13 @@ class TechCircuitBackground extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: CustomPaint(
-              painter: TechCircuitPainter(darkTheme: darkTheme),
+          RepaintBoundary(
+            child: IgnorePointer(
+              child: CustomPaint(
+                isComplex: true,
+                willChange: false,
+                painter: TechCircuitPainter(darkTheme: darkTheme),
+              ),
             ),
           ),
           child,

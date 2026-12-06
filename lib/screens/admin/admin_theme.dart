@@ -89,9 +89,13 @@ class AdminCircuitBackground extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: CustomPaint(
-              painter: _AdminCircuitPainter(),
+          RepaintBoundary(
+            child: IgnorePointer(
+              child: CustomPaint(
+                isComplex: true,
+                willChange: false,
+                painter: _AdminCircuitPainter(),
+              ),
             ),
           ),
           child,

@@ -49,6 +49,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _usersStream =
+      FirebaseFirestore.instance.collection('users').snapshots();
+
   /// Filter active on the user list: 'ALL', 'SOLO', 'TEAM', 'QUIZ MASTER', 'ADMIN'.
   String _selectedFilter = 'ALL';
 
@@ -2229,9 +2232,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                   : 28;
 
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: FirebaseFirestore.instance
-                    .collection('users')
-                    .snapshots(),
+                stream: _usersStream,
 
                 builder: (context, snapshot) {
                   // =================================================
@@ -2240,7 +2241,8 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
                   // =================================================
 
-                  if (snapshot.connectionState == ConnectionState.waiting) {
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
                     return const Center(
                       child: CircularProgressIndicator(
                         color: primaryPurple,

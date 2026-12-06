@@ -1622,7 +1622,8 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
           stream: _questionsStream,
 
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
               return const Center(
                 child: CircularProgressIndicator(
                   color: primaryPurple,

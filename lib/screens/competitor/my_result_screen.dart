@@ -26,6 +26,18 @@ class _MyResultScreenState extends State<MyResultScreen> {
   DocumentReference<Map<String, dynamic>> get _myRequest =>
       _session.collection('join_requests').doc(_uid);
 
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _sessionStream;
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _myRequestStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _scoresStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionStream = _session.snapshots();
+    _myRequestStream = _myRequest.snapshots();
+    _scoresStream = _session.collection('scores').snapshots();
+  }
+
   int _scoreOf(Map<String, dynamic> data) {
     int total = int.tryParse(data['score']?.toString() ?? '') ??
         int.tryParse(data['totalScore']?.toString() ?? '') ?? 0;
@@ -109,7 +121,7 @@ class _MyResultScreenState extends State<MyResultScreen> {
         automaticallyImplyLeading: false,
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: _session.snapshots(),
+        stream: _sessionStream,
         builder: (context, sessionSnap) {
           if (!sessionSnap.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -119,13 +131,13 @@ class _MyResultScreenState extends State<MyResultScreen> {
               sessionSnap.data!.data()?['eliminationPublished'] == true;
 
           return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            stream: _myRequest.snapshots(),
+            stream: _myRequestStream,
             builder: (context, requestSnap) {
               final confirmed =
                   requestSnap.data?.data()?['eliminationConfirmed'] == true;
 
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _session.collection('scores').snapshots(),
+                stream: _scoresStream,
                 builder: (context, scoreSnap) {
                   if (!scoreSnap.hasData) {
                     return const Center(child: CircularProgressIndicator());
