@@ -1645,6 +1645,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   // CORRECT ANSWER
   // ==========================================================
 
+  bool _isTextInputQuestion(String type) {
+    return type == "Identification" ||
+        type == "Enumeration" ||
+        type == "Fill in the Blank";
+  }
+
   String getCorrectAnswer(Map<String, dynamic> question) {
     final qType = getQuestionType(question).toLowerCase();
     if (qType == 'identification') {
@@ -1671,6 +1677,35 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       addVal(question['answer']);
       if (all.isNotEmpty) {
         return all.join(' / ');
+      }
+    }
+
+    if (qType == 'fill in the blank') {
+      final rawFill =
+          (question['correctAnswer'] ?? question['answer'] ?? '')
+              .toString()
+              .trim();
+      final options = getQuestionOptions(question);
+      if (options.isNotEmpty) {
+        switch (rawFill.toUpperCase()) {
+          case 'A':
+            return options[0];
+          case 'B':
+            if (options.length > 1) return options[1];
+            break;
+          case 'C':
+            if (options.length > 2) return options[2];
+            break;
+          case 'D':
+            if (options.length > 3) return options[3];
+            break;
+        }
+      }
+      if (rawFill.isNotEmpty) return rawFill;
+      final list = question['correctAnswers'] ?? question['acceptedAnswers'];
+      if (list is List && list.isNotEmpty) {
+        final first = list.first.toString().trim();
+        if (first.isNotEmpty) return first;
       }
     }
 
@@ -1893,6 +1928,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         }
       }
       return false;
+    }
+
+    if (questionType == "Fill in the Blank") {
+      // Fill in the Blank has one single typed answer (no choices).
+      final singleCorrect = getCorrectAnswer(question).trim();
+      if (singleCorrect.isEmpty) return false;
+      return _isAnswerMatch(submittedAnswer, singleCorrect);
     }
 
     // Check every Admin-configured accepted answer directly first
@@ -2885,8 +2927,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
         currentAnswerTimedOut = data['timedOut'] == true;
 
-        if (currentQuestionType == "Identification" ||
-            currentQuestionType == "Enumeration") {
+        if (_isTextInputQuestion(currentQuestionType)) {
           answerInputController.text = savedAnswer;
         } else {
           selectedAnswer = savedAnswer.isEmpty ? null : savedAnswer;
@@ -3147,7 +3188,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       // selected/typed instead of forcing every timed-out response wrong.
       // A truly empty answer remains unanswered and earns no points.
       final String effectiveAnswer = timedOut
-          ? ((questionType == "Identification" || questionType == "Enumeration")
+          ? (_isTextInputQuestion(questionType)
                 ? answerInputController.text.trim()
                 : (selectedAnswer?.trim() ?? ''))
           : answer.trim();
@@ -5390,9 +5431,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       }
     }
 
-    final yourAnswer =
-        currentQuestionType == "Identification" ||
-            currentQuestionType == "Enumeration"
+    final yourAnswer = _isTextInputQuestion(currentQuestionType)
         ? answerInputController.text.trim()
         : (selectedAnswer?.trim() ?? '');
 
@@ -7081,8 +7120,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   // ==========================================================
 
   String questionTypeSafeAnswer() {
-    if (currentQuestionType == "Identification" ||
-        currentQuestionType == "Enumeration") {
+    if (_isTextInputQuestion(currentQuestionType)) {
       return answerInputController.text.trim();
     }
 
@@ -7896,6 +7934,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
   Widget textAnswerField() {
     final isEnumeration = currentQuestionType == "Enumeration";
+    final isFillInTheBlank = currentQuestionType == "Fill in the Blank";
 
     return Container(
       width: double.infinity,
@@ -7922,7 +7961,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  isEnumeration ? "Enter all your answers" : "Type your answer",
+                  isEnumeration
+                      ? "Enter all your answers"
+                      : isFillInTheBlank
+                      ? "Fill in the blank"
+                      : "Type your answer",
                   style: const TextStyle(
                     color: textDark,
                     fontSize: 16,
@@ -7939,13 +7982,16 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             onChanged: (_) {
               setState(() {});
             },
-            maxLines: isEnumeration ? 4 : 3,
+            minLines: isFillInTheBlank ? 1 : null,
+            maxLines: isEnumeration ? 4 : (isFillInTheBlank ? 2 : 3),
             textCapitalization: isEnumeration
                 ? TextCapitalization.sentences
                 : TextCapitalization.none,
             decoration: InputDecoration(
               hintText: isEnumeration
                   ? "Example: CPU, RAM, SSD"
+                  : isFillInTheBlank
+                  ? "Type your single answer for the blank..."
                   : "Type your answer here...",
               hintStyle: const TextStyle(color: Colors.grey),
               filled: true,
@@ -7976,6 +8022,25 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                     "You may enter answers in any order. "
                     "Separate each answer with a comma, "
                     "semicolon, or new line.",
+                    style: TextStyle(
+                      color: Colors.grey,
+                      fontSize: 13,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (isFillInTheBlank) ...[
+            const SizedBox(height: 10),
+            const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 18, color: primaryGreen),
+                SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    "Type one single answer to fill in the blank (no choices).",
                     style: TextStyle(
                       color: Colors.grey,
                       fontSize: 13,
@@ -8016,9 +8081,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   // ==========================================================
 
   Widget submitButton() {
-    final isTextQuestion =
-        currentQuestionType == "Identification" ||
-        currentQuestionType == "Enumeration";
+    final isTextQuestion = _isTextInputQuestion(currentQuestionType);
 
     final hasAnswer = isTextQuestion
         ? answerInputController.text.trim().isNotEmpty
@@ -11797,9 +11860,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               currentQuestionData = questionData;
               currentQuestionDocId = question.id;
 
-              final isTextQuestion =
-                  currentQuestionType == "Identification" ||
-                  currentQuestionType == "Enumeration";
+              final isTextQuestion = _isTextInputQuestion(currentQuestionType);
 
               final isTrueFalse = currentQuestionType == "True or False";
 
@@ -12053,9 +12114,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 Builder(
                                   builder: (context) {
                                     final yourCurrentAnswer =
-                                        currentQuestionType ==
-                                                "Identification" ||
-                                            currentQuestionType == "Enumeration"
+                                        _isTextInputQuestion(
+                                          currentQuestionType,
+                                        )
                                         ? answerInputController.text.trim()
                                         : (selectedAnswer?.trim() ?? '');
                                     return Column(
@@ -12152,9 +12213,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                         bottom: 18,
                         child: Builder(
                           builder: (context) {
-                            final isTextQuestion =
-                                currentQuestionType == "Identification" ||
-                                currentQuestionType == "Enumeration";
+                            final isTextQuestion = _isTextInputQuestion(
+                              currentQuestionType,
+                            );
 
                             final hasAnswer = isTextQuestion
                                 ? answerInputController.text.trim().isNotEmpty

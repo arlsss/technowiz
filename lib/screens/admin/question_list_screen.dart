@@ -408,6 +408,28 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
   }
 
   List<String> _extractAcceptedAnswers(Map<String, dynamic> data) {
+    final qType = (data['questionType'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    if (qType.contains('fill')) {
+      final raw = (data['correctAnswer'] ?? data['answer'] ?? '')
+          .toString()
+          .trim();
+      final upper = raw.toUpperCase();
+      if (['A', 'B', 'C', 'D'].contains(upper)) {
+        final opt = (data['option$upper'] ?? '').toString().trim();
+        if (opt.isNotEmpty) return [opt];
+      }
+      if (raw.isNotEmpty) return [raw];
+      final list = data['correctAnswers'] ?? data['acceptedAnswers'];
+      if (list is List && list.isNotEmpty) {
+        final first = list.first.toString().trim();
+        if (first.isNotEmpty) return [first];
+      }
+      return const [];
+    }
+
     final result = <String>[];
     final seen = <String>{};
 
@@ -1022,13 +1044,7 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     final bool isMultipleChoice =
         questionType.toLowerCase() == 'multiple choice';
 
-    final bool hasChoiceOptions =
-        isMultipleChoice ||
-        (questionType.toLowerCase().contains('fill') &&
-            (optionA.isNotEmpty ||
-                optionB.isNotEmpty ||
-                optionC.isNotEmpty ||
-                optionD.isNotEmpty));
+    final bool hasChoiceOptions = isMultipleChoice;
 
     final List<String> acceptedAnswers = _extractAcceptedAnswers(data);
 

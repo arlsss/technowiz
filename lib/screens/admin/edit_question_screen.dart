@@ -73,28 +73,39 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
 
   bool get _isIdentificationType => _questionType.contains('identification');
 
+  bool get _isFillInTheBlankType =>
+      _questionType.contains('fill in the blank') ||
+      _questionType.contains('fill-in-the-blank') ||
+      _questionType.contains('fill blank') ||
+      _questionType == 'fillblank';
+
   bool get _isTrueFalseType =>
       _questionType.contains('true') && _questionType.contains('false');
 
-  bool get _hasFourChoices {
-    final a = (widget.questionData['optionA'] ?? '').toString().trim();
-    final b = (widget.questionData['optionB'] ?? '').toString().trim();
-    final c = (widget.questionData['optionC'] ?? '').toString().trim();
-    final d = (widget.questionData['optionD'] ?? '').toString().trim();
-    return a.isNotEmpty || b.isNotEmpty || c.isNotEmpty || d.isNotEmpty;
+  bool get _isWrittenAnswerType {
+    return _questionType.contains('identification') ||
+        _questionType.contains('enumeration') ||
+        _isFillInTheBlankType;
   }
 
-  bool get _isWrittenAnswerType {
-    if (_questionType.contains('identification') ||
-        _questionType.contains('enumeration')) {
-      return true;
+  String _initialFillBlankAnswer() {
+    final raw = (widget.questionData['correctAnswer'] ??
+            widget.questionData['answer'] ??
+            widget.questionData['acceptedAnswer'] ??
+            '')
+        .toString()
+        .trim();
+    final upper = raw.toUpperCase();
+    if (['A', 'B', 'C', 'D'].contains(upper)) {
+      final opt = (widget.questionData['option$upper'] ?? '').toString().trim();
+      if (opt.isNotEmpty) return opt;
     }
-    if (_questionType.contains('fill in the blank') ||
-        _questionType.contains('fill-in-the-blank') ||
-        _questionType.contains('fill blank')) {
-      return !_hasFourChoices;
+    if (raw.isNotEmpty) return raw;
+    final list = widget.questionData['correctAnswers'];
+    if (list is List && list.isNotEmpty) {
+      return list.first.toString().trim();
     }
-    return false;
+    return '';
   }
 
   List<String> _initialAcceptedAnswers() {
@@ -143,14 +154,16 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
     optionAController = TextEditingController(
       text: _isIdentificationType
           ? (initialAccepted.isNotEmpty ? initialAccepted[0] : '')
-          : (_isWrittenAnswerType
-                ? (widget.questionData['correctAnswer'] ??
-                          widget.questionData['answer'] ??
-                          widget.questionData['acceptedAnswer'] ??
-                          widget.questionData['optionA'] ??
-                          '')
-                      .toString()
-                : (widget.questionData['optionA'] ?? '').toString()),
+          : (_isFillInTheBlankType
+                ? _initialFillBlankAnswer()
+                : (_isWrittenAnswerType
+                      ? (widget.questionData['correctAnswer'] ??
+                                widget.questionData['answer'] ??
+                                widget.questionData['acceptedAnswer'] ??
+                                widget.questionData['optionA'] ??
+                                '')
+                            .toString()
+                      : (widget.questionData['optionA'] ?? '').toString())),
     );
 
     optionBController = TextEditingController(
@@ -261,6 +274,7 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
           'acceptedAnswers': writtenList,
           'correctAnswer': writtenText,
           'answer': writtenText,
+          'options': <String>[],
           'optionA': '',
           'optionB': '',
           'optionC': '',
@@ -865,11 +879,25 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
 
             children: [
               _sectionHeading(
-                Icons.format_list_bulleted_rounded,
+                _isFillInTheBlankType
+                    ? Icons.edit_note_rounded
+                    : Icons.format_list_bulleted_rounded,
 
-                'Answer Choices',
+                _isFillInTheBlankType
+                    ? 'Correct Answer'
+                    : _isIdentificationType
+                    ? 'Accepted Answers'
+                    : _isWrittenAnswerType
+                    ? 'Expected Answers'
+                    : 'Answer Choices',
 
-                'Edit the answer choices for this question.',
+                _isFillInTheBlankType
+                    ? 'Enter the single correct answer for the blank (no choices).'
+                    : _isIdentificationType
+                    ? 'Edit the accepted answers for this question.'
+                    : _isWrittenAnswerType
+                    ? 'Edit the expected answers for this question.'
+                    : 'Edit the answer choices for this question.',
               ),
 
               const SizedBox(height: 18),
@@ -892,10 +920,10 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
                   controller: optionAController,
                   label: _questionType.contains('enumeration')
                       ? 'Expected answers *'
-                      : 'Accepted answer *',
+                      : 'Correct Answer *',
                   hint: _questionType.contains('enumeration')
                       ? 'Example: Java, Python, C++, JavaScript'
-                      : 'Enter the correct answer...',
+                      : 'Enter the single correct answer...',
                   maxLines: _questionType.contains('enumeration') ? 3 : 2,
                 ),
                 const SizedBox(height: 12),

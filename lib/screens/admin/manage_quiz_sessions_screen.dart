@@ -67,6 +67,25 @@ String _resolveQuestionAnswer(Map<String, dynamic> data) {
     }
   }
 
+  if (qType.contains('fill')) {
+    final rawFill = (data['correctAnswer'] ?? data['answer'] ?? '')
+        .toString()
+        .trim();
+    final upper = rawFill.toUpperCase();
+    if (['A', 'B', 'C', 'D'].contains(upper)) {
+      final opt = (data['option$upper'] ?? data['option_${upper.toLowerCase()}'])
+          ?.toString()
+          .trim();
+      if (opt != null && opt.isNotEmpty) return opt;
+    }
+    if (rawFill.isNotEmpty) return rawFill;
+    final list = data['correctAnswers'] ?? data['acceptedAnswers'];
+    if (list is List && list.isNotEmpty) {
+      final first = list.first.toString().trim();
+      if (first.isNotEmpty) return first;
+    }
+  }
+
   final raw = (data['correctAnswer'] ??
           data['answer'] ??
           data['correctOption'] ??
@@ -5726,7 +5745,7 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
       'updatedAt': FieldValue.serverTimestamp(),
     };
 
-    if (questionType == 'multipleChoice' || questionType == 'fillBlank') {
+    if (questionType == 'multipleChoice') {
       final a = optionAController.text.trim();
       final b = optionBController.text.trim();
       final c = optionCController.text.trim();
@@ -5746,6 +5765,25 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
         'correctAnswer': correctAnswer,
         'correctOption': correctAnswer,
         'answer': correctAnswer,
+      });
+    } else if (questionType == 'fillBlank') {
+      final answer = answerController.text.trim();
+
+      if (answer.isEmpty) {
+        _showError('Please enter the correct answer.');
+        return;
+      }
+
+      data.addAll({
+        'correctAnswer': answer,
+        'answer': answer,
+        'correctOption': answer,
+        'correctAnswers': [answer],
+        'acceptedAnswers': [answer],
+        'optionA': '',
+        'optionB': '',
+        'optionC': '',
+        'optionD': '',
       });
     } else if (questionType == 'identification') {
       final answer = answerController.text.trim();
@@ -5992,15 +6030,38 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
     );
   }
 
+  Widget _fillBlankFields() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Correct Answer',
+          style: TextStyle(color: textDark, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'Single answer only (no choices). Contestants will type their answer.',
+          style: TextStyle(color: Colors.grey, fontSize: 11),
+        ),
+        const SizedBox(height: 7),
+        TextField(
+          controller: answerController,
+          decoration: inputDecoration('Enter the single correct answer...'),
+        ),
+      ],
+    );
+  }
+
   Widget _typeFields() {
     switch (questionType) {
       case 'identification':
         return _identificationFields();
+      case 'fillBlank':
+        return _fillBlankFields();
       case 'enumeration':
         return _enumerationFields();
       case 'trueFalse':
         return _trueFalseFields();
-      case 'fillBlank':
       default:
         return _multipleChoiceFields();
     }

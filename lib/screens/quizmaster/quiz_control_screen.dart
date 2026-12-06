@@ -4433,6 +4433,25 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       }
     }
 
+    if (qType.contains('fill')) {
+      final rawFill = (data['correctAnswer'] ?? data['answer'] ?? '')
+          .toString()
+          .trim();
+      final upper = rawFill.toUpperCase();
+      if (['A', 'B', 'C', 'D'].contains(upper)) {
+        final opt = (data['option$upper'] ?? data['option_${upper.toLowerCase()}'])
+            ?.toString()
+            .trim();
+        if (opt != null && opt.isNotEmpty) return opt;
+      }
+      if (rawFill.isNotEmpty) return rawFill;
+      final list = data['correctAnswers'] ?? data['acceptedAnswers'];
+      if (list is List && list.isNotEmpty) {
+        final first = list.first.toString().trim();
+        if (first.isNotEmpty) return first;
+      }
+    }
+
     final value =
         data['correctAnswer'] ?? data['correctAnswers'] ?? data['answer'];
 

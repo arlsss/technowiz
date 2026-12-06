@@ -414,6 +414,12 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
       return false;
     }
 
+    if (type == "Fill in the Blank") {
+      final singleCorrect = _getCorrectAnswer(question).trim();
+      if (singleCorrect.isEmpty) return false;
+      return _isAnswerMatch(submittedAnswer, singleCorrect);
+    }
+
     if (type == "True or False") {
       final sub = submittedAnswer.trim().toLowerCase();
       final cor = _getCorrectAnswer(question).trim().toLowerCase();

@@ -59,6 +59,9 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
 
   final TextEditingController optionDController = TextEditingController();
 
+  final TextEditingController fillBlankAnswerController =
+      TextEditingController();
+
   final List<TextEditingController> identificationControllers = [
     TextEditingController(),
 
@@ -573,13 +576,20 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
       return;
     }
 
-    if (questionType == "Multiple Choice" ||
-        questionType == "Fill in the Blank") {
+    if (questionType == "Multiple Choice") {
       if (optionAController.text.trim().isEmpty ||
           optionBController.text.trim().isEmpty ||
           optionCController.text.trim().isEmpty ||
           optionDController.text.trim().isEmpty) {
         _showMessage('Please fill in all answer options.', isError: true);
+
+        return;
+      }
+    }
+
+    if (questionType == "Fill in the Blank") {
+      if (fillBlankAnswerController.text.trim().isEmpty) {
+        _showMessage('Please enter the correct answer.', isError: true);
 
         return;
       }
@@ -640,8 +650,7 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
         'createdAt': FieldValue.serverTimestamp(),
       };
 
-      if (questionType == "Multiple Choice" ||
-          questionType == "Fill in the Blank") {
+      if (questionType == "Multiple Choice") {
         String correctText = "";
 
         if (correctAnswer == "A") {
@@ -666,6 +675,28 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
           'correctAnswer': correctAnswer,
 
           'correctAnswers': [correctText],
+        });
+      }
+
+      if (questionType == "Fill in the Blank") {
+        final ans = fillBlankAnswerController.text.trim();
+
+        questionData.addAll({
+          'correctAnswer': ans,
+
+          'answer': ans,
+
+          'correctAnswers': [ans],
+
+          'acceptedAnswers': [ans],
+
+          'optionA': '',
+
+          'optionB': '',
+
+          'optionC': '',
+
+          'optionD': '',
         });
       }
 
@@ -746,6 +777,8 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
     optionCController.clear();
 
     optionDController.clear();
+
+    fillBlankAnswerController.clear();
 
     for (final controller in identificationControllers) {
       controller.clear();
@@ -1718,39 +1751,19 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
             title: 'Question',
             child: questionField(),
           ),
-          if (questionType == 'Multiple Choice' ||
-              questionType == 'Fill in the Blank') ...[
+          if (questionType == 'Multiple Choice') ...[
             const SizedBox(height: 12),
             _refCard(
               icon: Icons.format_list_bulleted_rounded,
-              title: questionType == 'Fill in the Blank'
-                  ? 'Blank Answer Choices'
-                  : 'Answer Choices',
-              subtitle: questionType == 'Fill in the Blank'
-                  ? 'Enter choices for the blank and select the correct one below.'
-                  : 'Enter answer choices and select the correct answer below.',
+              title: 'Answer Choices',
+              subtitle:
+                  'Enter answer choices and select the correct answer below.',
               child: Column(
                 children: [
-                  optionCard(
-                    letter: 'A',
-                    controller: optionAController,
-                    showLetter: questionType != 'Fill in the Blank',
-                  ),
-                  optionCard(
-                    letter: 'B',
-                    controller: optionBController,
-                    showLetter: questionType != 'Fill in the Blank',
-                  ),
-                  optionCard(
-                    letter: 'C',
-                    controller: optionCController,
-                    showLetter: questionType != 'Fill in the Blank',
-                  ),
-                  optionCard(
-                    letter: 'D',
-                    controller: optionDController,
-                    showLetter: questionType != 'Fill in the Blank',
-                  ),
+                  optionCard(letter: 'A', controller: optionAController),
+                  optionCard(letter: 'B', controller: optionBController),
+                  optionCard(letter: 'C', controller: optionCController),
+                  optionCard(letter: 'D', controller: optionDController),
                 ],
               ),
             ),
@@ -1785,11 +1798,9 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
                       return DropdownMenuItem<String>(
                         value: letter,
                         child: Text(
-                          questionType == 'Fill in the Blank'
-                              ? (text.isEmpty ? 'Enter choice' : text)
-                              : (text.isEmpty
-                                    ? '$letter — Enter option $letter'
-                                    : '$letter — $text'),
+                          text.isEmpty
+                              ? '$letter — Enter option $letter'
+                              : '$letter — $text',
                           overflow: TextOverflow.ellipsis,
                         ),
                       );
@@ -1799,6 +1810,19 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
                     },
                   ),
                 ),
+              ),
+            ),
+          ],
+          if (questionType == 'Fill in the Blank') ...[
+            const SizedBox(height: 12),
+            _refCard(
+              icon: Icons.edit_note_rounded,
+              title: 'Correct Answer',
+              subtitle:
+                  'Enter the single correct answer for the blank (no choices).',
+              child: answerTextField(
+                controller: fillBlankAnswerController,
+                hint: 'Enter the single correct answer...',
               ),
             ),
           ],
@@ -1969,7 +1993,7 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
               const Divider(height: 20, color: borderColor),
               typeInfo(
                 'Fill in the Blank',
-                'Supply the missing word or phrase to complete the statement.',
+                'Type one single missing word or phrase (no choices).',
               ),
               const Divider(height: 20, color: borderColor),
               typeInfo('Identification', 'Type an accepted answer.'),
@@ -2406,6 +2430,8 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
     optionCController.dispose();
 
     optionDController.dispose();
+
+    fillBlankAnswerController.dispose();
 
     for (final controller in identificationControllers) {
       controller.dispose();
