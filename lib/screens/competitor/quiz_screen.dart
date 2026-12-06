@@ -14898,6 +14898,34 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                             cData['status']?.toString().toLowerCase() ==
                                 'eliminated';
 
+                        final int tbScore =
+                            int.tryParse(
+                              (sData['tieBreakerScore'] ??
+                                          sData['tie_breaker_score'] ??
+                                          cData['tieBreakerScore'] ??
+                                          cData['tie_breaker_score'])
+                                      ?.toString() ??
+                                  '',
+                            ) ??
+                            0;
+                        final int? regScore = int.tryParse(
+                          (sData['regularScore'] ?? cData['regularScore'])
+                                  ?.toString() ??
+                              '',
+                        );
+                        final int rawScore =
+                            int.tryParse(
+                              (sData['score'] ??
+                                          sData['totalScore'] ??
+                                          cData['score'] ??
+                                          cData['finalScore'])
+                                      ?.toString() ??
+                                  '',
+                            ) ??
+                            0;
+                        final int effectiveScore = regScore != null
+                            ? (regScore + tbScore)
+                            : rawScore;
                         rows.add({
                           'uid': uid,
                           'name': displayName,
@@ -14905,13 +14933,8 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                           'team': isTeam ? teamName : '',
                           'isTeam': isTeam,
                           'members': membersList,
-                          'score':
-                              int.tryParse(
-                                (sData['score'] ?? cData['score'])
-                                        ?.toString() ??
-                                    '',
-                              ) ??
-                              0,
+                          'score': effectiveScore,
+                          'tieBreakerScore': tbScore,
                           'rank': assignedR,
                           'time': timeVal,
                           'eliminated': isElim,
@@ -15248,6 +15271,20 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                                 fontWeight: FontWeight.w700,
                                               ),
                                             ),
+                                            if (((myRow['tieBreakerScore'] as num?)
+                                                        ?.toInt() ??
+                                                    0) >
+                                                0) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                "⚡ Includes +${myRow['tieBreakerScore']} Tie Breaker ${((myRow['tieBreakerScore'] as num?)?.toInt() ?? 0) == 1 ? 'pt' : 'pts'}",
+                                                style: const TextStyle(
+                                                  color: Color(0xFFB45309),
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ],
                                           ],
                                         ],
                                       ),
@@ -15589,22 +15626,55 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                                               20,
                                                             ),
                                                       ),
-                                                      child: Text(
-                                                        (row['score'] as num?)
-                                                                    ?.toInt() ==
-                                                                0
-                                                            ? '0'
-                                                            : '${row['score']} ${(row['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}',
-                                                        style: TextStyle(
-                                                          color: rank == 1
-                                                              ? const Color(
-                                                                  0xFF173426,
-                                                                )
-                                                              : Colors.white,
-                                                          fontSize: 14,
-                                                          fontWeight:
-                                                              FontWeight.w900,
-                                                        ),
+                                                      child: Column(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .end,
+                                                        children: [
+                                                          Text(
+                                                            (row['score']
+                                                                            as num?)
+                                                                        ?.toInt() ==
+                                                                    0
+                                                                ? '0'
+                                                                : '${row['score']} ${(row['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}',
+                                                            style: TextStyle(
+                                                              color: rank == 1
+                                                                  ? const Color(
+                                                                      0xFF173426,
+                                                                    )
+                                                                  : Colors
+                                                                        .white,
+                                                              fontSize: 14,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w900,
+                                                            ),
+                                                          ),
+                                                          if (((row['tieBreakerScore']
+                                                                          as num?)
+                                                                      ?.toInt() ??
+                                                                  0) >
+                                                              0)
+                                                            Text(
+                                                              '⚡ +${row['tieBreakerScore']} TB',
+                                                              style: TextStyle(
+                                                                color: rank == 1
+                                                                    ? const Color(
+                                                                        0xFF78350F,
+                                                                      )
+                                                                    : Colors
+                                                                          .amber
+                                                                          .shade200,
+                                                                fontSize: 9.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                              ),
+                                                            ),
+                                                        ],
                                                       ),
                                                     ),
                                                   ],
@@ -15918,6 +15988,22 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                                       fontSize: 16,
                                                     ),
                                                   ),
+                                                  if (((row['tieBreakerScore']
+                                                                  as num?)
+                                                              ?.toInt() ??
+                                                          0) >
+                                                      0)
+                                                    Text(
+                                                      '⚡ +${row['tieBreakerScore']} TB',
+                                                      style: const TextStyle(
+                                                        color: Color(
+                                                          0xFFD97706,
+                                                        ),
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
                                                   if (eliminated) ...[
                                                     const SizedBox(height: 2),
                                                     Container(

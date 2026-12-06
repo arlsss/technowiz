@@ -161,6 +161,14 @@ class _MyResultScreenState extends State<MyResultScreen> {
                       : mine.first.data();
 
                   final myScore = _scoreOf(myData);
+                  final myTbScore =
+                      int.tryParse(
+                        (myData['tieBreakerScore'] ??
+                                    myData['tie_breaker_score'])
+                                ?.toString() ??
+                            '',
+                      ) ??
+                      0;
                   final eliminated = _isEliminated(myData);
 
                   // Eliminated: makita dayon pag-click sa Quiz Master.
@@ -176,7 +184,7 @@ class _MyResultScreenState extends State<MyResultScreen> {
                     return _rankingView(docs);
                   }
 
-                  return _scoreView(myScore);
+                  return _scoreView(myScore, tieBreakerScore: myTbScore);
                 },
               );
             },
@@ -190,7 +198,7 @@ class _MyResultScreenState extends State<MyResultScreen> {
   // SCORE VIEW
   // ============================================================
 
-  Widget _scoreView(int myScore) {
+  Widget _scoreView(int myScore, {int tieBreakerScore = 0}) {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -213,6 +221,25 @@ class _MyResultScreenState extends State<MyResultScreen> {
             ),
             const SizedBox(height: 24),
             Text('Your Score: $myScore', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+            if (tieBreakerScore > 0) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFFCD34D)),
+                ),
+                child: Text(
+                  '⚡ Includes +$tieBreakerScore Tie Breaker ${tieBreakerScore == 1 ? 'pt' : 'pts'}',
+                  style: const TextStyle(
+                    color: Color(0xFFB45309),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 30),
             SizedBox(
               width: double.infinity,
@@ -411,9 +438,35 @@ class _MyResultScreenState extends State<MyResultScreen> {
                   subtitle: members.isNotEmpty
                       ? Text('Members: ${members.join(', ')}')
                       : (team.isNotEmpty && team != name ? Text(team) : null),
-                  trailing: Text(
-                    '${_scoreOf(d)} pts',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  trailing: Builder(
+                    builder: (_) {
+                      final tbPts =
+                          int.tryParse(
+                            (d['tieBreakerScore'] ?? d['tie_breaker_score'])
+                                    ?.toString() ??
+                                '',
+                          ) ??
+                          0;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${_scoreOf(d)} pts',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          if (tbPts > 0)
+                            Text(
+                              '⚡ +$tbPts TB',
+                              style: const TextStyle(
+                                color: Color(0xFFD97706),
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               );

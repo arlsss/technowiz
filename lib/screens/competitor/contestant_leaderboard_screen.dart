@@ -527,13 +527,28 @@ class _ContestantLeaderboardScreenState
                                     ],
                                   ),
                                 ),
-                                Text(
-                                  '${entry.score}',
-                                  style: const TextStyle(
-                                    color: primaryGreen,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w900,
-                                  ),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      '${entry.score}',
+                                      style: const TextStyle(
+                                        color: primaryGreen,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    if (entry.tieBreakerScore > 0)
+                                      Text(
+                                        '⚡ +${entry.tieBreakerScore} TB',
+                                        style: const TextStyle(
+                                          color: Color(0xFFD97706),
+                                          fontSize: 8.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),

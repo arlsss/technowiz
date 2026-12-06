@@ -25,6 +25,7 @@ class CompetitorScoreScreen extends StatelessWidget {
           }
 
           int totalScore = 0;
+          int tiePts = 0;
           if (snapshot.data!.docs.isNotEmpty) {
             final data = snapshot.data!.docs.first.data() as Map<String, dynamic>;
             totalScore = int.tryParse(data['score']?.toString() ?? '') ??
@@ -52,7 +53,12 @@ class CompetitorScoreScreen extends StatelessWidget {
             }
             final explicitReg =
                 int.tryParse(data['regularScore']?.toString() ?? '');
-            final tiePts = int.tryParse(data['tieBreakerScore']?.toString() ?? '') ?? 0;
+            tiePts = int.tryParse(
+                  (data['tieBreakerScore'] ?? data['tie_breaker_score'])
+                          ?.toString() ??
+                      '',
+                ) ??
+                0;
             if (lvlSum > 0) {
               totalScore = lvlSum + tiePts;
             } else if (explicitReg != null) {
@@ -88,6 +94,28 @@ class CompetitorScoreScreen extends StatelessWidget {
                       color: Colors.green,
                     ),
                   ),
+                  if (tiePts > 0) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFFCD34D)),
+                      ),
+                      child: Text(
+                        "⚡ Includes +$tiePts Tie Breaker ${tiePts == 1 ? 'pt' : 'pts'}",
+                        style: const TextStyle(
+                          color: Color(0xFFB45309),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   const Text(
                     "Score updates automatically.",

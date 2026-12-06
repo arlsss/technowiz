@@ -65,6 +65,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   static const int _selectedNavigationIndex = 2;
 
   final Map<String, Map<int, int>> _levelScoresCache = {};
+  final Map<String, int> _tieBreakerScoresCache = {};
   final Map<String, StreamSubscription> _responseSubs = {};
   final Set<String> _syncingUids = {};
   final Set<String> _checkedUids = {};
@@ -3497,15 +3498,30 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     width: 1,
                   ),
                 ),
-                child: Text(
-                  '${entry.score} pts',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: isFirst
-                        ? const Color(0xFFB45309)
-                        : (isTop10 ? const Color(0xFF15803D) : primaryPurple),
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${entry.score} pts',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: isFirst
+                            ? const Color(0xFFB45309)
+                            : (isTop10 ? const Color(0xFF15803D) : primaryPurple),
+                      ),
+                    ),
+                    if (selectedLevel == 'Overall' && entry.tieBreakerScore > 0)
+                      Text(
+                        '⚡ +${entry.tieBreakerScore} TB',
+                        style: const TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFD97706),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -3865,6 +3881,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
               if (userLevelScores.isNotEmpty || tbPointsFromResponses > 0) {
                 setState(() {
                   _levelScoresCache[uid] = userLevelScores;
+                  _tieBreakerScoresCache[uid] = tbPointsFromResponses;
                 });
               }
             }, onError: (_) {});
@@ -4034,9 +4051,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         );
       }
 
-      final tieBreakerExtra = _toInt(
+      final docTb = _toInt(
         data['tieBreakerScore'] ?? data['tie_breaker_score'] ?? 0,
       );
+      final cachedTb = _tieBreakerScoresCache[uid] ?? 0;
+      final tieBreakerExtra = cachedTb > docTb ? cachedTb : docTb;
       final storedRegular = _toInt(data['regularScore'] ?? -1);
       final storedTotal = _toInt(
         data['score'] ?? data['totalScore'] ?? data['points'] ?? 0,

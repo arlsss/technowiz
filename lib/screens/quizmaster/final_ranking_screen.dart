@@ -2182,6 +2182,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             final rank = ranks[i];
             final bool isEliminated = _isEliminated(data);
             final int score = _scoreOf(data);
+            final int tbPts = _tieBreakerScoreOf(data);
             final String team = data['teamName']?.toString().trim() ?? '';
             final String name = CanonicalRankingService.resolveDisplayName(
               joinData: data,
@@ -2326,6 +2327,31 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                           fontWeight: FontWeight.w900,
                         ),
                       ),
+                      if (tbPts > 0) ...[
+                        const SizedBox(height: 3),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.24),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: Colors.amber.shade300,
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            '⚡ +$tbPts TB ${tbPts == 1 ? 'pt' : 'pts'}',
+                            style: TextStyle(
+                              color: Colors.amber.shade200,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
                       if (isEliminated) ...[
                         const SizedBox(height: 4),
                         Container(

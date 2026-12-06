@@ -149,6 +149,7 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                     }
 
                     int liveScore = 0;
+                    int liveTbScore = 0;
                     int? liveRank;
                     final scores = scoreSnap.data!.docs;
 
@@ -159,6 +160,14 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                     if (userScoreDoc != null) {
                       final data = userScoreDoc.data();
                       liveScore = _extractEffectiveScore(data);
+                      liveTbScore =
+                          int.tryParse(
+                            (data['tieBreakerScore'] ??
+                                        data['tie_breaker_score'])
+                                    ?.toString() ??
+                                '',
+                          ) ??
+                          0;
                       liveRank = data['rank'];
                     }
 
@@ -278,6 +287,30 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                                         fontWeight: FontWeight.w900,
                                       ),
                                     ),
+                                    if (liveTbScore > 0) ...[
+                                      const SizedBox(height: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFFBEB),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: const Color(0xFFFCD34D),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          "⚡ Includes +$liveTbScore Tie Breaker ${liveTbScore == 1 ? 'pt' : 'pts'}",
+                                          style: const TextStyle(
+                                            color: Color(0xFFB45309),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(height: 10),
                                     Container(
                                       padding: const EdgeInsets.symmetric(

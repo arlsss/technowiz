@@ -695,6 +695,13 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
 
     final scoreData = _scoresByQuizId[quiz.id] ?? {};
     final score = scoreData['score'] ?? scoreData['regularScore'] ?? 0;
+    final int tbPts =
+        int.tryParse(
+          (scoreData['tieBreakerScore'] ?? scoreData['tie_breaker_score'])
+                  ?.toString() ??
+              '',
+        ) ??
+        0;
     final rank = scoreData['finalRank'] ?? scoreData['rank'];
     final updatedAt = scoreData['updatedAt'];
 
@@ -924,6 +931,11 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
                           icon: Icons.stars_rounded,
                           text: 'Score: $score pts',
                         ),
+                        if (tbPts > 0)
+                          _historyChip(
+                            icon: Icons.bolt_rounded,
+                            text: 'TB: +$tbPts ${tbPts == 1 ? 'pt' : 'pts'}',
+                          ),
                         if (rank != null)
                           _historyChip(
                             icon: rankIcon,

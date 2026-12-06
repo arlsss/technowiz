@@ -112,16 +112,19 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
   }
 
   int _parseLevel(dynamic value, {int fallback = 1}) {
+    if (value is int && value == 0) return 0;
+    if (value is num && value == 0) return 0;
     if (value is int && value > 0) return value;
     if (value is num && value > 0) return value.toInt();
     if (value != null) {
       final text = value.toString().trim();
+      final lower = text.toLowerCase();
+      if (lower.contains('tie')) return 0;
       final match = RegExp(r'\d+').firstMatch(text);
       if (match != null) {
         final parsed = int.tryParse(match.group(0)!);
         if (parsed != null && parsed > 0) return parsed;
       }
-      final lower = text.toLowerCase();
       if (lower.contains('easy')) return 1;
       if (lower.contains('moderate') || lower.contains('medium')) return 2;
       if (lower.contains('difficult') || lower.contains('hard')) return 3;
@@ -131,6 +134,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
   }
 
   String _getLevelTitle(int level) {
+    if (level == 0) return 'Tie Breaker';
     final rawSettings = _sessionData['levelSettings'];
     if (rawSettings is Map) {
       final setting = rawSettings['Level $level'] ??
@@ -165,6 +169,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
   }
 
   Color _getLevelColor(int level) {
+    if (level == 0) return const Color(0xFFD97706); // Amber for Tie Breaker
     final title = _getLevelTitle(level).toLowerCase();
     if (title.contains('easy')) return const Color(0xFF16A34A); // Green
     if (title.contains('moderate') || title.contains('medium')) {
@@ -591,10 +596,33 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
     final responsesByQNumber = <int, Map<String, dynamic>>{};
     final responsesByQId = <String, Map<String, dynamic>>{};
     final responsesByText = <String, Map<String, dynamic>>{};
+    final tbResponsesByQId = <String, Map<String, dynamic>>{};
+    final tbResponsesByIndex = <int, Map<String, dynamic>>{};
+    final tbResponsesAll = <MapEntry<String, Map<String, dynamic>>>[];
+
+    bool isTbResponse(String id, Map<String, dynamic> d) {
+      if (d['isTieBreaker'] == true) return true;
+      if (id.toLowerCase().startsWith('tb_')) return true;
+      final lvl = (d['level'] ?? d['sessionLevel'] ?? '').toString().toLowerCase();
+      return lvl == '0' || lvl.contains('tie');
+    }
 
     for (final doc in _rawResponses) {
       final data = doc.data();
       responsesByDocId[doc.id] = data;
+
+      if (isTbResponse(doc.id, data)) {
+        tbResponsesAll.add(MapEntry(doc.id, data));
+        final qId = data['questionId']?.toString().trim();
+        if (qId != null && qId.isNotEmpty) tbResponsesByQId[qId] = data;
+        int? qIdx = int.tryParse(data['questionIndex']?.toString() ?? '');
+        if (qIdx == null) {
+          final m = RegExp(r'question_(\d+)$').firstMatch(doc.id);
+          if (m != null) qIdx = int.tryParse(m.group(1)!);
+        }
+        if (qIdx != null && qIdx >= 0) tbResponsesByIndex[qIdx] = data;
+        continue;
+      }
 
       final qNum = int.tryParse(data['questionNumber']?.toString() ?? '');
       if (qNum != null) responsesByQNumber[qNum] = data;
@@ -622,6 +650,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
     }
 
     int calculatedScore = 0;
+    int tbQuestionCounter = 0;
     final reviewList = <Map<String, dynamic>>[];
 
     for (int i = 0; i < _rawQuestions.length; i++) {
@@ -629,6 +658,13 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
       final qData = qDoc.data();
       final qNumber = i + 1;
       final qDocId = qDoc.id;
+
+      final bool isTbQuestion = qData['isTieBreaker'] == true ||
+          (qData['sessionLevel'] ?? qData['level'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase()
+              .contains('tie');
 
       final questionText = qData['question']?.toString().trim().isNotEmpty == true
           ? qData['question'].toString().trim()
@@ -638,12 +674,24 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
                   ? qData['title'].toString().trim()
                   : 'Question $qNumber'));
 
-      // Match response using multiple strategies:
-      final response = responsesByDocId[qDocId] ??
-          responsesByQId[qDocId] ??
-          responsesByDocId['question_$i'] ??
-          responsesByQNumber[qNumber] ??
-          responsesByText[questionText.toLowerCase()];
+      Map<String, dynamic>? response;
+      if (isTbQuestion) {
+        final int tbIdx = tbQuestionCounter;
+        tbQuestionCounter++;
+        response = tbResponsesByQId[qDocId] ??
+            responsesByDocId[qDocId] ??
+            tbResponsesByIndex[tbIdx] ??
+            responsesByDocId['tb_question_$tbIdx'];
+        // Only display tie-breaker questions this contestant actually played.
+        if (response == null) continue;
+      } else {
+        // Match response using multiple strategies:
+        response = responsesByDocId[qDocId] ??
+            responsesByQId[qDocId] ??
+            responsesByDocId['question_$i'] ??
+            responsesByQNumber[qNumber] ??
+            responsesByText[questionText.toLowerCase()];
+      }
 
       // Match contest request:
       final contest = contestsByQId[qDocId] ??
@@ -673,11 +721,13 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
 
       final isTimedOut = response?['timedOut'] == true || (!hasAnswer && response != null);
 
-      final level = _parseLevel(
-        response?['level'] ?? qData['level'] ?? qData['sessionLevel'],
-      );
+      final level = isTbQuestion
+          ? 0
+          : _parseLevel(
+              response?['level'] ?? qData['level'] ?? qData['sessionLevel'],
+            );
 
-      final levelPoints = _getPointsForLevel(level);
+      final levelPoints = isTbQuestion ? 1 : _getPointsForLevel(level);
 
       final rawContestStatus = contest?['status']?.toString().toLowerCase() ??
           response?['contestStatus']?.toString().toLowerCase() ??
@@ -712,7 +762,12 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
           (hasAnswer && _isAnswerCorrect(qData, selectedAnswer));
 
       final int points = isCorrect
-          ? (levelPoints > 0 ? levelPoints : (int.tryParse(response?['points']?.toString() ?? '') ?? 1))
+          ? (isTbQuestion
+                ? 1
+                : (levelPoints > 0
+                      ? levelPoints
+                      : (int.tryParse(response?['points']?.toString() ?? '') ??
+                            1)))
           : 0;
 
       if (isCorrect) {
@@ -741,8 +796,24 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
       });
     }
 
-    final recordedScore = int.tryParse(_rawScoreData?['score']?.toString() ?? '') ?? 0;
-    _totalScore = recordedScore > 0 ? recordedScore : calculatedScore;
+    final recordedScore = int.tryParse(
+          (_rawScoreData?['score'] ?? _rawScoreData?['totalScore'])?.toString() ??
+              '',
+        ) ??
+        0;
+    final recordedReg = int.tryParse(_rawScoreData?['regularScore']?.toString() ?? '');
+    final recordedTb = int.tryParse(
+          (_rawScoreData?['tieBreakerScore'] ?? _rawScoreData?['tie_breaker_score'])
+                  ?.toString() ??
+              '',
+        ) ??
+        0;
+    final int expectedFromScoreDoc = recordedReg != null
+        ? (recordedReg + recordedTb)
+        : (recordedScore > 0 ? recordedScore : recordedTb);
+    _totalScore = calculatedScore > expectedFromScoreDoc
+        ? calculatedScore
+        : expectedFromScoreDoc;
 
     if (mounted) {
       setState(() {
@@ -759,7 +830,12 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
       final lvl = q['level'] as int? ?? 1;
       set.add(lvl);
     }
-    final list = set.toList()..sort();
+    final list = set.toList()
+      ..sort((a, b) {
+        if (a == 0 && b != 0) return 1;
+        if (b == 0 && a != 0) return -1;
+        return a.compareTo(b);
+      });
     return list;
   }
 
