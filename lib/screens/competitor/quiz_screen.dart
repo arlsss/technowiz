@@ -208,7 +208,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     super.initState();
     PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.addObserver(this);
-    ServerClockService.instance.sync();
+    ServerClockService.instance.sync().then((_) => _syncTimerFromEndsAt());
     _localLevelPoints.clear();
     _scoredQuestionKeys.clear();
     currentScore = 0;
@@ -2025,7 +2025,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       setState(() {});
     }
 
-    timer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
+    timer = Timer.periodic(const Duration(milliseconds: 50), (timer) async {
       if (!mounted) {
         timer.cancel();
         return;
@@ -9374,6 +9374,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
   Widget pausedScreen() {
     timer?.cancel();
+    final int frozenSec = _pausedRemainingSeconds > 0
+        ? _pausedRemainingSeconds
+        : (timeLeft > 0 ? timeLeft : 0);
+    final String frozenLabel =
+        '${(frozenSec ~/ 60).toString().padLeft(2, '0')}:${(frozenSec % 60).toString().padLeft(2, '0')}';
 
     return TechCircuitBackground(
       baseColor: lightGreen,
@@ -9422,6 +9427,42 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (frozenSec > 0) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFF86EFAC),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.timer_outlined,
+                            color: primaryGreen,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            "Timer paused at $frozenLabel",
+                            style: const TextStyle(
+                              color: darkGreen,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   const Text(
                     "Please wait for the Quiz Master to resume.",
@@ -10858,12 +10899,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               !isManuallyPaused &&
               (wasPaused || resumeCount > _lastHandledResumeCount!);
 
-          final dynamic rawEndsField =
-              quizData['questionEndsAtServerMs'] ??
-              quizData['questionEndsAtMs'];
-          final int? rawQuestionEndsAtMs = rawEndsField is num
-              ? rawEndsField.toInt()
-              : int.tryParse(rawEndsField?.toString() ?? '');
+          final int? rawQuestionEndsAtMs =
+              ServerClockService.resolveAuthoritativeEndsAtMs(quizData);
           final int rawDurationFromSession =
               int.tryParse(
                 (quizData['questionDurationSeconds'] ??
@@ -10883,7 +10920,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                       ));
 
           // Calculate the live remaining time from the shared Firestore server-clock
-          // deadline timestamp, clamped strictly to Admin's configured duration.
+          // deadline timestamp (`timerAnchorAt + timerAnchorDurationMs`), clamped
+          // strictly to Admin's configured duration so Quiz Master and Contestant
+          // display the exact same second throughout the quiz and after pause/resume.
           final int sessionTimer;
           if (isManuallyPaused) {
             timer?.cancel();
@@ -10911,6 +10950,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               endsAtServerMs: rawQuestionEndsAtMs,
               maxSeconds: configuredMaxSeconds,
             );
+            if (justResumed || (endsAtChanged && !resultRevealed)) {
+              timeLeft = sessionTimer;
+              showHurryUp = timeLeft <= 5 && timeLeft > 0 && !answered;
+            }
             if (justResumed &&
                 sessionTimer > 0 &&
                 currentAnswerTimedOut &&
@@ -10918,13 +10961,41 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               answered = false;
               resultRevealed = false;
               currentAnswerTimedOut = false;
+              final uidToClean = FirebaseAuth.instance.currentUser?.uid;
+              if (uidToClean != null && uidToClean.isNotEmpty) {
+                final respId = _getResponseDocId(
+                  currentQuestion,
+                  isTieBreaker: isTieBreakerActive,
+                );
+                final respRef = FirebaseFirestore.instance
+                    .collection('quiz_sessions')
+                    .doc(widget.quizCode)
+                    .collection('answers')
+                    .doc(uidToClean)
+                    .collection('responses')
+                    .doc(respId);
+                respRef
+                    .get()
+                    .then((doc) {
+                      final d = doc.data();
+                      if (doc.exists &&
+                          d != null &&
+                          d['timedOut'] == true &&
+                          (d['selectedAnswer']?.toString().trim().isEmpty ??
+                              true)) {
+                        respRef.delete().catchError((_) {});
+                      }
+                    })
+                    .catchError((_) {});
+              }
             }
             final bool needsResyncTimer =
                 !resultRevealed &&
                 sessionTimer > 0 &&
                 (justResumed ||
+                    endsAtChanged ||
                     (timerStartedForQuestion == currentQuestion &&
-                        (endsAtChanged || timer == null || !timer!.isActive)));
+                        (timer == null || !timer!.isActive)));
             if (needsResyncTimer) {
               final int restartFrom = sessionTimer;
               final int targetEnds = rawQuestionEndsAtMs;

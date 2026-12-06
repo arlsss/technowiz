@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:technowiz/services/server_clock_service.dart';
 
@@ -130,6 +131,28 @@ void main() {
           maxSeconds: 15,
         ),
         0,
+      );
+    });
+
+    test('resolveAuthoritativeEndsAtMs prefers server timerAnchorAt over client fallback', () {
+      final anchor = Timestamp.fromMillisecondsSinceEpoch(1700000000000);
+      // Authoritative server Timestamp + duration wins over client fallback
+      expect(
+        ServerClockService.resolveAuthoritativeEndsAtMs({
+          'timerAnchorAt': anchor,
+          'timerAnchorDurationMs': 5000,
+          'questionEndsAtServerMs': 1700000004200,
+        }),
+        1700000005000,
+      );
+      // While server Timestamp is still pending (null), falls back cleanly
+      expect(
+        ServerClockService.resolveAuthoritativeEndsAtMs({
+          'timerAnchorAt': null,
+          'timerAnchorDurationMs': 5000,
+          'questionEndsAtServerMs': 1700000004800,
+        }),
+        1700000004800,
       );
     });
   });

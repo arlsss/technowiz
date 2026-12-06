@@ -20,13 +20,14 @@ class ServerClockService {
   bool get hasSynced => _hasSynced;
   int get offsetMs => _offsetMs;
 
-  /// Measures `serverNowMs - localNowMs` via a single round-trip probe on the
-  /// signed-in user's own `users/{uid}` document (allowed for all roles).
+  /// Measures `serverNowMs - localNowMs` via a minimum-RTT multi-probe NTP
+  /// filter on the signed-in user's own `users/{uid}` document (allowed for all
+  /// roles) so Quiz Master and Contestant devices stay tightly synchronized.
   Future<void> sync({bool force = false}) async {
     if (!force &&
         _hasSynced &&
         _lastSyncedAt != null &&
-        DateTime.now().difference(_lastSyncedAt!) < const Duration(minutes: 5)) {
+        DateTime.now().difference(_lastSyncedAt!) < const Duration(minutes: 2)) {
       return;
     }
     if (_inFlightSync != null) {
@@ -48,29 +49,78 @@ class ServerClockService {
       if (uid == null || uid.isEmpty) return;
 
       final userRef = FirebaseFirestore.instance.collection('users').doc(uid);
-      final int t0 = DateTime.now().millisecondsSinceEpoch;
-      await userRef.set({
-        'clockSyncAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-      final int tWriteEnd = DateTime.now().millisecondsSinceEpoch;
+      int? bestOffsetMs;
+      int bestRttMs = 1 << 30;
 
-      final snap = await userRef.get(const GetOptions(source: Source.server));
-      final dynamic rawTs = snap.data()?['clockSyncAt'];
-      if (rawTs is Timestamp) {
-        // Estimate when Firestore recorded clockSyncAt at the midpoint of the
-        // write RPC so subsequent read latency does not bias _offsetMs.
-        final int writeHalf = ((tWriteEnd - t0) ~/ 2).clamp(0, 5000);
-        final int serverMs = rawTs.millisecondsSinceEpoch;
-        _offsetMs = serverMs - (t0 + writeHalf);
+      // Take up to 3 quick probes and keep the lowest-RTT sample (standard
+      // NTP clock filter) so a single slow Wi-Fi/mobile packet cannot skew
+      // Quiz Master and Contestant timers by 1 second.
+      for (int probe = 0; probe < 3; probe++) {
+        try {
+          final int t0 = DateTime.now().millisecondsSinceEpoch;
+          await userRef.set({
+            'clockSyncAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+          final int tWriteEnd = DateTime.now().millisecondsSinceEpoch;
+
+          final snap = await userRef.get(
+            const GetOptions(source: Source.server),
+          );
+          final dynamic rawTs = snap.data()?['clockSyncAt'];
+          if (rawTs is Timestamp) {
+            final int writeRtt = (tWriteEnd - t0).clamp(0, 10000);
+            final int writeHalf = writeRtt ~/ 2;
+            final int serverMs = rawTs.millisecondsSinceEpoch;
+            final int sampleOffset = serverMs - (t0 + writeHalf);
+            if (writeRtt < bestRttMs) {
+              bestRttMs = writeRtt;
+              bestOffsetMs = sampleOffset;
+            }
+            // If RTT is already ultra-low (< 120ms), no need for extra probes.
+            if (bestRttMs <= 120 && probe >= 1) {
+              break;
+            }
+          }
+        } catch (_) {
+          // Continue to remaining probes if one probe fails transiently.
+        }
+      }
+
+      if (bestOffsetMs != null) {
+        _offsetMs = bestOffsetMs;
         _hasSynced = true;
         _lastSyncedAt = DateTime.now();
         debugPrint(
-          'SERVER CLOCK SYNCED: offset=${_offsetMs}ms (writeRtt=${tWriteEnd - t0}ms)',
+          'SERVER CLOCK SYNCED: offset=${_offsetMs}ms (bestWriteRtt=${bestRttMs}ms)',
         );
       }
     } catch (e) {
       debugPrint('SERVER CLOCK SYNC WARNING (falling back to local clock): $e');
     }
+  }
+
+  /// Resolves the authoritative server-clock deadline (in epoch ms) for an
+  /// active question. Prefers Firestore's server-stamped `timerAnchorAt` +
+  /// `timerAnchorDurationMs` (which eliminates client write-RTT and sender
+  /// clock bias completely), falling back cleanly to `questionEndsAtServerMs`
+  /// or `questionEndsAtMs` while a local write is still pending server ack.
+  static int? resolveAuthoritativeEndsAtMs(Map<String, dynamic>? quizData) {
+    if (quizData == null) return null;
+    final dynamic rawAnchor = quizData['timerAnchorAt'];
+    final dynamic rawDurationMs = quizData['timerAnchorDurationMs'];
+    final int? durationMs = rawDurationMs is num
+        ? rawDurationMs.toInt()
+        : int.tryParse(rawDurationMs?.toString() ?? '');
+    if (rawAnchor is Timestamp && durationMs != null && durationMs > 0) {
+      return rawAnchor.millisecondsSinceEpoch + durationMs;
+    }
+
+    final dynamic rawEnds =
+        quizData['questionEndsAtServerMs'] ?? quizData['questionEndsAtMs'];
+    final int? parsedEnds = rawEnds is num
+        ? rawEnds.toInt()
+        : int.tryParse(rawEnds?.toString() ?? '');
+    return (parsedEnds != null && parsedEnds > 0) ? parsedEnds : null;
   }
 
   /// Computes the synchronized 3-2-1-GO countdown display value (`3`, `2`, `1`,
