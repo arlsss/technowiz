@@ -53,6 +53,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
   bool _isSyncingRanks = false;
   bool _pendingSync = false;
+  List<_RankingEntry>? _pendingRankings;
+  List<int>? _pendingRanks;
+  bool _isStartingNextLevel = false;
   final Map<String, int> _lastSyncedRanks = {};
   int? _lastSyncedLevel;
 
@@ -323,6 +326,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
     if (_isSyncingRanks) {
       _pendingSync = true;
+      _pendingRankings = List<_RankingEntry>.from(rankings);
+      _pendingRanks = List<int>.from(ranks);
       return;
     }
 
@@ -380,7 +385,11 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         _isSyncingRanks = false;
         if (_pendingSync) {
           _pendingSync = false;
-          _syncRankingsToFirestore(rankings, ranks);
+          final nextRankings = _pendingRankings ?? rankings;
+          final nextRanks = _pendingRanks ?? ranks;
+          _pendingRankings = null;
+          _pendingRanks = null;
+          if (mounted) _syncRankingsToFirestore(nextRankings, nextRanks);
         }
       }
     });
@@ -391,6 +400,16 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
   // ============================================================
 
   Future<void> _startNextLevel(BuildContext context) async {
+    if (isFinal || _isStartingNextLevel) return;
+    _isStartingNextLevel = true;
+    try {
+      await _startNextLevelImpl(context);
+    } finally {
+      _isStartingNextLevel = false;
+    }
+  }
+
+  Future<void> _startNextLevelImpl(BuildContext context) async {
     if (isFinal) return;
 
     // Siguradoha nga ang tanang contestant nga gitugotan nga maka-proceed
@@ -421,6 +440,19 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         for (final r in requests.docs)
           if (_isEliminated(r.data())) r.id,
       };
+      final Map<String, int> previousElimLevels = {};
+      for (final d in [...scores.docs, ...requests.docs]) {
+        final raw = d.data()['eliminatedLevel'];
+        final parsed = raw is num
+            ? raw.toInt()
+            : int.tryParse(raw?.toString() ?? '');
+        if (parsed != null && parsed > 0 && parsed < level) {
+          final existing = previousElimLevels[d.id];
+          if (existing == null || parsed < existing) {
+            previousElimLevels[d.id] = parsed;
+          }
+        }
+      }
       final batch = db.batch();
       bool hasUpdates = false;
 
@@ -430,7 +462,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             .trim()
             .toLowerCase();
         if (rStatus == 'left' ||
+            rStatus == 'pending' ||
             rStatus == 'rejected' ||
+            rStatus == 'denied' ||
             rStatus == 'declined' ||
             r.data()['leftQuiz'] == true) {
           continue;
@@ -502,11 +536,17 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
           );
         } else {
           hasUpdates = true;
+          // Keep the ORIGINAL elimination level of contestants who were
+          // already eliminated in an earlier level.
+          final int elimLevel = (isExplicitlyEliminated &&
+                  previousElimLevels[r.id] != null)
+              ? previousElimLevels[r.id]!
+              : level;
           final elimData = <String, dynamic>{
             'status': 'eliminated',
             'eliminated': true,
             'isEliminated': true,
-            'eliminatedLevel': level,
+            'eliminatedLevel': elimLevel,
             'decisionLevel': level,
           };
           if (assignedRank != null) {
@@ -521,8 +561,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             'status': 'eliminated',
             'eliminated': true,
             'isEliminated': true,
-            'eliminatedLevel': level,
-            'eliminatedAt': FieldValue.serverTimestamp(),
+            'eliminatedLevel': elimLevel,
+            if (elimLevel == level)
+              'eliminatedAt': FieldValue.serverTimestamp(),
           };
           if (assignedRank != null) {
             scoreElimUpdate['rank'] = assignedRank;
@@ -984,14 +1025,19 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         'readyCheckActive': false,
         'finishedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-
-      await QuizMasterNavPersistence.savePage('dashboard');
     } catch (e) {
       debugPrint('Error saving dashboard state: $e');
     }
+    try {
+      await QuizMasterNavPersistence.savePage('dashboard');
+    } catch (e) {
+      debugPrint('Error saving dashboard page: $e');
+    }
     if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const QuizMasterDashboard()),
+      MaterialPageRoute(
+        builder: (_) => const QuizMasterDashboard(restoreLastPage: false),
+      ),
       (route) => false,
     );
   }
@@ -1099,6 +1145,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                 .trim()
                                 .toLowerCase();
                             if (status == 'left' ||
+                                status == 'pending' ||
                                 status == 'rejected' ||
                                 status == 'declined' ||
                                 data['leftQuiz'] == true) {

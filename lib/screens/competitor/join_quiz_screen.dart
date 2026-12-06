@@ -384,7 +384,9 @@ class _JoinQuizScreenState extends State<JoinQuizScreen> {
           });
         }
 
-        if (status == 'rejected' || status == 'denied') {
+        if (status == 'rejected' ||
+            status == 'denied' ||
+            status == 'declined') {
           return _approvalMessage(
             icon: Icons.block_rounded,
             title: 'Join Request Not Approved',

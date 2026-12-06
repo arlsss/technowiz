@@ -20,11 +20,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return userRole() in ['Admin', 'admin', 'ADMIN', 'Administrator', 'administrator'];
+      return userRole() in ['Admin', 'admin', 'ADMIN', 'Administrator', 'administrator', 'ADMINISTRATOR'];
     }
 
     function isQuizMaster() {
-      return userRole() in ['Quizmaster', 'Quiz Master', 'quizmaster', 'quiz master', 'QUIZMASTER'];
+      return userRole() in ['Quizmaster', 'QuizMaster', 'Quiz Master', 'quizmaster', 'quiz master', 'QUIZMASTER', 'QUIZ MASTER'];
     }
 
     function isStaff() {

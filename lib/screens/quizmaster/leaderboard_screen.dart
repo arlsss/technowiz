@@ -857,9 +857,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         .toString()
         .trim()
         .toLowerCase();
-    final officialRanks = CanonicalRankingService.parseOfficialRanks(
-      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
-    );
+    final bool isPublishedWinners = quizData['publishedWinners'] == true;
+    final officialRanks = isPublishedWinners
+        ? CanonicalRankingService.parseOfficialRanks(
+            quizData['officialFinalRanks'],
+          )
+        : const <String, int>{};
     if (quizData['publishedWinners'] == true ||
         quizData['isFinished'] == true ||
         quizData['finished'] == true ||
@@ -3790,6 +3793,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     if (_lastSyncedQuizCode != quizCode) {
       _lastSyncedQuizCode = quizCode;
       _levelScoresCache.clear();
+      _tieBreakerScoresCache.clear();
       for (final sub in _responseSubs.values) {
         sub.cancel();
       }
@@ -3878,12 +3882,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 }
               }
 
-              if (userLevelScores.isNotEmpty || tbPointsFromResponses > 0) {
-                setState(() {
-                  _levelScoresCache[uid] = userLevelScores;
-                  _tieBreakerScoresCache[uid] = tbPointsFromResponses;
-                });
-              }
+              setState(() {
+                _levelScoresCache[uid] = userLevelScores;
+                _tieBreakerScoresCache[uid] = tbPointsFromResponses;
+              });
             }, onError: (_) {});
         _responseSubs[uid] = sub;
       }
@@ -3969,9 +3971,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     final sessionHistories = CanonicalRankingService.parseSessionHistories(
       quizData['tieBreakerHistories'],
     );
-    final officialRanks = CanonicalRankingService.parseOfficialRanks(
-      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
-    );
+    final bool isPublishedWinners = quizData['publishedWinners'] == true;
+    final officialRanks = isPublishedWinners
+        ? CanonicalRankingService.parseOfficialRanks(
+            quizData['officialFinalRanks'],
+          )
+        : const <String, int>{};
     final sharedBrackets = CanonicalRankingService.parseSharedBrackets(
       quizData['sharedTieBrackets'],
     );

@@ -389,6 +389,7 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
 
       _showMessage('Level added successfully.');
     } catch (e) {
+      if (!mounted) return;
       _showMessage('Failed to add level: $e', isError: true);
     }
   }

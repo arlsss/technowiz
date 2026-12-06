@@ -1477,11 +1477,24 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
 
       for (final uid in tiedUids) {
         final reqRef = _sessionRef.collection('join_requests').doc(uid);
-        batch.set(reqRef, {
+        final resetFlags = <String, dynamic>{
           'tieBreakerReady': false,
           'ready': false,
           'nextQuestionReady': false,
-        }, SetOptions(merge: true));
+          'resultConfirmed': false,
+          'resultConfirmedQuestion': FieldValue.delete(),
+        };
+        batch.set(reqRef, resetFlags, SetOptions(merge: true));
+        batch.set(
+          _sessionRef.collection('scores').doc(uid),
+          {
+            'tieBreakerReady': false,
+            'nextQuestionReady': false,
+            'resultConfirmed': false,
+            'resultConfirmedQuestion': FieldValue.delete(),
+          },
+          SetOptions(merge: true),
+        );
       }
 
       await batch.commit();
@@ -1582,10 +1595,6 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
     setState(() => _isFinishing = true);
 
     try {
-      if (widget.onFinishQuiz != null) {
-        await widget.onFinishQuiz!();
-      }
-
       // Always compute and persist canonical official final ranks & scores for ALL contestants
       // using CanonicalRankingService (regularScore DESC, tieBreakerHistory lexicographic DESC).
       final Map<String, int> ranksByUid = {};
@@ -1815,6 +1824,16 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         );
       }
 
+      // Run the Quiz Control finish hook only AFTER the canonical official
+      // ranks are committed, so it never recomputes stale/intermediate ranks.
+      if (widget.onFinishQuiz != null) {
+        try {
+          await widget.onFinishQuiz!();
+        } catch (e) {
+          debugPrint('ON FINISH QUIZ HOOK ERROR: $e');
+        }
+      }
+
       await QuizMasterNavPersistence.savePage(
         'ranking',
         quizCode: widget.quizCode,
@@ -1933,9 +1952,11 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                 .trim()
                                 .toLowerCase();
 
-                            // Skip left or rejected
+                            // Skip left, pending or rejected
                             if (status == 'left' ||
+                                status == 'pending' ||
                                 status == 'rejected' ||
+                                status == 'denied' ||
                                 status == 'declined' ||
                                 data['leftQuiz'] == true) {
                               continue;
@@ -2782,7 +2803,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                   if (hasAnyTieBreakerScore)
                     DataCell(_buildTieBreakerScoreCell(c, sData, maxLevel)),
 
-                  // Total Score Cell (strictly regular level points — never inflated by tie-breakers)
+                  // Total Score Cell (regular level points + tie-breaker points,
+                  // matching Winners Result & Leaderboard; ranking is still
+                  // decided by regularScore first, then tie-breaker history)
                   DataCell(
                     Builder(
                       builder: (context) {
@@ -2792,7 +2815,8 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                               _getContestantLevelScore(c, lvl, sData, maxLevel);
                         }
                         final int displayTotal =
-                            rowSum > 0 ? rowSum : c.regularScore;
+                            (rowSum > 0 ? rowSum : c.regularScore) +
+                            c.tieBreakerScore;
                         return Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 11,

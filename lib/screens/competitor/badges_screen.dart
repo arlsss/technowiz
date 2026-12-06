@@ -176,6 +176,12 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       int maxStreak = 0;
 
       for (final sessionDoc in quizSessionsSnap.docs) {
+        final sessionData = sessionDoc.data();
+        if (sessionData['deleted'] == true ||
+            sessionData['isDeleted'] == true ||
+            sessionData['status']?.toString().toLowerCase() == 'deleted') {
+          continue;
+        }
         final scoreDoc =
             await sessionDoc.reference.collection('scores').doc(uid).get();
 
@@ -187,9 +193,13 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
         final score = int.tryParse(scoreData['score']?.toString() ?? '') ?? 0;
         totalCumulativeScore += score;
 
-        final rankRaw = scoreData['rank'];
-        final rank = rankRaw is int
-            ? rankRaw
+        final officialFinalRanks = sessionData['officialFinalRanks'];
+        final rawOfficialRank =
+            officialFinalRanks is Map ? officialFinalRanks[uid] : null;
+        final rankRaw =
+            rawOfficialRank ?? scoreData['finalRank'] ?? scoreData['rank'];
+        final rank = rankRaw is num
+            ? rankRaw.toInt()
             : int.tryParse(rankRaw?.toString() ?? '');
 
         if (rank == 1) {
@@ -222,7 +232,8 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
             for (final rDoc in responsesSnap.docs) {
               final rData = rDoc.data();
               final isCorrect = rData['isCorrect'] == true ||
-                  rData['answerStatus'] == 'correct';
+                  rData['answerStatus'] == 'correct' ||
+                  rData['contestStatus'] == 'approved';
 
               if (isCorrect) {
                 qCorrect++;
@@ -234,15 +245,22 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
                 currentStreak = 0;
               }
 
+              final bool isTb =
+                  rData['isTieBreaker'] == true ||
+                  rDoc.id.startsWith('tb_') ||
+                  rData['level'] == 0;
               final levelVal = rData['level']?.toString().toLowerCase() ?? '';
-              if (levelVal.contains('1') || levelVal.contains('easy')) {
+              if (isTb ||
+                  levelVal.contains('4') ||
+                  levelVal.contains('clincher') ||
+                  levelVal.contains('tie')) {
+                if (isCorrect) clincherMastered = true;
+              } else if (levelVal.contains('1') || levelVal.contains('easy')) {
                 lvl1Total.add(isCorrect);
               } else if (levelVal.contains('2') || levelVal.contains('moderate')) {
                 lvl2Total.add(isCorrect);
               } else if (levelVal.contains('3') || levelVal.contains('difficult')) {
                 lvl3Total.add(isCorrect);
-              } else if (levelVal.contains('4') || levelVal.contains('clincher')) {
-                if (isCorrect) clincherMastered = true;
               }
             }
 

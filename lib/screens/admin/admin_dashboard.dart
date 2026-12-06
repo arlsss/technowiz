@@ -420,18 +420,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
     try {
       final firestore = FirebaseFirestore.instance;
+      final docsToDelete = List.of(notifications);
 
       const int batchLimit = 400;
 
-      for (int i = 0; i < notifications.length; i += batchLimit) {
-        final end = (i + batchLimit < notifications.length)
+      for (int i = 0; i < docsToDelete.length; i += batchLimit) {
+        final end = (i + batchLimit < docsToDelete.length)
             ? i + batchLimit
-            : notifications.length;
+            : docsToDelete.length;
 
         final batch = firestore.batch();
 
         for (int j = i; j < end; j++) {
-          batch.delete(notifications[j].reference);
+          batch.delete(docsToDelete[j].reference);
         }
 
         await batch.commit();
@@ -498,6 +499,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
 
     try {
+      await AuthNavPersistence.clearSession();
       await AdminNavPersistence.clear();
       await _clearLastAdminPage();
       await LoginScreen.clearSavedCredentials();
@@ -542,225 +544,237 @@ class _AdminDashboardState extends State<AdminDashboard> {
       useSafeArea: false,
 
       builder: (popupContext) {
-        return Stack(
-          children: [
-            Positioned(
-              top: mediaQuery.padding.top + 72,
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return Stack(
+              children: [
+                Positioned(
+                  top: mediaQuery.padding.top + 72,
 
-              right: 14,
+                  right: 14,
 
-              child: Material(
-                color: Colors.transparent,
+                  child: Material(
+                    color: Colors.transparent,
 
-                child: Container(
-                  width: panelWidth,
+                    child: Container(
+                      width: panelWidth,
 
-                  constraints: const BoxConstraints(maxHeight: 520),
+                      constraints: const BoxConstraints(maxHeight: 520),
 
-                  decoration: BoxDecoration(
-                    color: Colors.white,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
 
-                    borderRadius: BorderRadius.circular(24),
+                        borderRadius: BorderRadius.circular(24),
 
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x26000000),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x26000000),
 
-                        blurRadius: 24,
+                            blurRadius: 24,
 
-                        spreadRadius: 1,
+                            spreadRadius: 1,
 
-                        offset: Offset(0, 10),
+                            offset: Offset(0, 10),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
 
-                  clipBehavior: Clip.antiAlias,
+                      clipBehavior: Clip.antiAlias,
 
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
 
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 20, 18, 16),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 20, 18, 16),
 
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 48,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 48,
 
-                              height: 48,
+                                  height: 48,
 
-                              decoration: BoxDecoration(
-                                color: lightPurple,
+                                  decoration: BoxDecoration(
+                                    color: lightPurple,
 
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-
-                              child: const Icon(
-                                Icons.notifications_none_rounded,
-
-                                color: primaryPurple,
-
-                                size: 27,
-                              ),
-                            ),
-
-                            const SizedBox(width: 14),
-
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-
-                                children: [
-                                  const Text(
-                                    "Notifications",
-
-                                    style: TextStyle(
-                                      fontSize: 22,
-
-                                      fontWeight: FontWeight.bold,
-
-                                      color: textDark,
-                                    ),
+                                    borderRadius: BorderRadius.circular(14),
                                   ),
 
-                                  const SizedBox(height: 3),
+                                  child: const Icon(
+                                    Icons.notifications_none_rounded,
 
-                                  Text(
-                                    notifications.isEmpty
-                                        ? "You're all caught up"
-                                        : "${notifications.length} notification"
-                                              "${notifications.length == 1 ? '' : 's'}",
-
-                                    style: const TextStyle(
-                                      fontSize: 12,
-
-                                      color: textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            if (notifications.isNotEmpty)
-                              TextButton(
-                                onPressed: () {
-                                  clearAllNotifications(popupContext);
-                                },
-
-                                child: const Text(
-                                  "Clear All",
-
-                                  style: TextStyle(
                                     color: primaryPurple,
 
-                                    fontWeight: FontWeight.bold,
+                                    size: 27,
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-                      ),
 
-                      const Divider(height: 1, color: borderColor),
+                                const SizedBox(width: 14),
 
-                      Flexible(
-                        child: notifications.isEmpty
-                            ? _emptyNotificationState()
-                            : ListView.builder(
-                                shrinkWrap: true,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
 
-                                padding: const EdgeInsets.all(16),
+                                    children: [
+                                      const Text(
+                                        "Notifications",
 
-                                itemCount: notifications.length,
+                                        style: TextStyle(
+                                          fontSize: 22,
 
-                                itemBuilder: (context, index) {
-                                  final doc = notifications[index];
+                                          fontWeight: FontWeight.bold,
 
-                                  final data = doc.data();
-
-                                  final String type = (data["type"] ?? "")
-                                      .toString();
-
-                                  final String title =
-                                      (data["title"] ?? "Notification")
-                                          .toString();
-
-                                  final String message =
-                                      (data["message"] ??
-                                              data["description"] ??
-                                              "")
-                                          .toString();
-
-                                  final bool isRead = data["isRead"] == true;
-
-                                  final Timestamp? timestamp =
-                                      data["createdAt"] is Timestamp
-                                      ? data["createdAt"] as Timestamp
-                                      : null;
-
-                                  final DateTime time =
-                                      timestamp?.toDate() ?? DateTime.now();
-
-                                  return Dismissible(
-                                    key: Key(doc.id),
-                                    direction: DismissDirection.horizontal,
-                                    background: Container(
-                                      alignment: Alignment.centerLeft,
-                                      padding: const EdgeInsets.only(left: 20),
-                                      decoration: BoxDecoration(
-                                        color: Colors.red.shade600,
-                                        borderRadius: BorderRadius.circular(16),
+                                          color: textDark,
+                                        ),
                                       ),
-                                      child: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        color: Colors.white,
-                                        size: 24,
+
+                                      const SizedBox(height: 3),
+
+                                      Text(
+                                        notifications.isEmpty
+                                            ? "You're all caught up"
+                                            : "${notifications.length} notification"
+                                                  "${notifications.length == 1 ? '' : 's'}",
+
+                                        style: const TextStyle(
+                                          fontSize: 12,
+
+                                          color: textMuted,
+                                        ),
                                       ),
-                                    ),
-                                    secondaryBackground: Container(
-                                      alignment: Alignment.centerRight,
-                                      padding: const EdgeInsets.only(right: 20),
-                                      decoration: BoxDecoration(
-                                        color: Colors.red.shade600,
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      child: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        color: Colors.white,
-                                        size: 24,
-                                      ),
-                                    ),
-                                    onDismissed: (_) async {
-                                      try {
-                                        await doc.reference.delete();
-                                      } catch (e) {
-                                        debugPrint("Error deleting notification: $e");
-                                      }
+                                    ],
+                                  ),
+                                ),
+
+                                if (notifications.isNotEmpty)
+                                  TextButton(
+                                    onPressed: () {
+                                      clearAllNotifications(popupContext);
                                     },
-                                    child: GestureDetector(
-                                      onTap: () {
-                                        markNotificationAsRead(doc);
-                                      },
-                                      child: notificationCard(
-                                        icon: getNotificationIcon(type),
-                                        title: title,
-                                        message: message,
-                                        time: formatNotificationTime(time),
-                                        isNew: !isRead,
+
+                                    child: const Text(
+                                      "Clear All",
+
+                                      style: TextStyle(
+                                        color: primaryPurple,
+
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
-                                  );
-                                },
-                              ),
+                                  ),
+                              ],
+                            ),
+                          ),
+
+                          const Divider(height: 1, color: borderColor),
+
+                          Flexible(
+                            child: notifications.isEmpty
+                                ? _emptyNotificationState()
+                                : ListView.builder(
+                                    shrinkWrap: true,
+
+                                    padding: const EdgeInsets.all(16),
+
+                                    itemCount: notifications.length,
+
+                                    itemBuilder: (context, index) {
+                                      final doc = notifications[index];
+
+                                      final data = doc.data();
+
+                                      final String type = (data["type"] ?? "")
+                                          .toString();
+
+                                      final String title =
+                                          (data["title"] ?? "Notification")
+                                              .toString();
+
+                                      final String message =
+                                          (data["message"] ??
+                                                  data["description"] ??
+                                                  "")
+                                              .toString();
+
+                                      final bool isRead = data["isRead"] == true;
+
+                                      final Timestamp? timestamp =
+                                          data["createdAt"] is Timestamp
+                                          ? data["createdAt"] as Timestamp
+                                          : null;
+
+                                      final DateTime time =
+                                          timestamp?.toDate() ?? DateTime.now();
+
+                                      return Dismissible(
+                                        key: Key(doc.id),
+                                        direction: DismissDirection.horizontal,
+                                        background: Container(
+                                          alignment: Alignment.centerLeft,
+                                          padding: const EdgeInsets.only(left: 20),
+                                          decoration: BoxDecoration(
+                                            color: Colors.red.shade600,
+                                            borderRadius: BorderRadius.circular(16),
+                                          ),
+                                          child: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          ),
+                                        ),
+                                        secondaryBackground: Container(
+                                          alignment: Alignment.centerRight,
+                                          padding: const EdgeInsets.only(right: 20),
+                                          decoration: BoxDecoration(
+                                            color: Colors.red.shade600,
+                                            borderRadius: BorderRadius.circular(16),
+                                          ),
+                                          child: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          ),
+                                        ),
+                                        onDismissed: (_) async {
+                                          setDialogState(() {
+                                            notifications.removeWhere(
+                                              (n) => n.id == doc.id,
+                                            );
+                                          });
+                                          if (mounted) {
+                                            setState(() {});
+                                          }
+                                          try {
+                                            await doc.reference.delete();
+                                          } catch (e) {
+                                            debugPrint("Error deleting notification: $e");
+                                          }
+                                        },
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            markNotificationAsRead(doc);
+                                          },
+                                          child: notificationCard(
+                                            icon: getNotificationIcon(type),
+                                            title: title,
+                                            message: message,
+                                            time: formatNotificationTime(time),
+                                            isNew: !isRead,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );

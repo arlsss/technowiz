@@ -291,6 +291,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         "isRead": false,
       });
 
+      await AuthNavPersistence.clearSession();
+      await FirebaseAuth.instance.signOut();
       await AuthNavPersistence.saveUnauthPage('login');
       if (!mounted) return;
 
@@ -431,8 +433,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
       String role = selectedRole;
 
       if (userDoc.exists) {
-        // User already registered: retain existing role
+        // User already registered: check block status first, then retain existing role
         final Map<String, dynamic> userData = userDoc.data() ?? {};
+        final String existingStatus =
+            (userData['status'] ?? '').toString().trim().toLowerCase();
+        if (userData['isBlocked'] == true || existingStatus == 'blocked') {
+          await AuthNavPersistence.clearSession();
+          await FirebaseAuth.instance.signOut();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Your account has been blocked by the Admin. Please contact support.',
+                ),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+          return;
+        }
         role = userData["role"]?.toString() ?? selectedRole;
 
         final dynamic existingLoginCount = userData["loginCount"];
@@ -1274,7 +1293,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       InkWell(
                         onTap: () async {
                           await AuthNavPersistence.saveUnauthPage('login');
-                          if (!context.mounted) return;
+                          if (!mounted) return;
                           if (Navigator.canPop(context)) {
                             Navigator.pop(context);
                           } else {

@@ -364,6 +364,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       await FirebaseFirestore.instance.collection('users').doc(uid).update({
         'isBlocked': willBlock,
         'status': willBlock ? 'blocked' : 'Offline',
+        if (willBlock) 'isOnline': false,
         'blockedAt': willBlock ? FieldValue.serverTimestamp() : null,
       });
 
@@ -575,7 +576,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
               .collection('users')
               .doc(uid)
               .snapshots(),
-          builder: (context, snapshot) {
+          builder: (streamContext, snapshot) {
             final data = snapshot.hasData && snapshot.data!.exists
                 ? (snapshot.data!.data() ?? initialData)
                 : initialData;

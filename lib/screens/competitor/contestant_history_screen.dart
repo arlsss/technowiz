@@ -758,7 +758,7 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
         borderRadius: BorderRadius.circular(20),
         onTap: () async {
           await CompetitorNavPersistence.savePage('my_score', quizCode: code);
-          if (!context.mounted) return;
+          if (!mounted) return;
           await Navigator.push(
             context,
             MaterialPageRoute(

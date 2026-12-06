@@ -1022,6 +1022,14 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
     final bool isMultipleChoice =
         questionType.toLowerCase() == 'multiple choice';
 
+    final bool hasChoiceOptions =
+        isMultipleChoice ||
+        (questionType.toLowerCase().contains('fill') &&
+            (optionA.isNotEmpty ||
+                optionB.isNotEmpty ||
+                optionC.isNotEmpty ||
+                optionD.isNotEmpty));
+
     final List<String> acceptedAnswers = _extractAcceptedAnswers(data);
 
     return Container(
@@ -1119,7 +1127,7 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                 onSelected: (value) async {
                   if (value == 'edit') {
                     await AdminNavPersistence.savePage('edit_question', editQuestionId: doc.id);
-                    if (!mounted) return;
+                    if (!context.mounted) return;
                     await Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -1186,7 +1194,7 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
 
           // ANSWERS
           // --------------------------------------------------------
-          if (isMultipleChoice) ...[
+          if (hasChoiceOptions) ...[
             optionTile(
               label: 'A',
 
@@ -1338,7 +1346,7 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                     ),
             ),
 
-          if (isMultipleChoice) ...[
+          if (hasChoiceOptions) ...[
             const SizedBox(height: 12),
 
             // --------------------------------------------------------

@@ -38,6 +38,7 @@ class _ContestantOverallTallyScreenState
 
   String get _currentUid => FirebaseAuth.instance.currentUser?.uid ?? '';
   bool _isCurrentTieParticipant = false;
+  bool _hasAutoNavigated = false;
 
   @override
   void initState() {
@@ -260,13 +261,32 @@ class _ContestantOverallTallyScreenState
                             false));
                 final rawTieUids = sessionData['tieBreakerContestantUids'];
                 final List<String> tieBreakerContestantUids = rawTieUids is List
-                    ? rawTieUids.map((e) => e.toString()).toList()
+                    ? rawTieUids.map((e) => e.toString().trim()).toList()
                     : <String>[];
-                final bool isTiedContestant = tieBreakerContestantUids.contains(
-                  _currentUid,
-                );
+                final rawActiveTieUids =
+                    sessionData['tieBreakerLiveActiveUids'] ??
+                    sessionData['tieBreakerActiveUids'];
+                final List<String>? activeTieUids = rawActiveTieUids is List
+                    ? rawActiveTieUids.map((e) => e.toString().trim()).toList()
+                    : null;
+                final Set<String> resolvedTieUids = <String>{
+                  if (sessionData['tieBreakerResolvedRanks'] is Map)
+                    ...(sessionData['tieBreakerResolvedRanks'] as Map)
+                        .keys
+                        .map((e) => e.toString().trim()),
+                  if (sessionData['tieBreakerLiveResolvedRanks'] is Map)
+                    ...(sessionData['tieBreakerLiveResolvedRanks'] as Map)
+                        .keys
+                        .map((e) => e.toString().trim()),
+                };
+                final bool isTiedContestant =
+                    _currentUid.isNotEmpty &&
+                    !resolvedTieUids.contains(_currentUid) &&
+                    (activeTieUids != null
+                        ? activeTieUids.contains(_currentUid)
+                        : tieBreakerContestantUids.contains(_currentUid));
                 _isCurrentTieParticipant =
-                    isTiedContestant && isTieBreakerActive;
+                    isTiedContestant && isTieBreakerActive && !isTieBreakerEnded;
 
                 final bool isTieBreakerInProgress =
                     isTieBreakerActive &&
@@ -290,14 +310,15 @@ class _ContestantOverallTallyScreenState
                     : <String>[];
 
                 // If Quiz Master publishes winners, immediately return to Quiz Screen to reveal the Trophy & Celebration!
-                if (publishedWinners) {
+                if (publishedWinners && !_hasAutoNavigated) {
+                  _hasAutoNavigated = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) async {
                     await CompetitorNavPersistence.savePage(
                       'quiz_screen',
                       quizCode: widget.quizCode,
                     );
                     if (context.mounted) {
-                      if (Navigator.of(context).canPop()) {
+                      if (!widget.fromDashboard && Navigator.of(context).canPop()) {
                         Navigator.of(context).pop();
                       } else {
                         Navigator.of(context).pushReplacement(
@@ -311,11 +332,14 @@ class _ContestantOverallTallyScreenState
                   });
                 }
 
-                if (!widget.fromTieBreakerEnd &&
+                if (!publishedWinners &&
+                    !_hasAutoNavigated &&
+                    !widget.fromTieBreakerEnd &&
                     !widget.fromDashboard &&
                     isTieBreakerActive &&
                     !isTieBreakerEnded &&
                     isTiedContestant) {
+                  _hasAutoNavigated = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) async {
                     await CompetitorNavPersistence.savePage(
                       'quiz_screen',
@@ -492,12 +516,7 @@ class _ContestantOverallTallyScreenState
                               if (keyStr.startsWith('tb_')) {
                                 final val = _extractNumber(v);
                                 if (val > 0) {
-                                  final m = RegExp(
-                                    r'q(\d+)$',
-                                  ).firstMatch(keyStr);
-                                  scoredTbKeys.add(
-                                    m != null ? 'tb_q${m.group(1)}' : keyStr,
-                                  );
+                                  scoredTbKeys.add(keyStr);
                                 }
                               }
                             });

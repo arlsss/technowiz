@@ -425,6 +425,18 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
               );
             }
 
+              final tiedUids = widget.isTieBreaker
+                  ? ((widget.tiedContestantUids != null &&
+                            widget.tiedContestantUids!.isNotEmpty)
+                        ? widget.tiedContestantUids!
+                        : (_resolvedTiedUids ?? const <String>[]))
+                  : const <String>[];
+              if (widget.isTieBreaker && tiedUids.isEmpty) {
+                return const Center(
+                  child: CircularProgressIndicator(color: _primaryBlue),
+                );
+              }
+
             // Makit-an ang tanang contestant nga naka-apil sa quiz:
             // - Dili makita ang na-eliminate (eliminated)
             // - Makita ang tanang maka-proceed o approved nga mga contestant
@@ -433,13 +445,7 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
               final uid = (data['uid'] ?? doc.id).toString();
 
               if (widget.isTieBreaker) {
-                final tiedUids = (widget.tiedContestantUids != null &&
-                        widget.tiedContestantUids!.isNotEmpty)
-                    ? widget.tiedContestantUids!
-                    : (_resolvedTiedUids ?? const <String>[]);
-                if (tiedUids.isNotEmpty) {
-                  return tiedUids.contains(uid) || tiedUids.contains(doc.id);
-                }
+                return tiedUids.contains(uid) || tiedUids.contains(doc.id);
               }
 
               final status =
@@ -714,6 +720,7 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
                                 }
                               } catch (e) {
                                 debugPrint('Error starting quiz: $e');
+                              } finally {
                                 if (mounted) {
                                   setState(() {
                                     _isStarting = false;

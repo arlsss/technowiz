@@ -217,9 +217,9 @@ class _ManageQuizScreenState extends State<ManageQuizScreen> {
 
     final status = data['status']?.toString() ?? 'waiting';
 
-    final currentQuestion = (data['currentQuestion'] ?? 0) as int;
+    final currentQuestion = (data['currentQuestion'] as num?)?.toInt() ?? 0;
 
-    final currentLevel = (data['currentLevel'] ?? 1) as int;
+    final currentLevel = (data['currentLevel'] as num?)?.toInt() ?? 1;
 
     final statusColor = getStatusColor(status);
 

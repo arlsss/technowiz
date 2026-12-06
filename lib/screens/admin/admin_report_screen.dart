@@ -1168,9 +1168,14 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   Future<void> _printAllTopThreeCertificates({
     required List<ReportContestant> contestants,
     required String quizTitle,
+    String? quizDate,
   }) async {
     if (contestants.isEmpty) return;
     final pdf = pw.Document();
+    final effectiveDate =
+        (quizDate != null && quizDate.trim().isNotEmpty && quizDate != 'N/A')
+            ? quizDate.trim()
+            : _dateText();
 
     final topContestants = contestants.take(3).toList();
     for (var index = 0; index < topContestants.length; index++) {
@@ -1179,7 +1184,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       await _printCertificate(
         contestantName: displayName,
         quizTitle: quizTitle,
-        rank: index + 1,
+        rank: c.canonicalRank ?? (index + 1),
         teamName: c.teamName,
         members: c.members,
         school: c.school,
@@ -1188,7 +1193,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         level2Score: c.level2Score,
         level3Score: c.level3Score,
         quizCode: selectedQuizCode ?? '',
-        quizDate: _dateText(),
+        quizDate: effectiveDate,
         eliminated: c.isEliminated,
         document: pdf,
         printAfter: false,
@@ -2267,10 +2272,20 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
         .trim();
 
     // 1. Join Requests
+    const excludedStatuses = {
+      'pending',
+      'declined',
+      'rejected',
+      'denied',
+      'left',
+      'cancelled',
+      'canceled',
+      'removed',
+    };
     for (final doc in requestDocs) {
       final d = doc.data();
-      final status = (d['status'] ?? '').toString().toLowerCase();
-      if (status == 'rejected' || status == 'denied') continue;
+      final status = (d['status'] ?? '').toString().trim().toLowerCase();
+      if (excludedStatuses.contains(status) || d['leftQuiz'] == true) continue;
 
       final name =
           (d['displayName'] ?? d['name'] ?? d['fullName'] ?? 'Contestant')
@@ -2788,7 +2803,10 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                 );
               }
 
-              final allQuizzes = sessionSnap.data?.docs ?? [];
+              final allQuizzes = (sessionSnap.data?.docs ?? []).where((doc) {
+                final d = doc.data();
+                return d['deleted'] != true && d['isDeleted'] != true;
+              }).toList();
 
               // Filter quizzes
               final filteredQuizzes = allQuizzes.where((doc) {
@@ -2992,6 +3010,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isNarrow = constraints.maxWidth < 480;
+          final dropdownQuizzes = filteredQuizzes.isNotEmpty
+              ? filteredQuizzes
+              : allQuizzes;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3024,17 +3045,20 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
               // Search & Dropdown (Responsive: Stack on mobile, side-by-side on wide screens)
               if (isNarrow) ...[
                 _buildQuizSearchField(),
-                if (allQuizzes.isNotEmpty) ...[
+                if (dropdownQuizzes.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  _buildQuizDropdownField(allQuizzes, isFullWidth: true),
+                  _buildQuizDropdownField(dropdownQuizzes, isFullWidth: true),
                 ],
               ] else ...[
                 Row(
                   children: [
                     Expanded(child: _buildQuizSearchField()),
                     const SizedBox(width: 8),
-                    if (allQuizzes.isNotEmpty)
-                      _buildQuizDropdownField(allQuizzes, isFullWidth: false),
+                    if (dropdownQuizzes.isNotEmpty)
+                      _buildQuizDropdownField(
+                        dropdownQuizzes,
+                        isFullWidth: false,
+                      ),
                   ],
                 ),
               ],
@@ -3356,6 +3380,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   onPressed: () => _printAllTopThreeCertificates(
                     contestants: contestants,
                     quizTitle: quizTitle,
+                    quizDate: date,
                   ),
                   icon: const Icon(Icons.workspace_premium_rounded, size: 16),
                   label: const Text('Print Certificates'),

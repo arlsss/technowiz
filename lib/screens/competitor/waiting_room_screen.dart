@@ -1368,14 +1368,33 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
               : const [];
           final rawTieUids = quizData['tieBreakerContestantUids'];
           final List<String> tieBreakerUids = rawTieUids is List
-              ? rawTieUids.map((e) => e.toString()).toList()
+              ? rawTieUids.map((e) => e.toString().trim()).toList()
               : const [];
+          final rawActiveTieUids =
+              quizData['tieBreakerLiveActiveUids'] ??
+              quizData['tieBreakerActiveUids'];
+          final List<String>? activeTieUids = rawActiveTieUids is List
+              ? rawActiveTieUids.map((e) => e.toString().trim()).toList()
+              : null;
+          final Set<String> resolvedTieUids = <String>{
+            if (quizData['tieBreakerResolvedRanks'] is Map)
+              ...(quizData['tieBreakerResolvedRanks'] as Map)
+                  .keys
+                  .map((e) => e.toString().trim()),
+            if (quizData['tieBreakerLiveResolvedRanks'] is Map)
+              ...(quizData['tieBreakerLiveResolvedRanks'] as Map)
+                  .keys
+                  .map((e) => e.toString().trim()),
+          };
           final String currentUid =
               FirebaseAuth.instance.currentUser?.uid ?? '';
           final bool isMyTieBreaker =
               isTieBreakerOngoing &&
               currentUid.isNotEmpty &&
-              tieBreakerUids.contains(currentUid);
+              !resolvedTieUids.contains(currentUid) &&
+              (activeTieUids != null
+                  ? activeTieUids.contains(currentUid)
+                  : tieBreakerUids.contains(currentUid));
 
           // If the Quiz Master clicked PUBLISH WINNERS while this contestant is
           // in the Waiting Room, immediately open QuizScreen so Rank 1-5 see

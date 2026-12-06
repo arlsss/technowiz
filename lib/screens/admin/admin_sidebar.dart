@@ -388,6 +388,7 @@ Future<void> _performLogout(BuildContext context) async {
 
   // 4. Perform session cleanup & Firebase sign out concurrently
   try {
+    await AuthNavPersistence.clearSession();
     await AdminNavPersistence.clear();
     await LoginScreen.clearSavedCredentials();
     await FirebaseAuth.instance.signOut();

@@ -14,7 +14,7 @@ class MyResultScreen extends StatefulWidget {
 class _MyResultScreenState extends State<MyResultScreen> {
   bool _showRanking = false;
 
-  String get _uid => FirebaseAuth.instance.currentUser!.uid;
+  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
 
   DocumentReference<Map<String, dynamic>> get _session => FirebaseFirestore
       .instance

@@ -7,6 +7,7 @@ import 'technowiz_theme.dart';
 import 'quiz_history_score_screen.dart';
 import 'quiz_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 
 class MyScoreScreen extends StatefulWidget {
   final String quizCode;
@@ -173,19 +174,74 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                                 '',
                           ) ??
                           0;
-                      liveRank = data['rank'];
+                      final rawRank =
+                          data['finalRank'] ?? data['rank'] ?? data['currentRank'];
+                      liveRank = rawRank is num
+                          ? rawRank.toInt()
+                          : int.tryParse(rawRank?.toString() ?? '');
                     }
 
-                    final sortedScores = scores.toList()
-                      ..sort(
-                        (a, b) => _extractEffectiveScore(b.data()).compareTo(
-                          _extractEffectiveScore(a.data()),
-                        ),
+                    final officialRanks = CanonicalRankingService.parseOfficialRanks(
+                      sessionData['officialFinalRanks'] ??
+                          sessionData['officialRanks'],
+                    );
+                    if (uid != null && officialRanks.containsKey(uid)) {
+                      liveRank = officialRanks[uid];
+                    } else if (liveRank == null && uid != null) {
+                      final sessionHistories =
+                          CanonicalRankingService.parseSessionHistories(
+                        sessionData['tieBreakerHistories'],
                       );
-
-                    if (liveRank == null && uid != null) {
-                      final index = sortedScores.indexWhere((d) => d.id == uid);
-                      if (index != -1) liveRank = index + 1;
+                      final sharedBrackets =
+                          CanonicalRankingService.parseSharedBrackets(
+                        sessionData['sharedTieBrackets'],
+                      );
+                      final inputs = scores.map((d) {
+                        final sd = d.data();
+                        final tbPts = int.tryParse(
+                              (sd['tieBreakerScore'] ??
+                                          sd['tie_breaker_score'])
+                                      ?.toString() ??
+                                  '',
+                            ) ??
+                            0;
+                        final totalPts = _extractEffectiveScore(sd);
+                        final explicitReg =
+                            int.tryParse(sd['regularScore']?.toString() ?? '');
+                        final regPts = explicitReg ??
+                            (totalPts - tbPts).clamp(0, totalPts);
+                        return CanonicalRankInput(
+                          uid: d.id,
+                          name: CanonicalRankingService.resolveDisplayName(
+                            uid: d.id,
+                            scoreData: sd,
+                          ),
+                          regularScore: regPts,
+                          tieBreakerScore: tbPts,
+                          tieBreakerHistory: sessionHistories[d.id] ??
+                              CanonicalRankingService.parseHistory(
+                                sd['tieBreakerHistory'],
+                                fallbackTieBreakerScore: tbPts,
+                                fallbackWonTieBreaker:
+                                    sd['tieBreakerWon'] == true,
+                              ),
+                          tieBreakerManualAward:
+                              sd['tieBreakerManualAward'] == true,
+                          isEliminated:
+                              sd['eliminated'] == true ||
+                              sd['isEliminated'] == true ||
+                              sd['status']?.toString().toLowerCase() ==
+                                  'eliminated',
+                        );
+                      }).toList();
+                      final ranked = CanonicalRankingService.computeRankings(
+                        inputs,
+                        sharedTieBrackets: sharedBrackets,
+                      );
+                      liveRank = ranked
+                          .where((r) => r.uid == uid)
+                          .map((r) => r.rank)
+                          .firstOrNull;
                     }
 
                     final rankStyle = TechRankStyle.forRank(liveRank);

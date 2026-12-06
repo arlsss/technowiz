@@ -206,6 +206,7 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
       },
     );
 
+    if (!mounted) return;
     if (picked != null) {
       setState(() {
         selectedDate = picked;
@@ -236,6 +237,7 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
       },
     );
 
+    if (!mounted) return;
     if (picked != null) {
       setState(() {
         selectedStartTime = picked;
@@ -284,6 +286,7 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
       },
     );
 
+    if (!mounted) return;
     if (picked != null) {
       setState(() {
         selectedEndTime = picked;
@@ -611,9 +614,28 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
       'summary',
       'finalScores',
       'submittedAnswers',
+      'isStarted',
+      'quizStarted',
+      'levelStartedAt',
+      'endedLevel',
+      'levelEndedAt',
+      'answerRevealed',
+      'manuallyPaused',
+      'questionStartedAt',
+      'questionEndsAt',
+      'countdownEndsAt',
+      'officialFinalRanks',
+      'officialRanks',
+      'sharedTieBrackets',
+      'publishedWinners',
+      'publishedTally',
+      'deleted',
+      'isDeleted',
+      'usedTieBreakerQuestionIds',
     ]) {
       copiedData.remove(key);
     }
+    copiedData.removeWhere((key, _) => key.startsWith('tieBreaker'));
 
     copiedData.addAll({
       'title': titleController.text.trim(),

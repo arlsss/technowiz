@@ -128,6 +128,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
       String role = '';
       bool confirmedMissingDoc = false;
+      bool isBlockedAccount = false;
 
       try {
         final doc = await FirebaseFirestore.instance
@@ -138,6 +139,11 @@ class _SplashScreenState extends State<SplashScreen> {
 
         if (doc.exists) {
           final data = doc.data() ?? {};
+          final String status =
+              (data['status'] ?? '').toString().trim().toLowerCase();
+          if (data['isBlocked'] == true || status == 'blocked') {
+            isBlockedAccount = true;
+          }
           final String rawRole = data['role']?.toString().trim() ?? '';
           role = rawRole.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
         } else if (!doc.metadata.isFromCache) {
@@ -152,20 +158,29 @@ class _SplashScreenState extends State<SplashScreen> {
               .get(const GetOptions(source: Source.cache));
           if (cacheDoc.exists) {
             final data = cacheDoc.data() ?? {};
+            final String status =
+                (data['status'] ?? '').toString().trim().toLowerCase();
+            if (data['isBlocked'] == true || status == 'blocked') {
+              isBlockedAccount = true;
+            }
             final String rawRole = data['role']?.toString().trim() ?? '';
             role = rawRole.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
           }
         } catch (_) {}
       }
 
-      if (role.isEmpty && !confirmedMissingDoc) {
+      if (role.isEmpty && !confirmedMissingDoc && !isBlockedAccount) {
         role = (await AuthNavPersistence.getRole(forUid: user.uid)) ?? '';
       }
 
       debugPrint('🔥 RESOLVED ROLE: $role');
 
-      if (confirmedMissingDoc) {
-        debugPrint('❌ USER DOCUMENT NOT FOUND ON SERVER');
+      if (confirmedMissingDoc || isBlockedAccount) {
+        debugPrint(
+          isBlockedAccount
+              ? '❌ BLOCKED ACCOUNT → SIGNING OUT TO LOGIN'
+              : '❌ USER DOCUMENT NOT FOUND ON SERVER',
+        );
         await AuthNavPersistence.clearSession();
         await FirebaseAuth.instance.signOut();
         navigateAction = _goToLogin;

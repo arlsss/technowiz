@@ -278,6 +278,67 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
     return false;
   }
 
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+      _loadSessionQuestions() async {
+    final sessionRef = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .doc(quizCode);
+    final sessionSnap = await sessionRef.get();
+    final sessionData = sessionSnap.data() ?? const <String, dynamic>{};
+    final qSnap = await sessionRef.collection('questions').get();
+    final docs = List<QueryDocumentSnapshot<Map<String, dynamic>>>.from(
+      qSnap.docs,
+    );
+
+    final orderMap = <String, int>{};
+    final rawLevelQuestions = sessionData['levelQuestions'];
+    if (rawLevelQuestions is Map) {
+      final levelKeys = rawLevelQuestions.keys.toList()
+        ..sort((a, b) {
+          final la = int.tryParse(a.toString().replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          final lb = int.tryParse(b.toString().replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          return la.compareTo(lb);
+        });
+      int pos = 0;
+      for (final lk in levelKeys) {
+        final rawList = rawLevelQuestions[lk];
+        if (rawList is List) {
+          for (final id in rawList) {
+            orderMap[id.toString()] = pos++;
+          }
+        }
+      }
+    }
+
+    int parseLevel(Map<String, dynamic> d) {
+      final raw = d['sessionLevel'] ?? d['level'] ?? d['levelNumber'] ?? 1;
+      if (raw is num) return raw.toInt();
+      return int.tryParse(raw.toString().replaceAll(RegExp(r'[^0-9]'), '')) ?? 1;
+    }
+
+    int parseOrder(Map<String, dynamic> d) {
+      final raw = d['orderIndex'] ?? d['questionOrder'] ?? d['questionNumber'] ?? 0;
+      if (raw is num) return raw.toInt();
+      return int.tryParse(raw.toString()) ?? 0;
+    }
+
+    docs.sort((a, b) {
+      final ia = orderMap[a.id];
+      final ib = orderMap[b.id];
+      if (ia != null && ib != null) return ia.compareTo(ib);
+      if (ia != null) return -1;
+      if (ib != null) return 1;
+      final da = a.data();
+      final db = b.data();
+      final lc = parseLevel(da).compareTo(parseLevel(db));
+      if (lc != 0) return lc;
+      final oc = parseOrder(da).compareTo(parseOrder(db));
+      if (oc != 0) return oc;
+      return a.id.compareTo(b.id);
+    });
+    return docs;
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -297,8 +358,8 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
           onBack: _handleBack,
         ),
       body: QuizMasterCircuitBackground(
-        child: FutureBuilder<QuerySnapshot>(
-          future: FirebaseFirestore.instance.collection('questions').get(),
+        child: FutureBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+          future: _loadSessionQuestions(),
           builder: (context, questionSnapshot) {
             // =====================================================
             // LOADING QUESTIONS
@@ -327,7 +388,7 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
             return const Center(child: Text("No question data found"));
           }
 
-          final questions = questionSnapshot.data!.docs;
+          final questions = questionSnapshot.data!;
 
           if (questions.isEmpty) {
             return const Center(
@@ -610,8 +671,7 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
                             ) {
                               final question = questions[questionNumber];
 
-                              final questionData =
-                                  question.data() as Map<String, dynamic>;
+                              final questionData = question.data();
 
                               final String questionText =
                                   questionData['question']?.toString() ?? '';
@@ -645,7 +705,11 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
 
                               final bool isCorrect =
                                   hasAnswer &&
-                                  isAnswerCorrect(questionData, selectedAnswer);
+                                  (submittedData['correct'] == true ||
+                                      isAnswerCorrect(
+                                        questionData,
+                                        selectedAnswer,
+                                      ));
 
                               // =================================
                               // DISPLAY CORRECT ANSWER
@@ -900,18 +964,14 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
         continue;
       }
 
-      final String selected = answer['selectedAnswer']?.toString() ?? '';
-
-      // ========================================================
-      // IMPORTANT:
-      // DON'T JUST USE:
-      //
-      // selected == correctAnswer
-      //
-      // Instead, use the accepted-answer checker.
-      // ========================================================
-
-      final bool isCorrect = isAnswerCorrect(question, selected);
+      final respData = answer.data();
+      final String selected = respData?['selectedAnswer']?.toString() ?? '';
+      final String contestStatus =
+          (respData?['contestStatus'] ?? '').toString().toLowerCase().trim();
+      final bool isCorrect =
+          respData?['isCorrect'] == true ||
+          contestStatus == 'approved' ||
+          isAnswerCorrect(question, selected);
 
       final String correctAnswer = question['correctAnswer']?.toString() ?? '';
 

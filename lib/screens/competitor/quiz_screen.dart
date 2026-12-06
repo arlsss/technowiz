@@ -153,6 +153,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   List<QueryDocumentSnapshot> _sortedSessionQuestions = const [];
   Map<String, dynamic> _latestQuizData = const {};
   bool _loadingSessionQuestions = false;
+  bool _hasLoadedSessionQuestions = false;
+  int _rawSessionQuestionCount = 0;
+  String _loadedQuestionIdsKey = '';
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
   _sessionDeletionSubscription;
@@ -226,6 +229,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void _loadSessionQuestions() {
     if (_loadingSessionQuestions) return;
     _loadingSessionQuestions = true;
+    final rawQIds = _latestQuizData['questionIds'];
+    final idsSnapshotKey = rawQIds is List
+        ? rawQIds.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).join(',')
+        : '';
+
     FirebaseFirestore.instance
         .collection('quiz_sessions')
         .doc(widget.quizCode)
@@ -245,6 +253,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             .get()
           ..then((snapshot) {
             _loadingSessionQuestions = false;
+            _hasLoadedSessionQuestions = true;
+            _rawSessionQuestionCount = snapshot.docs.length;
+            _loadedQuestionIdsKey = idsSnapshotKey;
             final sorted = sortSessionQuestions(snapshot.docs);
             if (!mounted) return;
             setState(() {
@@ -1390,9 +1401,19 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     final type = question['questionType']?.toString().trim();
 
     if (type != null && type.isNotEmpty) {
-      if (type.toLowerCase() == 'true/false' ||
-          type.toLowerCase() == 'true or false') {
+      final lower = type.toLowerCase();
+      if (lower == 'true/false' || lower == 'true or false') {
         return "True or False";
+      }
+      if (lower.contains('identif')) return "Identification";
+      if (lower.contains('enum')) return "Enumeration";
+      if (lower == 'multiple choice' || lower == 'mcq') {
+        return "Multiple Choice";
+      }
+      if (lower.contains('fill in the blank') ||
+          lower.contains('fill-in-the-blank') ||
+          lower.contains('fill blank')) {
+        return "Fill in the Blank";
       }
       return type;
     }
@@ -2747,6 +2768,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         questionForEval.putIfAbsent('id', () => qDoc.id);
         questionForEval.putIfAbsent('questionId', () => qDoc.id);
       }
+      if (questionForEval != null) {
+        currentQuestionData ??= questionForEval;
+        currentQuestionDocId ??=
+            qDoc?.id ?? questionForEval['questionId']?.toString();
+        currentQuestionType = getQuestionType(questionForEval);
+        currentCorrectAnswer = getCorrectAnswer(questionForEval);
+      }
 
       if (questionForEval != null && savedAnswer.trim().isNotEmpty) {
         final bool shouldBeCorrect = isAnswerCorrect(
@@ -3072,7 +3100,16 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       // USE THE CURRENT ADMIN-ASSIGNED SESSION QUESTION
       // ======================================================
 
-      final qDoc =
+      QueryDocumentSnapshot? qDoc;
+      if (currentQuestionDocId != null && currentQuestionDocId!.isNotEmpty) {
+        for (final doc in _sortedSessionQuestions) {
+          if (doc.id == currentQuestionDocId) {
+            qDoc = doc;
+            break;
+          }
+        }
+      }
+      qDoc ??=
           (questionIndex >= 0 && questionIndex < _sortedSessionQuestions.length)
           ? _sortedSessionQuestions[questionIndex]
           : null;
@@ -3082,8 +3119,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 ? Map<String, dynamic>.from(currentQuestionData!)
                 : null);
       if (question != null && qDoc != null) {
-        question.putIfAbsent('id', () => qDoc.id);
-        question.putIfAbsent('questionId', () => qDoc.id);
+        final resolvedDoc = qDoc;
+        question.putIfAbsent('id', () => resolvedDoc.id);
+        question.putIfAbsent('questionId', () => resolvedDoc.id);
       }
 
       if (question == null || questionIndex < 0) {
@@ -4152,10 +4190,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                         if (keyStr.startsWith('tb_')) {
                           final val = int.tryParse(v.toString()) ?? 0;
                           if (val > 0) {
-                            final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
-                            scoredTbKeys.add(
-                              m != null ? 'tb_q${m.group(1)}' : keyStr,
-                            );
+                            scoredTbKeys.add(keyStr);
                           }
                         }
                       });
@@ -6782,7 +6817,17 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     });
 
     try {
-      final question = currentQuestionData;
+      Map<String, dynamic>? question = currentQuestionData;
+      if (question == null &&
+          questionIndex >= 0 &&
+          questionIndex < _sortedSessionQuestions.length) {
+        final fallbackDoc = _sortedSessionQuestions[questionIndex];
+        question = Map<String, dynamic>.from(fallbackDoc.data() as Map);
+        question.putIfAbsent('id', () => fallbackDoc.id);
+        question.putIfAbsent('questionId', () => fallbackDoc.id);
+        currentQuestionData = question;
+        currentQuestionDocId ??= fallbackDoc.id;
+      }
 
       if (question == null || questionIndex != previousQuestion) {
         throw Exception("Current session question is not available.");
@@ -7093,72 +7138,28 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     });
 
     try {
-      bool shouldAwardPoints = false;
-
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final requestSnapshot = await transaction.get(requestRef);
-
-        final responseSnapshot = await transaction.get(responseRef);
-
-        if (!requestSnapshot.exists || !responseSnapshot.exists) {
-          return;
-        }
-
-        final requestData = requestSnapshot.data();
-
-        final responseData = responseSnapshot.data();
-
-        if (requestData == null || responseData == null) {
-          return;
-        }
-
-        final requestStatus = requestData['status']?.toString().toLowerCase();
-
-        if (requestStatus != "approved") {
-          return;
-        }
-
-        final alreadyCorrect = responseData['isCorrect'] == true;
-
-        final alreadyApplied = requestData['scoreApplied'] == true;
-
-        if (alreadyCorrect) {
-          if (!alreadyApplied) {
-            transaction.update(requestRef, {
-              'scoreApplied': true,
-              'updatedAt': FieldValue.serverTimestamp(),
-            });
+      // Quiz Control already updates scores/{uid}, responses/{respDocId}, and
+      // contest_requests/{requestId} server-side when approving a contest.
+      // Contestants must not attempt client-side updates on contest_requests
+      // (which Firestore security rules deny). Simply sync the latest score
+      // and reflect the approved state cleanly.
+      try {
+        final respSnap = await responseRef.get();
+        final reqSnap = await requestRef.get();
+        final reqStatus =
+            reqSnap.data()?['status']?.toString().toLowerCase() ?? '';
+        final respApproved =
+            respSnap.data()?['isCorrect'] == true ||
+            respSnap.data()?['contestStatus']?.toString().toLowerCase() ==
+                'approved';
+        if (reqStatus != 'approved' && !respApproved) {
+          if (mounted) {
+            setState(() => contestProcessingApproval = false);
           }
-
           return;
         }
+      } catch (_) {}
 
-        transaction.update(responseRef, {
-          'isCorrect': true,
-          'answerStatus': 'correct',
-          'contestStatus': 'approved',
-          'points': points,
-          'contestApprovedAt': FieldValue.serverTimestamp(),
-        });
-
-        transaction.update(requestRef, {
-          'scoreApplied': true,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-
-        shouldAwardPoints = true;
-      });
-
-      if (shouldAwardPoints) {
-        await updateScore(
-          uid,
-          points,
-          questionNumber,
-          level: isTieBreakerActive ? 0 : contestLevel,
-        );
-      }
-
-      // Ensure local currentScore is immediately synced from the scores collection
       try {
         final scoreSnap = await _sessionRef.collection('scores').doc(uid).get();
         if (scoreSnap.exists && scoreSnap.data() != null) {
@@ -7170,8 +7171,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           if (s > currentScore && mounted) {
             setState(() => currentScore = s);
           }
+        } else if (mounted) {
+          setState(() => currentScore += points);
         }
       } catch (_) {}
+
+      await updateLiveRank();
 
       if (mounted) {
         setState(() {
@@ -10543,11 +10548,21 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           final expectedQuestionCount = rawQuestionIds is List
               ? rawQuestionIds.length
               : 0;
-          if (!_loadingSessionQuestions &&
-              (_sortedSessionQuestions.isEmpty ||
-                  (expectedQuestionCount > 0 &&
-                      _sortedSessionQuestions.length !=
-                          expectedQuestionCount))) {
+          final questionIdsKey = rawQuestionIds is List
+              ? rawQuestionIds
+                  .map((e) => e.toString().trim())
+                  .where((s) => s.isNotEmpty)
+                  .join(',')
+              : '';
+          final needsReload = !_hasLoadedSessionQuestions ||
+              (_rawSessionQuestionCount == 0 && expectedQuestionCount > 0) ||
+              (expectedQuestionCount > 0 &&
+                  _rawSessionQuestionCount != expectedQuestionCount &&
+                  _loadedQuestionIdsKey != questionIdsKey) ||
+              (questionIdsKey.isNotEmpty &&
+                  _loadedQuestionIdsKey.isNotEmpty &&
+                  _loadedQuestionIdsKey != questionIdsKey);
+          if (!_loadingSessionQuestions && needsReload) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _loadSessionQuestions();
             });
@@ -10584,7 +10599,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
           if (isTieBreakerEnded) {
             _tieBreakerNextQuestionConfirmed = false;
-            if (isTiedContestant) {
+            if (isTiedContestant && currentQuestionData != null) {
               answered = true;
               resultRevealed = true;
             }
@@ -10632,11 +10647,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             }
             if (!_refreshedQuestionsForTieBreaker) {
               _refreshedQuestionsForTieBreaker = true;
-              _questionsFuture = FirebaseFirestore.instance
-                  .collection('quiz_sessions')
-                  .doc(widget.quizCode)
-                  .collection('questions')
-                  .get();
+              _hasLoadedSessionQuestions = false;
+              _loadSessionQuestions();
             }
 
             if (!isTiedContestant) {
@@ -10699,7 +10711,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
             if (!countdownActive &&
                 status != 'countdown' &&
-                status != 'active') {
+                status != 'active' &&
+                status != 'paused' &&
+                quizData['manuallyPaused'] != true) {
               if (!isInviteConfirmed) {
                 return _buildTieBreakerInvitationScreen(
                   context,
@@ -11648,6 +11662,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 );
               }
 
+              _hasLoadedSessionQuestions = true;
+              _rawSessionQuestionCount = questionSnapshot.data!.docs.length;
               final questions = sortSessionQuestions(
                 questionSnapshot.data!.docs,
               );
@@ -11734,7 +11750,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               final rawQuestionText =
                   questionData['question']?.toString() ?? '';
               final displayQuestionText = rawQuestionText.replaceFirst(
-                RegExp(r'^\\s*QUESTION\\s+\\d+', caseSensitive: false),
+                RegExp(r'^\s*QUESTION\s+\d+', caseSensitive: false),
                 'QUESTION $levelQuestionNumber',
               );
 
@@ -12133,7 +12149,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                             ? answerInputController.text.trim()
                                             : selectedAnswer!;
 
-                                        saveAnswer(currentQuestion, answer);
+                                        saveAnswer(displayQuestionIndex, answer);
                                       },
                                 customBorder: const CircleBorder(),
                                 child: Container(
@@ -12531,12 +12547,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 if (keyStr.startsWith('tb_')) {
                                   final val = int.tryParse(v.toString()) ?? 0;
                                   if (val > 0) {
-                                    final m = RegExp(
-                                      r'q(\d+)$',
-                                    ).firstMatch(keyStr);
-                                    scoredTbKeys.add(
-                                      m != null ? 'tb_q${m.group(1)}' : keyStr,
-                                    );
+                                    scoredTbKeys.add(keyStr);
                                   }
                                 }
                               });
@@ -14599,6 +14610,7 @@ class PartialRankingScreen extends StatefulWidget {
 
 class _PartialRankingScreenState extends State<PartialRankingScreen> {
   static const Color primaryGreen = Color(0xFF16A34A);
+  bool _hasAutoNavigated = false;
   static const Color darkGreen = Color(0xFF166534);
   static const Color lightGreen = Color(0xFFF0FDF4);
   static const Color softGreen = Color(0xFFE8F7EC);
@@ -14719,13 +14731,32 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
 
               final sessionData = sessSnap.data?.data();
               if (sessionData != null &&
-                  sessionData['tieBreakerActive'] == true) {
-                final rawUids = sessionData['tieBreakerContestantUids'];
+                  sessionData['tieBreakerActive'] == true &&
+                  sessionData['tieBreakerEnded'] != true &&
+                  !_hasAutoNavigated) {
+                final rawActiveUids =
+                    sessionData['tieBreakerLiveActiveUids'] ??
+                    sessionData['tieBreakerActiveUids'] ??
+                    sessionData['tieBreakerContestantUids'];
+                final Set<String> resolvedTieUids = <String>{
+                  if (sessionData['tieBreakerResolvedRanks'] is Map)
+                    ...(sessionData['tieBreakerResolvedRanks'] as Map)
+                        .keys
+                        .map((e) => e.toString().trim()),
+                  if (sessionData['tieBreakerLiveResolvedRanks'] is Map)
+                    ...(sessionData['tieBreakerLiveResolvedRanks'] as Map)
+                        .keys
+                        .map((e) => e.toString().trim()),
+                };
                 final isTiedContestant =
-                    rawUids is List && rawUids.contains(myUid);
+                    myUid != null &&
+                    !resolvedTieUids.contains(myUid) &&
+                    rawActiveUids is List &&
+                    rawActiveUids.map((e) => e.toString().trim()).contains(myUid);
                 if (isTiedContestant) {
+                  _hasAutoNavigated = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (Navigator.canPop(context)) {
+                    if (mounted && Navigator.canPop(context)) {
                       Navigator.pop(context);
                     }
                   });
@@ -14738,7 +14769,12 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                   isFinal ||
                   sessionStatus == 'finished' ||
                   sessionStatus == 'completed';
-              final officialRanks = sessionData?['officialRanks'];
+              final bool isPublishedWinners =
+                  sessionData?['publishedWinners'] == true;
+              final officialRanks = isPublishedWinners
+                  ? (sessionData?['officialFinalRanks'] ??
+                        sessionData?['officialRanks'])
+                  : sessionData?['officialRanks'];
 
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: session.collection('scores').snapshots(),
@@ -14908,6 +14944,14 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                   '',
                             ) ??
                             0;
+                        int lvlSum = 0;
+                        if (sData['scoredQuestions'] is Map) {
+                          (sData['scoredQuestions'] as Map).forEach((k, v) {
+                            if (k.toString().startsWith('lvl_')) {
+                              lvlSum += int.tryParse(v.toString()) ?? 0;
+                            }
+                          });
+                        }
                         final int? regScore = int.tryParse(
                           (sData['regularScore'] ?? cData['regularScore'])
                                   ?.toString() ??
@@ -14923,9 +14967,17 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                   '',
                             ) ??
                             0;
-                        final int effectiveScore = regScore != null
-                            ? (regScore + tbScore)
-                            : rawScore;
+                        final int resolvedRegular = lvlSum > 0
+                            ? lvlSum
+                            : (regScore ?? (rawScore - tbScore).clamp(0, rawScore));
+                        final int effectiveScore = resolvedRegular + tbScore;
+                        final List<int> history =
+                            CanonicalRankingService.parseHistory(
+                              sData['tieBreakerHistory'],
+                              fallbackTieBreakerScore: tbScore,
+                              fallbackWonTieBreaker:
+                                  sData['tieBreakerWon'] == true,
+                            );
                         rows.add({
                           'uid': uid,
                           'name': displayName,
@@ -14933,77 +14985,70 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                           'team': isTeam ? teamName : '',
                           'isTeam': isTeam,
                           'members': membersList,
+                          'regularScore': resolvedRegular,
                           'score': effectiveScore,
                           'tieBreakerScore': tbScore,
+                          'tieBreakerHistory': history,
+                          'tieBreakerManualAward':
+                              sData['tieBreakerManualAward'] == true,
                           'rank': assignedR,
                           'time': timeVal,
                           'eliminated': isElim,
                         });
                       }
 
+                      final sessionHistories =
+                          CanonicalRankingService.parseSessionHistories(
+                        sessionData?['tieBreakerHistories'],
+                      );
+                      final parsedOfficialRanks =
+                          CanonicalRankingService.parseOfficialRanks(
+                        officialRanks,
+                      );
+                      final sharedBrackets =
+                          CanonicalRankingService.parseSharedBrackets(
+                        sessionData?['sharedTieBrackets'],
+                      );
+                      final canonicalResults =
+                          CanonicalRankingService.computeRankings(
+                        rows.map((r) {
+                          final u = r['uid'] as String;
+                          return CanonicalRankInput(
+                            uid: u,
+                            name: r['name'] as String,
+                            regularScore: r['regularScore'] as int,
+                            tieBreakerScore: r['tieBreakerScore'] as int,
+                            tieBreakerHistory: sessionHistories[u] ??
+                                (r['tieBreakerHistory'] as List<int>),
+                            tieBreakerManualAward:
+                                r['tieBreakerManualAward'] == true,
+                            isEliminated: r['eliminated'] == true,
+                          );
+                        }).toList(),
+                        officialFinalRanks: parsedOfficialRanks,
+                        sharedTieBrackets: sharedBrackets,
+                      );
+                      final rankByUid = <String, int>{
+                        for (final cr in canonicalResults) cr.uid: cr.rank,
+                      };
+                      final indexByUid = <String, int>{
+                        for (int idx = 0; idx < canonicalResults.length; idx++)
+                          canonicalResults[idx].uid: idx,
+                      };
+
                       rows.sort((a, b) {
-                        final aElim = a['eliminated'] == true;
-                        final bElim = b['eliminated'] == true;
-                        if (aElim != bElim) return aElim ? 1 : -1;
-                        final byScore = (b['score'] as int).compareTo(
-                          a['score'] as int,
-                        );
-                        if (byScore != 0) return byScore;
-
-                        final rA = a['rank'] as int?;
-                        final rB = b['rank'] as int?;
-                        if (rA != null && rB != null && rA != rB) {
-                          return rA.compareTo(rB);
-                        } else if (rA != null) {
-                          return -1;
-                        } else if (rB != null) {
-                          return 1;
-                        }
-
-                        final tA = a['time'] as int? ?? 0;
-                        final tB = b['time'] as int? ?? 0;
-                        if (tA > 0 && tB > 0 && tA != tB) {
-                          return tA.compareTo(tB);
-                        } else if (tA > 0 && tB == 0) {
-                          return -1;
-                        } else if (tB > 0 && tA == 0) {
-                          return 1;
-                        }
-
+                        final ia = indexByUid[a['uid']] ?? 999999;
+                        final ib = indexByUid[b['uid']] ?? 999999;
+                        if (ia != ib) return ia.compareTo(ib);
                         return (a['name'] as String).compareTo(
                           b['name'] as String,
                         );
                       });
 
-                      // Competition ranking: equal scores share the same rank
-                      final ranks = <int>[];
-                      int activeRankCounter = 0;
-                      for (int i = 0; i < rows.length; i++) {
-                        final bool isElim = rows[i]['eliminated'] == true;
-                        if (officialRanks is Map &&
-                            officialRanks.containsKey(rows[i]['uid'])) {
-                          final offR = officialRanks[rows[i]['uid']];
-                          final parsed = offR is num
-                              ? offR.toInt()
-                              : int.tryParse(offR?.toString() ?? '');
-                          if (parsed != null && parsed > 0) {
-                            ranks.add(parsed);
-                            continue;
-                          }
-                        }
-                        if (isElim) {
-                          ranks.add(i + 1);
-                        } else {
-                          activeRankCounter++;
-                          if (i > 0 &&
-                              rows[i]['score'] == rows[i - 1]['score'] &&
-                              rows[i - 1]['eliminated'] != true) {
-                            ranks.add(ranks[i - 1]);
-                          } else {
-                            ranks.add(activeRankCounter);
-                          }
-                        }
-                      }
+                      final ranks = <int>[
+                        for (int i = 0; i < rows.length; i++)
+                          rankByUid[rows[i]['uid']] ?? (i + 1),
+                      ];
 
                       final myIndex = rows.indexWhere((r) => r['uid'] == myUid);
                       final myRow = myIndex >= 0 ? rows[myIndex] : null;

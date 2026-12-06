@@ -76,12 +76,26 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
   bool get _isTrueFalseType =>
       _questionType.contains('true') && _questionType.contains('false');
 
-  bool get _isWrittenAnswerType =>
-      _questionType.contains('identification') ||
-      _questionType.contains('enumeration') ||
-      _questionType.contains('fill in the blank') ||
-      _questionType.contains('fill-in-the-blank') ||
-      _questionType.contains('fill blank');
+  bool get _hasFourChoices {
+    final a = (widget.questionData['optionA'] ?? '').toString().trim();
+    final b = (widget.questionData['optionB'] ?? '').toString().trim();
+    final c = (widget.questionData['optionC'] ?? '').toString().trim();
+    final d = (widget.questionData['optionD'] ?? '').toString().trim();
+    return a.isNotEmpty || b.isNotEmpty || c.isNotEmpty || d.isNotEmpty;
+  }
+
+  bool get _isWrittenAnswerType {
+    if (_questionType.contains('identification') ||
+        _questionType.contains('enumeration')) {
+      return true;
+    }
+    if (_questionType.contains('fill in the blank') ||
+        _questionType.contains('fill-in-the-blank') ||
+        _questionType.contains('fill blank')) {
+      return !_hasFourChoices;
+    }
+    return false;
+  }
 
   List<String> _initialAcceptedAnswers() {
     final result = <String>[];

@@ -1423,6 +1423,36 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       // RESUME TIMER ONLY IF ACTIVE
       if (_isRunning && !_isFinished) {
         _startTimer();
+      } else if (!_isFinished &&
+          restoredStatus == 'active' &&
+          restoredEndsAtMs != null &&
+          restoredTimer <= 0) {
+        // The question expired while this screen was reloading: sync the
+        // expired state so contestants move on to the result screen.
+        _updateSession({
+          'timer': 0,
+          'questionEndsAtServerMs': FieldValue.delete(),
+          'questionEndsAtMs': FieldValue.delete(),
+          'pausedRemainingSeconds': FieldValue.delete(),
+          'pausedRemainingMs': FieldValue.delete(),
+          'manuallyPaused': false,
+        }).catchError((Object e) {
+          debugPrint('RESTORE EXPIRED TIMER SYNC ERROR: $e');
+        });
+        if (_isTieBreakerActive) {
+          _updateTieBreakerScoreState(_latestScoreDocs);
+        }
+      } else if (!_isFinished &&
+          restoredStatus == 'countdown' &&
+          sortedQuestions.isNotEmpty &&
+          restoredQuestion >= 0 &&
+          restoredQuestion < sortedQuestions.length) {
+        // Refreshed in the middle of the synchronized countdown: restart the
+        // countdown so the question is always activated for everyone.
+        await _startQuestionCountdown(
+          questionIndex: restoredQuestion,
+          level: restoredLevel,
+        );
       } else if (widget.startImmediately &&
           status == 'waiting' &&
           sortedQuestions.isNotEmpty) {
@@ -1869,6 +1899,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (_isFinished) return;
 
     _timer?.cancel();
+    _readyCheckTimer?.cancel();
     _pausedRemainingMs = null;
 
     await ServerClockService.instance.sync();
@@ -1986,23 +2017,38 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         activating = true;
         timer.cancel();
 
-        try {
-          await quizDoc.reference.update({
-            'status': 'active',
-            'countdown': 0,
-            'countdownActive': false,
-            'timer': configuredSeconds,
-            'questionDurationSeconds': configuredSeconds,
-            'configuredTimerSeconds': configuredSeconds,
-            'questionStartedAtMs': questionStartServerMs,
-            'questionEndsAtServerMs': questionEndsAtServerMs,
-            'questionEndsAtMs': questionEndsAtServerMs,
-            'pausedRemainingSeconds': FieldValue.delete(),
-            'pausedRemainingMs': FieldValue.delete(),
-            'manuallyPaused': false,
-            'startedAt': FieldValue.serverTimestamp(),
-          });
-        } catch (_) {
+        bool activated = false;
+        for (int attempt = 0; attempt < 5 && !activated; attempt++) {
+          try {
+            await quizDoc.reference.update({
+              'status': 'active',
+              'countdown': 0,
+              'countdownActive': false,
+              'timer': configuredSeconds,
+              'questionDurationSeconds': configuredSeconds,
+              'configuredTimerSeconds': configuredSeconds,
+              'questionStartedAtMs': questionStartServerMs,
+              'questionEndsAtServerMs': questionEndsAtServerMs,
+              'questionEndsAtMs': questionEndsAtServerMs,
+              'pausedRemainingSeconds': FieldValue.delete(),
+              'pausedRemainingMs': FieldValue.delete(),
+              'manuallyPaused': false,
+              'startedAt': FieldValue.serverTimestamp(),
+            });
+            activated = true;
+          } catch (e) {
+            debugPrint('QUESTION ACTIVATION RETRY ${attempt + 1}: $e');
+            await Future<void>.delayed(
+              Duration(milliseconds: 400 * (attempt + 1)),
+            );
+            if (!mounted) return;
+          }
+        }
+        if (!activated) {
+          _showMessage(
+            'Unable to start the question timer. Please check your connection and tap the button again.',
+            isError: true,
+          );
           return;
         }
 
@@ -2315,16 +2361,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           });
         }
 
-        try {
-          _updateSession({
-            'timer': 0,
-            'questionEndsAtServerMs': FieldValue.delete(),
-            'questionEndsAtMs': FieldValue.delete(),
-            'pausedRemainingSeconds': FieldValue.delete(),
-            'pausedRemainingMs': FieldValue.delete(),
-            'manuallyPaused': false,
-          });
-        } catch (_) {}
+        _updateSession({
+          'timer': 0,
+          'questionEndsAtServerMs': FieldValue.delete(),
+          'questionEndsAtMs': FieldValue.delete(),
+          'pausedRemainingSeconds': FieldValue.delete(),
+          'pausedRemainingMs': FieldValue.delete(),
+          'manuallyPaused': false,
+        }).catchError((Object e) {
+          debugPrint('TIMER EXPIRY SYNC ERROR: $e');
+        });
 
         if (_isTieBreakerActive) {
           _updateTieBreakerScoreState(_latestScoreDocs);
@@ -2351,6 +2397,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
   Future<void> _pauseQuiz() async {
     if (_isFinished || _status == 'paused' || _secondsLeft <= 0) return;
+    if (_questionEndsAtMs != null &&
+        _questionEndsAtMs! - ServerClockService.instance.nowMs <= 0) {
+      // Timer already expired - treat as expiry instead of pausing at 0s.
+      return;
+    }
 
     _timer?.cancel();
     final int rawRemMs = _questionEndsAtMs != null
@@ -2526,6 +2577,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       }
 
       return number == questionIndex + 1 &&
+          _contestMatchesCurrentMode(data) &&
           (status == 'pending' ||
               status == 'approved' ||
               status == 'rejected' ||
@@ -2545,6 +2597,20 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     });
 
     return requests;
+  }
+
+  bool _contestMatchesCurrentMode(Map<String, dynamic> data) {
+    final bool isTbRequest = data['isTieBreaker'] == true ||
+        (data['responseDocId']?.toString().startsWith('tb_') ?? false);
+    if (isTbRequest != _isTieBreakerActive) return false;
+    if (!_isTieBreakerActive) return true;
+    final roundId = _activeTieBreakerRoundId;
+    if (roundId.isEmpty) return true;
+    final reqRound = (data['tieBreakerRoundId'] ?? '').toString().trim();
+    if (reqRound.isNotEmpty) return reqRound == roundId;
+    final respId = (data['responseDocId'] ?? '').toString();
+    if (respId.startsWith('tb_question_')) return true;
+    return respId.startsWith('tb_${roundId}_');
   }
 
   Future<bool> _hasPendingContestRequests(int questionIndex) async {
@@ -2730,10 +2796,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         updateData['rejectionReason'] = comment;
       }
 
-      await request.reference.update(updateData);
-
       // Also update the contestant's responses document if it exists so real-time sync is immediate
       final reqData = request.data();
+      bool requestWritten = false;
       final contestantUid = reqData?['contestantUid']?.toString();
       final questionNumber = reqData?['questionNumber'];
       final qIndex = questionNumber is num
@@ -2746,8 +2811,22 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         final bool isTb = reqData?['isTieBreaker'] == true ||
             _isTieBreakerActive ||
             (_quizData?['status']?.toString().toLowerCase().startsWith('tie_breaker') == true);
-        final respDocId = reqData?['responseDocId']?.toString() ??
-            (isTb ? 'tb_question_$qIndex' : 'question_$qIndex');
+        final String tbRoundId = isTb
+            ? ((reqData?['tieBreakerRoundId'] ??
+                        reqData?['tieBreakerSessionId'] ??
+                        _activeTieBreakerRoundId)
+                    .toString()
+                    .trim())
+            : '';
+        final String? storedRespId =
+            reqData?['responseDocId']?.toString().trim();
+        final respDocId = (storedRespId != null && storedRespId.isNotEmpty)
+            ? storedRespId
+            : (isTb
+                  ? (tbRoundId.isNotEmpty
+                        ? 'tb_${tbRoundId}_q_$qIndex'
+                        : 'tb_question_$qIndex')
+                  : 'question_$qIndex');
         final respRef = FirebaseFirestore.instance
             .collection('quiz_sessions')
             .doc(widget.quizCode)
@@ -2784,9 +2863,12 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               .doc(contestantUid);
 
           final String questionScoreKey = isTb
-              ? 'tb_q${qIndex + 1}'
+              ? (tbRoundId.isNotEmpty
+                    ? 'tb_${tbRoundId}_q${qIndex + 1}'
+                    : 'tb_q${qIndex + 1}')
               : 'lvl_${qLevel}_q${qIndex + 1}';
 
+          bool alreadyScored = false;
           try {
             await FirebaseFirestore.instance.runTransaction((transaction) async {
               final scoreDoc = await transaction.get(scoreRef);
@@ -2797,6 +2879,15 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 (scoreData['scoredQuestions'] as Map).forEach((k, v) {
                   scoredQuestions[k.toString()] = v;
                 });
+              }
+              // Duplicate-approval guard: never award the same question twice.
+              if ((int.tryParse(
+                        scoredQuestions[questionScoreKey]?.toString() ?? '',
+                      ) ??
+                      0) >
+                  0) {
+                alreadyScored = true;
+                return;
               }
               scoredQuestions[questionScoreKey] = pointsToAward;
 
@@ -2818,11 +2909,12 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 }
               }
 
+              final int incremented = oldLevelScore + pointsToAward;
               final int newLevelScore = isTb
                   ? oldLevelScore
-                  : (calculatedLevelFromScored > 0
+                  : (calculatedLevelFromScored > incremented
                       ? calculatedLevelFromScored
-                      : (oldLevelScore + pointsToAward));
+                      : incremented);
 
               final Map<String, dynamic> mergedLevelScores = {};
               if (scoreData['levelScores'] is Map) {
@@ -2850,13 +2942,18 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               }
 
               final Set<String> countedTbQuestions = {};
+              int roundTbCount = 0;
               for (final entry in scoredQuestions.entries) {
                 if (entry.key.startsWith('tb_')) {
                   final val = int.tryParse(entry.value.toString()) ?? 0;
                   if (val > 0) {
-                    final m = RegExp(r'q(\d+)$').firstMatch(entry.key);
-                    countedTbQuestions
-                        .add(m != null ? 'tb_q${m.group(1)}' : entry.key);
+                    // Keep the full key so identical question numbers from
+                    // different tie-breaker rounds are never collapsed.
+                    countedTbQuestions.add(entry.key);
+                    if (tbRoundId.isNotEmpty &&
+                        entry.key.startsWith('tb_${tbRoundId}_')) {
+                      roundTbCount++;
+                    }
                   }
                 }
               }
@@ -2886,21 +2983,40 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 scoreUpdate['level${qLevel}Score'] = newLevelScore;
                 scoreUpdate['levelScores'] = mergedLevelScores;
               }
+              if (isTb && tbRoundId.isNotEmpty) {
+                final Map<String, dynamic> roundScores = {};
+                if (scoreData['tieBreakerRoundScores'] is Map) {
+                  (scoreData['tieBreakerRoundScores'] as Map).forEach((k, v) {
+                    roundScores[k.toString()] = v;
+                  });
+                }
+                roundScores[tbRoundId] = roundTbCount;
+                scoreUpdate['tieBreakerRoundScores'] = roundScores;
+              }
 
               transaction.set(scoreRef, scoreUpdate, SetOptions(merge: true));
             });
           } catch (e) {
             debugPrint("CONTEST APPROVAL SCORE UPDATE TRANSACTION ERROR: $e");
-            // Fallback non-transactional increment
+            // Fallback non-transactional increment (nested map so the key is
+            // stored correctly - dot notation is not interpreted by set()).
             final fallbackUpdate = <String, dynamic>{
               'score': FieldValue.increment(pointsToAward),
               'totalScore': FieldValue.increment(pointsToAward),
-              'scoredQuestions.$questionScoreKey': pointsToAward,
+              'scoredQuestions': {questionScoreKey: pointsToAward},
               'updatedAt': FieldValue.serverTimestamp(),
             };
             if (isTb) {
               fallbackUpdate['tieBreakerScore'] = FieldValue.increment(pointsToAward);
+              fallbackUpdate['tie_breaker_score'] =
+                  FieldValue.increment(pointsToAward);
+              if (tbRoundId.isNotEmpty) {
+                fallbackUpdate['tieBreakerRoundScores'] = {
+                  tbRoundId: FieldValue.increment(pointsToAward),
+                };
+              }
             } else {
+              fallbackUpdate['regularScore'] = FieldValue.increment(pointsToAward);
               fallbackUpdate['level${qLevel}Score'] = FieldValue.increment(pointsToAward);
               fallbackUpdate['levelScores'] = {
                 'Level $qLevel': FieldValue.increment(pointsToAward),
@@ -2909,13 +3025,22 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             await scoreRef.set(fallbackUpdate, SetOptions(merge: true));
           }
 
-          await request.reference.update({
-            'scoreApplied': true,
-            'awardedPoints': pointsToAward,
-          });
-        }
+          // Response doc must reflect the correct answer BEFORE the contest
+          // request flips to approved so contestants never see a stale score.
+          await respRef.set(respUpdate, SetOptions(merge: true));
 
-        await respRef.set(respUpdate, SetOptions(merge: true));
+          updateData['scoreApplied'] = true;
+          updateData['awardedPoints'] = alreadyScored ? 0 : pointsToAward;
+          if (alreadyScored) updateData['duplicateApproval'] = true;
+          await request.reference.update(updateData);
+          requestWritten = true;
+        } else {
+          await respRef.set(respUpdate, SetOptions(merge: true));
+        }
+      }
+
+      if (!requestWritten) {
+        await request.reference.update(updateData);
       }
 
       if (mounted) {
@@ -2963,7 +3088,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       _contestReviewQuestionIndex = null;
     });
 
-    await _nextQuestion(ignoreContestReview: true);
+    await _nextQuestion(
+      ignoreContestReview: true,
+      skipReadyCheck: _isTieBreakerActive,
+    );
   }
 
   Widget _contestReviewCard() {
@@ -3009,6 +3137,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               final status = data['status']?.toString().toLowerCase() ?? '';
 
               return number == questionIndex + 1 &&
+                  _contestMatchesCurrentMode(data) &&
                   (status == 'pending' ||
                       status == 'approved' ||
                       status == 'rejected' ||
@@ -3492,6 +3621,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
     // Only one question transition may run at a time.
     _isAdvancingQuestion = true;
+    _readyCheckTimer?.cancel();
     if (mounted) setState(() {});
     try {
       if (!ignoreContestReview) {
@@ -3501,6 +3631,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
         if (hasPendingContest) {
           _timer?.cancel();
+          _readyCheckTimer?.cancel();
 
           await _updateSession({
             'status': 'contest_review',
@@ -3532,6 +3663,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           forceEvaluate: true,
         );
         if (outcome.allResolved) {
+          await _clearContestReviewStatusIfNeeded();
           _showMessage(
             'All tie-breaker ranks are resolved! Tap END TIE BREAKER to finish.',
           );
@@ -3543,6 +3675,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         final int nextUnused =
             _findNextUnusedTieBreakerQuestionIndex(startAfter: _currentQuestion);
         if (nextUnused < 0) {
+          await _clearContestReviewStatusIfNeeded();
           _showMessage(
             'All prepared tie-breaker questions have been used. Tap END TIE BREAKER to return to Final Tally and resolve remaining ties manually or keep shared.',
             isError: true,
@@ -3841,6 +3974,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (_isFinishingQuiz) return;
     _isFinishingQuiz = true;
     _timer?.cancel();
+    _readyCheckTimer?.cancel();
 
     try {
       final quizDoc = await _getQuizSession();
@@ -4064,6 +4198,34 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (quizDoc == null) return;
 
     await quizDoc.reference.update(data);
+  }
+
+  /// If the session is still flagged as `contest_review` (e.g. the Quiz Master
+  /// returned early from a tie-breaker transition), restore it to a finished
+  /// question state so contestants are never stuck on the review screen.
+  Future<void> _clearContestReviewStatusIfNeeded() async {
+    final latestStatus =
+        (_quizData?['status'] ?? _status).toString().toLowerCase();
+    if (_status != 'contest_review' && latestStatus != 'contest_review') {
+      return;
+    }
+    try {
+      await _updateSession({
+        'status': 'active',
+        'timer': 0,
+        'countdown': 0,
+        'countdownActive': false,
+      });
+      if (mounted) {
+        setState(() {
+          _status = 'active';
+          _isRunning = false;
+          _secondsLeft = 0;
+        });
+      }
+    } catch (e) {
+      debugPrint('CLEAR CONTEST REVIEW STATUS ERROR: $e');
+    }
   }
 
   // ============================================================
@@ -5731,7 +5893,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                   if (qNum != null && qNum > 0) qIdx = qNum - 1;
                 }
                 if (qIdx == null) {
-                  final m = RegExp(r'question_(\d+)$').firstMatch(r.id);
+                  final m = RegExp(r'(?:question|q)_(\d+)$').firstMatch(r.id);
                   if (m != null) qIdx = int.tryParse(m.group(1)!);
                 }
                 if (qIdx != null && qIdx >= 0) {
@@ -6743,11 +6905,24 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     await _openFinalTally(isFinal: true);
   }
 
-  void _confirmFinishQuiz() {
+  Future<void> _confirmFinishQuiz() async {
     if (_isTieBreakerActive) {
       _confirmEndTieBreaker();
       return;
     }
+
+    try {
+      if (await _hasPendingContestRequests(_currentQuestion)) {
+        _showMessage(
+          'Please review all pending contest requests before ending the level.',
+          isError: true,
+        );
+        return;
+      }
+    } catch (e) {
+      debugPrint('PENDING CONTEST CHECK ERROR: $e');
+    }
+    if (!mounted) return;
 
     final bool isTimerActive =
         _status == 'countdown' ||
@@ -7440,10 +7615,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             for (final doc in responseDocs) {
               final data = doc.data();
               final bool isTB = _isTieBreakerResponse(doc.id, data);
-              final rawIdx = doc.id
-                  .replaceAll('tb_question_', '')
-                  .replaceAll('question_', '');
-              final int qIdx = int.tryParse(rawIdx) ??
+              final idxMatch =
+                  RegExp(r'(?:question|q)_(\d+)$').firstMatch(doc.id);
+              final int qIdx = (idxMatch != null
+                      ? int.tryParse(idxMatch.group(1)!)
+                      : null) ??
                   ((data['questionNumber'] as num?)?.toInt() ?? 1) - 1;
               final int level = isTB
                   ? 0
@@ -9081,9 +9257,19 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                             // When tie breaker is active and tie is broken (or questions done),
                             // do not show the green END QUESTION button.
                             // The red END TIE BREAKER button is the only action needed to finalize.
+                            final bool tbAwaitingStart = _isTieBreakerActive &&
+                                (isWaiting ||
+                                    _status == 'tie_breaker_invite' ||
+                                    _status == 'tie_breaker_preparation');
+                            final bool hasMoreUnusedTb = _isTieBreakerActive &&
+                                _findNextUnusedTieBreakerQuestionIndex(
+                                      startAfter: _currentQuestion,
+                                    ) >=
+                                    0;
                             final bool hideTieBreakerMainButton =
                                 _isTieBreakerActive &&
-                                    (_tieBreakerBroken || isLastQuestionOrLevelDone);
+                                    (_tieBreakerBroken ||
+                                        (!tbAwaitingStart && !hasMoreUnusedTb));
 
                             final compact = constraints.maxWidth < 560;
                             final columns = compact ? 2 : (hideTieBreakerMainButton ? 3 : 4);
@@ -9101,12 +9287,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                     width: buttonWidth,
                                     child: _compactControlButton(
                                       icon: _isTieBreakerActive
-                                          ? (_currentQuestion == 0 &&
-                                                  (isWaiting ||
-                                                      _status ==
-                                                          'tie_breaker_invite' ||
-                                                      _status ==
-                                                          'tie_breaker_preparation')
+                                          ? (tbAwaitingStart
                                               ? Icons.play_arrow_rounded
                                               : Icons.skip_next_rounded)
                                           : (_currentQuestion == 0 &&
@@ -9115,12 +9296,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                               ? Icons.play_arrow_rounded
                                               : Icons.skip_next_rounded,
                                       label: _isTieBreakerActive
-                                          ? (_currentQuestion == 0 &&
-                                                  (isWaiting ||
-                                                      _status ==
-                                                          'tie_breaker_invite' ||
-                                                      _status ==
-                                                          'tie_breaker_preparation')
+                                          ? (tbAwaitingStart
                                               ? 'START QUESTION'
                                               : 'NEXT QUESTION')
                                           : _levelPreparedForStart
@@ -9132,12 +9308,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                   ? 'START'
                                                   : 'NEXT QUESTION',
                                       color: _isTieBreakerActive
-                                          ? (_currentQuestion == 0 &&
-                                                  (isWaiting ||
-                                                      _status ==
-                                                          'tie_breaker_invite' ||
-                                                      _status ==
-                                                          'tie_breaker_preparation')
+                                          ? (tbAwaitingStart
                                               ? Colors.green
                                               : primaryBlue)
                                           : _levelPreparedForStart ||
@@ -9153,12 +9324,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                           !_isAdvancingQuestion &&
                                           !_startingFromMainButton &&
                                           (_isTieBreakerActive
-                                              ? ((_currentQuestion == 0 &&
-                                                      (isWaiting ||
-                                                          _status ==
-                                                              'tie_breaker_invite' ||
-                                                          _status ==
-                                                              'tie_breaker_preparation'))
+                                              ? ((tbAwaitingStart)
                                                   ? true
                                                   : (!isWaiting &&
                                                       !isCountdown &&
@@ -9177,12 +9343,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                           !_isManuallyPaused)))),
                                       // One primary control starts the next question or level.
                                       onTap: _isTieBreakerActive
-                                          ? ((_currentQuestion == 0 &&
-                                                  (isWaiting ||
-                                                      _status ==
-                                                          'tie_breaker_invite' ||
-                                                      _status ==
-                                                          'tie_breaker_preparation'))
+                                          ? ((tbAwaitingStart)
                                               ? _startInitialCountdownFromButton
                                               : _confirmNextQuestion)
                                           : _levelPreparedForStart

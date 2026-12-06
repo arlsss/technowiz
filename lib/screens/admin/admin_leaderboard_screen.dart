@@ -2522,6 +2522,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                             FutureBuilder<
                               DocumentSnapshot<Map<String, dynamic>>
                             >(
+                              key: ValueKey(uid),
                               future: _userProfileCache.containsKey(uid)
                                   ? null
                                   : FirebaseFirestore.instance
@@ -2529,12 +2530,16 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                                         .doc(uid)
                                         .get(),
                               builder: (context, userSnap) {
+                                final fetchedDoc = userSnap.data;
+                                final fetchedData =
+                                    (fetchedDoc != null && fetchedDoc.id == uid)
+                                    ? fetchedDoc.data()
+                                    : null;
                                 final userData =
                                     _userProfileCache[uid] ??
-                                    (userSnap.data?.data() ??
-                                        <String, dynamic>{});
-                                if (userSnap.data?.data() != null) {
-                                  _userProfileCache[uid] = userData;
+                                    (fetchedData ?? <String, dynamic>{});
+                                if (fetchedData != null) {
+                                  _userProfileCache[uid] = fetchedData;
                                 }
 
                                 final String photoUrl =
@@ -3482,6 +3487,7 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     if (_lastSyncedQuizCode != quizCode) {
       _lastSyncedQuizCode = quizCode;
       _levelScoresCache.clear();
+      _tieBreakerScoresCache.clear();
       for (final sub in _responseSubs.values) {
         sub.cancel();
       }
@@ -3570,12 +3576,10 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
                 }
               }
 
-              if (userLevelScores.isNotEmpty || tbPointsFromResponses > 0) {
-                setState(() {
-                  _levelScoresCache[uid] = userLevelScores;
-                  _tieBreakerScoresCache[uid] = tbPointsFromResponses;
-                });
-              }
+              setState(() {
+                _levelScoresCache[uid] = userLevelScores;
+                _tieBreakerScoresCache[uid] = tbPointsFromResponses;
+              });
             }, onError: (_) {});
         _responseSubs[uid] = sub;
       }
@@ -3599,9 +3603,12 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
         .toString()
         .toLowerCase()
         .trim();
-    final officialRanks = CanonicalRankingService.parseOfficialRanks(
-      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
-    );
+    final bool isPublishedWinners = quizData['publishedWinners'] == true;
+    final officialRanks = isPublishedWinners
+        ? CanonicalRankingService.parseOfficialRanks(
+            quizData['officialFinalRanks'],
+          )
+        : const <String, int>{};
     final bool isQuizEnded =
         quizData['publishedWinners'] == true ||
         quizData['isFinished'] == true ||
@@ -3776,9 +3783,12 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
     final sessionHistories = CanonicalRankingService.parseSessionHistories(
       quizData['tieBreakerHistories'],
     );
-    final officialRanks = CanonicalRankingService.parseOfficialRanks(
-      quizData['officialFinalRanks'] ?? quizData['officialRanks'],
-    );
+    final bool isPublishedWinners = quizData['publishedWinners'] == true;
+    final officialRanks = isPublishedWinners
+        ? CanonicalRankingService.parseOfficialRanks(
+            quizData['officialFinalRanks'],
+          )
+        : const <String, int>{};
     final sharedBrackets = CanonicalRankingService.parseSharedBrackets(
       quizData['sharedTieBrackets'],
     );

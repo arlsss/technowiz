@@ -277,8 +277,8 @@ class _LoginScreenState extends State<LoginScreen> {
           ? name.trim()
           : email.split('@').first;
 
-      await FirebaseFirestore.instance.collection("admin_notifications").add({
-        "type": "login",
+      await FirebaseFirestore.instance.collection("notifications").add({
+        "type": "user_login",
         "title": "User Logged In",
         "message": "$displayName has logged in to TechNoWiz.",
         "userId": uid,
@@ -1616,7 +1616,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       InkWell(
                         onTap: () async {
                           await AuthNavPersistence.saveUnauthPage('register');
-                          if (!context.mounted) return;
+                          if (!mounted) return;
                           await Navigator.push(
                             context,
                             MaterialPageRoute(

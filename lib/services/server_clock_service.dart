@@ -52,18 +52,20 @@ class ServerClockService {
       await userRef.set({
         'clockSyncAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      final int tWriteEnd = DateTime.now().millisecondsSinceEpoch;
 
       final snap = await userRef.get(const GetOptions(source: Source.server));
-      final int t1 = DateTime.now().millisecondsSinceEpoch;
       final dynamic rawTs = snap.data()?['clockSyncAt'];
       if (rawTs is Timestamp) {
-        final int rttHalf = ((t1 - t0) ~/ 2).clamp(0, 5000);
+        // Estimate when Firestore recorded clockSyncAt at the midpoint of the
+        // write RPC so subsequent read latency does not bias _offsetMs.
+        final int writeHalf = ((tWriteEnd - t0) ~/ 2).clamp(0, 5000);
         final int serverMs = rawTs.millisecondsSinceEpoch;
-        _offsetMs = serverMs - (t0 + rttHalf);
+        _offsetMs = serverMs - (t0 + writeHalf);
         _hasSynced = true;
         _lastSyncedAt = DateTime.now();
         debugPrint(
-          'SERVER CLOCK SYNCED: offset=${_offsetMs}ms (rtt=${t1 - t0}ms)',
+          'SERVER CLOCK SYNCED: offset=${_offsetMs}ms (writeRtt=${tWriteEnd - t0}ms)',
         );
       }
     } catch (e) {

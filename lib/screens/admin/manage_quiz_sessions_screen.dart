@@ -891,11 +891,16 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
               final data = quiz.data();
               final status = textValue(data['status'], 'waiting').toLowerCase();
               final published = data['published'] == true;
+              final filterLower = _sessionStatusFilter.toLowerCase();
               final matchesStatus =
                   _sessionStatusFilter == 'All' ||
                   (_sessionStatusFilter == 'Published' && published) ||
                   (_sessionStatusFilter == 'Unpublished' && !published) ||
-                  status == _sessionStatusFilter.toLowerCase();
+                  (filterLower == 'ongoing' &&
+                      (status == 'ongoing' ||
+                          status == 'active' ||
+                          status == 'in_progress')) ||
+                  status == filterLower;
               return matchesStatus;
             }).toList();
 
@@ -1698,22 +1703,20 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         final contestsSnap = await quizRef.collection('contest_requests').get();
         final answersSnap = await quizRef.collection('answers').get();
 
-        if (participantsSnap.docs.isNotEmpty ||
-            scoresSnap.docs.isNotEmpty ||
-            requestsSnap.docs.isNotEmpty ||
-            contestsSnap.docs.isNotEmpty) {
+        final docsToDelete = <DocumentReference>[
+          ...participantsSnap.docs.map((d) => d.reference),
+          ...scoresSnap.docs.map((d) => d.reference),
+          ...requestsSnap.docs.map((d) => d.reference),
+          ...contestsSnap.docs.map((d) => d.reference),
+        ];
+        const int batchLimit = 450;
+        for (int i = 0; i < docsToDelete.length; i += batchLimit) {
+          final end = (i + batchLimit < docsToDelete.length)
+              ? i + batchLimit
+              : docsToDelete.length;
           final batch = FirebaseFirestore.instance.batch();
-          for (final doc in participantsSnap.docs) {
-            batch.delete(doc.reference);
-          }
-          for (final doc in scoresSnap.docs) {
-            batch.delete(doc.reference);
-          }
-          for (final doc in requestsSnap.docs) {
-            batch.delete(doc.reference);
-          }
-          for (final doc in contestsSnap.docs) {
-            batch.delete(doc.reference);
+          for (int j = i; j < end; j++) {
+            batch.delete(docsToDelete[j]);
           }
           await batch.commit();
         }
@@ -1797,7 +1800,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
       },
     );
 
-    if (result == null) return;
+    if (!mounted || result == null) return;
 
     // If currently creating or editing a level, DO NOT write to Firestore immediately!
     // Hold the questions in memory so they can be reviewed below the level settings,
@@ -1916,14 +1919,23 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                 data['question_type'] ??
                 '',
 
-            'options':
-                data['options'] ??
-                [
-                  if (data['optionA'] != null) data['optionA'],
-                  if (data['optionB'] != null) data['optionB'],
-                  if (data['optionC'] != null) data['optionC'],
-                  if (data['optionD'] != null) data['optionD'],
-                ],
+            'options': (() {
+              if (data['options'] is List) {
+                return (data['options'] as List)
+                    .map((e) => e?.toString().trim() ?? '')
+                    .where((e) => e.isNotEmpty)
+                    .toList();
+              }
+              return [
+                data['optionA'],
+                data['optionB'],
+                data['optionC'],
+                data['optionD'],
+              ]
+                  .map((e) => e?.toString().trim() ?? '')
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+            })(),
 
             'correctAnswers':
                 data['correctAnswers'] ??
@@ -2117,6 +2129,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
       );
     } else {
       final existingSub = await quizRef.collection('questions').get();
+      if (!mounted) return;
       for (final doc in existingSub.docs) {
         final d = doc.data();
         final sLevel = (d['sessionLevel'] ?? d['level'] ?? '').toString();
@@ -3042,16 +3055,26 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
           if (p == null || n == null) return false;
           final pLevels = (p['levels'] is List) ? (p['levels'] as List).join(',') : '';
           final nLevels = (n['levels'] is List) ? (n['levels'] as List).join(',') : '';
+          final pSettings = (p['levelSettings'] ?? '').toString();
+          final nSettings = (n['levelSettings'] ?? '').toString();
           // Ignore runtime gameplay ticks (countdown, timers, current question)
-          // to keep the admin quiz session screen completely steady and stable.
+          // while always reflecting Admin config, schedule, and completion changes.
           return p['title'] == n['title'] &&
               p['description'] == n['description'] &&
               p['published'] == n['published'] &&
+              p['isPublished'] == n['isPublished'] &&
               p['status'] == n['status'] &&
+              p['isFinished'] == n['isFinished'] &&
+              p['isCompleted'] == n['isCompleted'] &&
               p['startedAt'] == n['startedAt'] &&
               p['levelStartedAt'] == n['levelStartedAt'] &&
               p['isStarted'] == n['isStarted'] &&
               p['tieBreakerTimerSeconds'] == n['tieBreakerTimerSeconds'] &&
+              p['location'] == n['location'] &&
+              p['date'] == n['date'] &&
+              p['startTime'] == n['startTime'] &&
+              p['endTime'] == n['endTime'] &&
+              pSettings == nSettings &&
               pLevels == nLevels;
         }),
         builder: (context, quizSnapshot) {
@@ -5696,9 +5719,9 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
       'text': question,
       'questionType': savedType,
       'type': savedType,
-      'level': widget.level.replaceFirst(RegExp(r'^Level\\s*'), ''),
-      'difficultyLevel': widget.level.replaceFirst(RegExp(r'^Level\\s*'), ''),
-      'quizLevel': widget.level.replaceFirst(RegExp(r'^Level\\s*'), ''),
+      'level': widget.level.replaceFirst(RegExp(r'^Level\s*'), ''),
+      'difficultyLevel': widget.level.replaceFirst(RegExp(r'^Level\s*'), ''),
+      'quizLevel': widget.level.replaceFirst(RegExp(r'^Level\s*'), ''),
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
@@ -7212,7 +7235,9 @@ class _JoinRequestsWidgetState extends State<JoinRequestsWidget> {
     }
 
     if (_userCache.containsKey(uid)) {
-      final merged = Map<String, dynamic>.from(docData)..addAll(_userCache[uid]!);
+      // Preserve join_requests fields (especially request status 'pending'/'approved')
+      // over users/{uid} presence fields (like status: 'Online').
+      final merged = Map<String, dynamic>.from(_userCache[uid]!)..addAll(docData);
       return _buildCardUI(merged, uid);
     }
 
@@ -7222,7 +7247,7 @@ class _JoinRequestsWidgetState extends State<JoinRequestsWidget> {
         if (snapshot.hasData && snapshot.data?.data() != null) {
           final userData = snapshot.data!.data()!;
           _userCache[uid] = userData;
-          final merged = Map<String, dynamic>.from(docData)..addAll(userData);
+          final merged = Map<String, dynamic>.from(userData)..addAll(docData);
           return _buildCardUI(merged, uid);
         }
         return _buildCardUI(docData, uid);

@@ -789,7 +789,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         return StatefulBuilder(
           builder: (dialogBodyContext, setDialogState) {
             Future<void> submitCode() async {
-              final code = codeController.text.trim();
+              final code = codeController.text.trim().toUpperCase();
 
               if (code.isEmpty) {
                 showTopSnackBar(
@@ -3151,7 +3151,12 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      nameController.dispose();
+      emailController.dispose();
+      schoolController.dispose();
+      gradeController.dispose();
+    });
   }
 
   // =========================================================
@@ -3935,8 +3940,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
         (data['scoredQuestions'] as Map).forEach((k, v) {
           final ks = k.toString();
           if (ks.startsWith('tb_') && _scoreToInt(v) > 0) {
-            final m = RegExp(r'q(\d+)$').firstMatch(ks);
-            tbKeys.add(m != null ? 'tb_q${m.group(1)}' : ks);
+            tbKeys.add(ks);
           }
         });
         scoredTbCount = tbKeys.length;
