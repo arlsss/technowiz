@@ -97,7 +97,7 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
       }
       final text = value.toString().trim();
       if (text.isEmpty) return;
-      if (seen.add(text.toLowerCase())) {
+      if (seen.add(text)) {
         result.add(text);
       }
     }
@@ -219,7 +219,7 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
         final seen = <String>{};
         final deduped = <String>[];
         for (final ans in identificationAnswers) {
-          if (seen.add(ans.toLowerCase())) {
+          if (seen.add(ans)) {
             deduped.add(ans);
           }
         }

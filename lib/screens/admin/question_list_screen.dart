@@ -421,7 +421,7 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
       }
       final text = value.toString().trim();
       if (text.isEmpty) return;
-      if (seen.add(text.toLowerCase())) {
+      if (seen.add(text)) {
         result.add(text);
       }
     }

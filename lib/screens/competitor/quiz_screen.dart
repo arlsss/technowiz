@@ -1632,13 +1632,14 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           return;
         }
         final t = v.toString().trim();
-        if (t.isNotEmpty && seen.add(t.toLowerCase())) {
+        if (t.isNotEmpty && seen.add(t)) {
           all.add(t);
         }
       }
 
       addVal(question['correctAnswers']);
       addVal(question['acceptedAnswers']);
+      addVal(question['alternateAnswers']);
       addVal(question['correctAnswer']);
       addVal(question['answer']);
       if (all.isNotEmpty) {
@@ -1740,7 +1741,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         return;
       }
       final raw = value.toString().trim();
-      if (raw.isNotEmpty && seen.add(raw.toLowerCase())) {
+      if (raw.isNotEmpty && seen.add(raw)) {
         items.add(raw);
       }
     }
@@ -1847,6 +1848,24 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       }
 
       return matchedIndices.length == correctItems.length;
+    }
+
+    if (questionType == "Identification") {
+      // Identification is strictly exact & case-sensitive against the
+      // Admin-configured accepted answers (e.g., "CPU" != "cpu").
+      // Mismatched casing is marked wrong so the contestant can contest it.
+      final sub = submittedAnswer.trim();
+      final rawAcceptedList = _rawAcceptedAnswersList(question);
+      if (rawAcceptedList.isEmpty) {
+        final fallback = getCorrectAnswer(question).trim();
+        return fallback.isNotEmpty && sub == fallback;
+      }
+      for (final rawAccepted in rawAcceptedList) {
+        if (sub == rawAccepted.trim()) {
+          return true;
+        }
+      }
+      return false;
     }
 
     // Check every Admin-configured accepted answer directly first
@@ -6581,7 +6600,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         return;
       }
 
-      final acceptedAnswers = getAcceptedAnswers(question);
+      final acceptedAnswers = getQuestionType(question) == "Identification"
+          ? _rawAcceptedAnswersList(question)
+          : getAcceptedAnswers(question);
 
       String contestantAnswer = questionTypeSafeAnswer();
       if (contestantAnswer.isEmpty) {
@@ -7576,7 +7597,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               setState(() {});
             },
             maxLines: isEnumeration ? 4 : 3,
-            textCapitalization: TextCapitalization.sentences,
+            textCapitalization: isEnumeration
+                ? TextCapitalization.sentences
+                : TextCapitalization.none,
             decoration: InputDecoration(
               hintText: isEnumeration
                   ? "Example: CPU, RAM, SSD"
@@ -7628,8 +7651,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    "Your answer must match one of the "
-                    "accepted answers configured by the Quiz Master.",
+                    "Case-sensitive: your answer must match the exact "
+                    "spelling and capitalization of an accepted answer.",
                     style: TextStyle(
                       color: Colors.grey,
                       fontSize: 13,

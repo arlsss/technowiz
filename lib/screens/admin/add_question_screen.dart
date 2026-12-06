@@ -673,8 +673,7 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
         final seen = <String>{};
         final answers = <String>[];
         for (final ans in rawAnswers) {
-          final key = ans.toLowerCase();
-          if (seen.add(key)) {
+          if (seen.add(ans)) {
             answers.add(ans);
           }
         }

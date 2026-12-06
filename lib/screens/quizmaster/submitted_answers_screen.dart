@@ -222,6 +222,45 @@ class _SubmittedAnswersScreenState extends State<SubmittedAnswersScreen> {
       return false;
     }
 
+    final qType =
+        (question['questionType'] ??
+                question['type'] ??
+                question['question_type'] ??
+                '')
+            .toString()
+            .trim()
+            .toLowerCase();
+    if (qType.contains('identif')) {
+      final rawAccepted = <String>[];
+      final seen = <String>{};
+      void addRaw(dynamic value) {
+        if (value == null) return;
+        if (value is List) {
+          for (final item in value) {
+            addRaw(item);
+          }
+          return;
+        }
+        final raw = value.toString().trim();
+        if (raw.isNotEmpty && seen.add(raw)) {
+          rawAccepted.add(raw);
+        }
+      }
+
+      addRaw(question['correctAnswers']);
+      addRaw(question['acceptedAnswers']);
+      addRaw(question['alternateAnswers']);
+      addRaw(question['correctAnswer']);
+      addRaw(question['answer']);
+
+      for (final accepted in rawAccepted) {
+        if (sub == accepted) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     // Check direct match with correctAnswer
     final rawCorrect = question['correctAnswer']?.toString().trim() ?? '';
     if (rawCorrect.isNotEmpty && _isAnswerMatch(sub, rawCorrect)) {

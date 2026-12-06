@@ -373,6 +373,42 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
 
     final type = _getQuestionType(question);
 
+    if (type == "Identification") {
+      final sub = submittedAnswer.trim();
+      final rawAccepted = <String>[];
+      final seen = <String>{};
+      void addRaw(dynamic value) {
+        if (value == null) return;
+        if (value is List) {
+          for (final item in value) {
+            addRaw(item);
+          }
+          return;
+        }
+        final raw = value.toString().trim();
+        if (raw.isNotEmpty && seen.add(raw)) {
+          rawAccepted.add(raw);
+        }
+      }
+
+      addRaw(question['correctAnswers']);
+      addRaw(question['acceptedAnswers']);
+      addRaw(question['alternateAnswers']);
+      addRaw(question['correctAnswer']);
+      addRaw(question['answer']);
+
+      if (rawAccepted.isEmpty) {
+        final fallback = _getCorrectAnswer(question).trim();
+        return fallback.isNotEmpty && sub == fallback;
+      }
+      for (final accepted in rawAccepted) {
+        if (sub == accepted) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     if (type == "True or False") {
       final sub = submittedAnswer.trim().toLowerCase();
       final cor = _getCorrectAnswer(question).trim().toLowerCase();

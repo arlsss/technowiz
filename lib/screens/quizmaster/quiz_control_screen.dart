@@ -3900,7 +3900,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           return;
         }
         final t = v.toString().trim();
-        if (t.isNotEmpty && seen.add(t.toLowerCase())) {
+        if (t.isNotEmpty && seen.add(t)) {
           all.add(t);
         }
       }

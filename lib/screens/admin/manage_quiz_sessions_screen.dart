@@ -52,7 +52,8 @@ String _resolveQuestionAnswer(Map<String, dynamic> data) {
         return;
       }
       final t = v.toString().trim();
-      if (t.isNotEmpty && seen.add(t.toLowerCase())) {
+      final key = qType == 'identification' ? t : t.toLowerCase();
+      if (t.isNotEmpty && seen.add(key)) {
         all.add(t);
       }
     }
