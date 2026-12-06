@@ -1422,14 +1422,25 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         for (final u in tiedUids) u: 0,
       };
       final batch = FirebaseFirestore.instance.batch();
+      final int initialTargetRank = tiedRank > 0 ? tiedRank : 1;
       final updateData = <String, dynamic>{
         'tieBreakerActive': true,
         'tieBreakerResolved': false,
         'tieBreakerEnded': false,
+        'tieBreakerAllResolved': false,
+        'tieBreakerLiveAllResolved': false,
         'tieBreakerWinnerUid': FieldValue.delete(),
         'tieBreakerWinnerName': FieldValue.delete(),
         'tieBreakerLiveWinnerUid': FieldValue.delete(),
         'tieBreakerLiveWinnerName': FieldValue.delete(),
+        'tieBreakerResolvedRanks': <String, int>{},
+        'tieBreakerLiveResolvedRanks': <String, int>{},
+        'tieBreakerActiveUids': tiedUids,
+        'tieBreakerLiveActiveUids': tiedUids,
+        'tieBreakerCurrentTargetRank': initialTargetRank,
+        'tieBreakerLiveTargetRank': initialTargetRank,
+        'tieBreakerLastCommittedQuestion': -1,
+        'tieBreakerRoundStepHistories': <String, dynamic>{},
         'endedLevel': FieldValue.delete(),
         'levelEndedEarly': FieldValue.delete(),
         'levelEndedAt': FieldValue.delete(),

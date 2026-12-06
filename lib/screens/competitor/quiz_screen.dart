@@ -15,6 +15,7 @@ import 'published_winners_dialog.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
 import '../../services/server_clock_service.dart';
+import '../../services/tie_breaker_engine.dart';
 import '../../widgets/celebration_party_poppers.dart';
 
 class QuizScreen extends StatefulWidget {
@@ -3727,6 +3728,197 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildTieBreakerRankSecuredScreen(
+    BuildContext context,
+    Map<String, dynamic> quizData,
+    String myUid,
+    int myWonRank,
+  ) {
+    final resolvedRanks = {
+      ...TieBreakerEngine.parseResolvedRanks(quizData['tieBreakerResolvedRanks']),
+      ...TieBreakerEngine.parseResolvedRanks(quizData['tieBreakerLiveResolvedRanks']),
+    };
+    final activeUids = TieBreakerEngine.parseUidList(
+      quizData['tieBreakerLiveActiveUids'],
+    ).isNotEmpty
+        ? TieBreakerEngine.parseUidList(quizData['tieBreakerLiveActiveUids'])
+        : TieBreakerEngine.parseUidList(quizData['tieBreakerActiveUids']);
+    final int targetRank =
+        int.tryParse(
+          (quizData['tieBreakerLiveTargetRank'] ??
+                  quizData['tieBreakerCurrentTargetRank'] ??
+                  quizData['tieBreakerRank'] ??
+                  (myWonRank + 1))
+              .toString(),
+        ) ??
+        (myWonRank + 1);
+    final bool allResolved =
+        quizData['tieBreakerAllResolved'] == true ||
+        quizData['tieBreakerLiveAllResolved'] == true ||
+        activeUids.length <= 1;
+    final int initialRank =
+        int.tryParse((quizData['tieBreakerRank'] ?? '1').toString()) ?? 1;
+    final bool isTopWin = myWonRank <= initialRank || lastAnswerCorrect;
+    final String placeUpper = TieBreakerEngine.rankPlaceUpper(myWonRank);
+    final String placeLabel = TieBreakerEngine.rankPlaceLabel(myWonRank);
+
+    return Scaffold(
+      backgroundColor: lightGreen,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(26),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: isTopWin ? primaryGreen : const Color(0xFFF59E0B),
+                    width: 2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isTopWin ? primaryGreen : const Color(0xFFF59E0B))
+                          .withValues(alpha: 0.14),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        color: isTopWin ? softGreen : const Color(0xFFFEF3C7),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.emoji_events_rounded,
+                        color: isTopWin ? primaryGreen : const Color(0xFFD97706),
+                        size: 42,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      isTopWin
+                          ? "YOU WON $placeUpper!"
+                          : "$placeUpper CONFIRMED",
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: darkGreen,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      allResolved
+                          ? "Your tie-breaker placement at $placeLabel is finalized! Tap SEE THE RESULT to view the overall standings."
+                          : "You have secured $placeLabel and completed your tie-breaker! The remaining tied contestants (${activeUids.length}) are continuing for ${TieBreakerEngine.rankPlaceLabel(targetRank)}.",
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF334155),
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.45,
+                      ),
+                    ),
+                    if (!allResolved && resolvedRanks.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.bolt_rounded,
+                              size: 16,
+                              color: Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                "Tie-breaker ongoing for ${TieBreakerEngine.rankPlaceLabel(targetRank)}",
+                                style: const TextStyle(
+                                  color: Color(0xFF92400E),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          setState(() {
+                            _showTieBreakerOverallTally = true;
+                            _quizFinishedForContestant = true;
+                            _finishedCongratulationsTabIndex = 0;
+                          });
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ContestantOverallTallyScreen(
+                                quizCode: widget.quizCode,
+                                fromTieBreakerEnd: true,
+                              ),
+                            ),
+                          );
+                          if (mounted) {
+                            await _rememberQuizScreen();
+                          }
+                        },
+                        icon: const Icon(Icons.assessment_rounded, size: 22),
+                        label: const Text(
+                          "SEE THE RESULT",
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryGreen,
+                          foregroundColor: Colors.white,
+                          elevation: 3,
+                          shadowColor: primaryGreen.withValues(alpha: 0.35),
+                          minimumSize: const Size.fromHeight(54),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTieBreakerSpectatorScreen(
     BuildContext context,
     Map<String, dynamic> quizData,
@@ -5879,14 +6071,62 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             );
           }
 
-          final bool hasClearWinner = leadUid != null && leadUid.isNotEmpty;
-          final bool isTieBroken =
-              hasClearWinner ||
-              _latestQuizData['tieBreakerResolved'] == true ||
-              isTieBreakerEnded;
+          // Multi-way sudden-death tie-breaker resolution state
+          final Map<String, int> effectiveResolvedRanks = {
+            ...TieBreakerEngine.parseResolvedRanks(
+              _latestQuizData['tieBreakerResolvedRanks'],
+            ),
+            ...TieBreakerEngine.parseResolvedRanks(
+              _latestQuizData['tieBreakerLiveResolvedRanks'],
+            ),
+          };
+          final List<String> liveActiveUids = TieBreakerEngine.parseUidList(
+            _latestQuizData['tieBreakerLiveActiveUids'],
+          );
+          final List<String> committedActiveUids = TieBreakerEngine.parseUidList(
+            _latestQuizData['tieBreakerActiveUids'],
+          );
+          final List<String> effectiveActiveUids = liveActiveUids.isNotEmpty
+              ? liveActiveUids
+              : (committedActiveUids.isNotEmpty
+                    ? committedActiveUids
+                    : tiedUids
+                          .where((u) => !effectiveResolvedRanks.containsKey(u))
+                          .toList());
+          final int targetRank =
+              int.tryParse(
+                (_latestQuizData['tieBreakerLiveTargetRank'] ??
+                        _latestQuizData['tieBreakerCurrentTargetRank'] ??
+                        _latestQuizData['tieBreakerRank'] ??
+                        '1')
+                    .toString(),
+              ) ??
+              1;
+          final bool allResolved =
+              _latestQuizData['tieBreakerLiveAllResolved'] == true ||
+              _latestQuizData['tieBreakerAllResolved'] == true ||
+              (effectiveResolvedRanks.isNotEmpty &&
+                  effectiveActiveUids.length <= 1);
+          final int? myWonRank = effectiveResolvedRanks[myUid];
 
-          if (isTieBroken) {
-            final bool isMyWin = hasClearWinner && leadUid == myUid;
+          final bool hasClearWinner = leadUid != null && leadUid.isNotEmpty;
+          // For 2-way legacy fallback (when no multi-way state exists yet):
+          final bool legacyTwoWayBroken =
+              tiedUids.length == 2 &&
+              effectiveResolvedRanks.isEmpty &&
+              hasClearWinner;
+          final bool showResolvedExitCard =
+              myWonRank != null ||
+              allResolved ||
+              isTieBreakerEnded ||
+              _latestQuizData['tieBreakerResolved'] == true ||
+              legacyTwoWayBroken;
+
+          if (showResolvedExitCard) {
+            final bool isMyWin =
+                (myWonRank != null &&
+                    (lastAnswerCorrect || myWonRank < targetRank)) ||
+                (hasClearWinner && leadUid == myUid);
             final String winnerDisplayName = isMyWin
                 ? "You"
                 : ((leadName != null &&
@@ -5897,6 +6137,32 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                           ))
                       ? leadName
                       : "Another tied contestant");
+
+            final String cardTitle = myWonRank != null
+                ? (isMyWin
+                      ? "YOU WON ${TieBreakerEngine.rankPlaceUpper(myWonRank)}!"
+                      : "${TieBreakerEngine.rankPlaceUpper(myWonRank)} CONFIRMED")
+                : "THE TIE BREAKER ENDS";
+
+            final String cardBody;
+            if (myWonRank != null) {
+              final placeLbl = TieBreakerEngine.rankPlaceLabel(myWonRank);
+              if (isMyWin) {
+                cardBody = (!allResolved && effectiveActiveUids.length >= 2)
+                    ? "Congratulations! You got the correct answer and won $placeLbl (+1 pt added to your overall score). The remaining tied contestants will continue for ${TieBreakerEngine.rankPlaceLabel(targetRank)}."
+                    : "Congratulations! You got the correct answer and won $placeLbl (+1 pt added to your overall score)!";
+              } else {
+                cardBody = (!allResolved && effectiveActiveUids.length >= 2)
+                    ? "Your placement at $placeLbl is confirmed. The remaining tied contestants will continue for ${TieBreakerEngine.rankPlaceLabel(targetRank)}."
+                    : "Your final placement at $placeLbl is confirmed!";
+              }
+            } else {
+              cardBody = !hasClearWinner
+                  ? "The Quiz Master has ended the tie breaker round."
+                  : (isMyWin
+                        ? "You got the correct answer and scored the winning tie breaker point!"
+                        : "$winnerDisplayName got the correct answer and scored the winning tie breaker point!");
+            }
 
             return Container(
               width: double.infinity,
@@ -5936,10 +6202,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    "THE TIE BREAKER ENDS",
+                  Text(
+                    cardTitle,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: darkGreen,
                       fontSize: 21,
                       fontWeight: FontWeight.w900,
@@ -5948,11 +6214,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    !hasClearWinner
-                        ? "The Quiz Master has ended the tie breaker round."
-                        : (isMyWin
-                              ? "You got the correct answer and scored the winning tie breaker point!"
-                              : "$winnerDisplayName got the correct answer and scored the winning tie breaker point!"),
+                    cardBody,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Color(0xFF0F172A),
@@ -5963,7 +6225,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    "Click CONFIRM to view your overall points from each level plus your tie breaker points.",
+                    "Tap SEE THE RESULT to exit this tie breaker and view your overall points and standings.",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFF64748B),
@@ -5993,9 +6255,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                           await _rememberQuizScreen();
                         }
                       },
-                      icon: const Icon(Icons.check_circle_rounded, size: 22),
+                      icon: const Icon(Icons.assessment_rounded, size: 22),
                       label: const Text(
-                        "CONFIRM • VIEW FINAL TALLY",
+                        "SEE THE RESULT",
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
@@ -6024,6 +6286,17 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               !isContestPending &&
               nextReadyConfirmed &&
               (confirmedQuestionIndex == currentQuestion);
+          final String targetPlaceUpper =
+              TieBreakerEngine.rankPlaceUpper(targetRank);
+          final String targetPlaceLabel =
+              TieBreakerEngine.rankPlaceLabel(targetRank);
+
+          final String claimedRankBanner = effectiveResolvedRanks.entries
+              .map((e) {
+                final n = namesMap[e.key] ?? 'Contestant';
+                return "${TieBreakerEngine.rankPlaceLabel(e.value)} won by $n";
+              })
+              .join(" • ");
 
           return Container(
             width: double.infinity,
@@ -6039,6 +6312,30 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             ),
             child: Column(
               children: [
+                if (claimedRankBanner.isNotEmpty) ...[
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Text(
+                      "$claimedRankBanner • Continuing for $targetPlaceLabel",
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF92400E),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
                 Icon(
                   isContestPending
                       ? Icons.hourglass_top_rounded
@@ -6050,13 +6347,17 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  isContestPending ? "CONTEST UNDER REVIEW" : "NEXT QUESTION",
+                  isContestPending
+                      ? "CONTEST UNDER REVIEW"
+                      : (claimedRankBanner.isNotEmpty
+                            ? "TIE BREAKER FOR $targetPlaceUpper"
+                            : "NEXT QUESTION"),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: isContestPending
                         ? Colors.orange.shade800
                         : darkGreen,
-                    fontSize: 22,
+                    fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -6065,14 +6366,14 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                   isContestPending
                       ? "Please wait for the Quiz Master to review your contest (approve or reject) before proceeding."
                       : (isConfirmed
-                            ? "Waiting for the Quiz Master to start the next tie breaker question."
-                            : "No winner yet. Review your result above, then tap NEXT when you are ready for another tie breaker question."),
+                            ? "You are READY! Waiting for the Quiz Master to start the next tie-breaker question for $targetPlaceLabel."
+                            : "You are still tied for $targetPlaceLabel. Tap CONFIRM when you are ready to proceed to the next tie-breaker question."),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: isContestPending
                         ? Colors.orange.shade900
-                        : Colors.grey,
-                    fontSize: 15,
+                        : Colors.grey.shade700,
+                    fontSize: 14.5,
                     fontWeight: isContestPending
                         ? FontWeight.w600
                         : FontWeight.normal,
@@ -6113,13 +6414,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                           ? Icons.hourglass_top_rounded
                           : (isConfirmed
                                 ? Icons.check_circle_rounded
-                                : Icons.arrow_forward_rounded),
+                                : Icons.check_circle_outline_rounded),
                       size: 20,
                     ),
                     label: Text(
                       isContestPending
                           ? "WAITING FOR REVIEW..."
-                          : (isConfirmed ? "READY" : "NEXT"),
+                          : (isConfirmed ? "READY ✓" : "CONFIRM"),
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -10322,6 +10623,23 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
             if (!isTiedContestant) {
               return _buildTieBreakerSpectatorScreen(context, quizData);
+            }
+
+            // If this contestant already secured/locked their rank on an earlier
+            // tie-breaker question, keep them out of subsequent questions/countdowns
+            // and show their rank-secured screen with the SEE THE RESULT button.
+            final committedResolvedRanks = TieBreakerEngine.parseResolvedRanks(
+              quizData['tieBreakerResolvedRanks'],
+            );
+            final int? myCommittedWonRank = committedResolvedRanks[currentUid];
+            if (myCommittedWonRank != null) {
+              timer?.cancel();
+              return _buildTieBreakerRankSecuredScreen(
+                context,
+                quizData,
+                currentUid,
+                myCommittedWonRank,
+              );
             }
 
             final currentSessionId =
