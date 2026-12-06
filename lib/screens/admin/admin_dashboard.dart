@@ -2874,11 +2874,28 @@ class _AdminFinishedQuizResultsScreenState
           }
         }
 
+        final int regularTalliesSum = tallies.entries
+            .where((e) => e.key > 0)
+            .fold<int>(0, (acc, e) => acc + e.value.points);
+        final int? explicitReg = _asInt(
+          _raw(score, const ['regularScore']) ??
+              _raw(join, const ['regularScore']),
+        );
+        final int storedScoreVal = _scoreOf(score);
+        final int effectiveRegScore = regularTalliesSum > 0
+            ? regularTalliesSum
+            : (explicitReg != null && explicitReg >= 0
+                  ? explicitReg
+                  : (storedScoreVal - effectiveTbScore).clamp(
+                      0,
+                      storedScoreVal,
+                    ));
+
         contestants.add(
           _HistoryContestant(
             uid: uid,
             name: name,
-            score: _scoreOf(score),
+            score: effectiveRegScore + effectiveTbScore,
             tieBreakerScore: effectiveTbScore,
             isEliminated: eliminated,
             eliminatedLevel: eliminatedLevel,

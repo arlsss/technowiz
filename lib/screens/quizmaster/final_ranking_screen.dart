@@ -249,10 +249,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
     return dbScore > scoredCount ? dbScore : scoredCount;
   }
 
-  int _scoreOf(Map<String, dynamic> data) {
-    // Use regular level score strictly (never inflate global score with tie-breaker points).
+  int _regularScoreOf(Map<String, dynamic> data) {
     final int explicitReg =
-        int.tryParse(data['regularScore']?.toString() ?? '') ?? 0;
+        int.tryParse(data['regularScore']?.toString() ?? '') ?? -1;
     int lvlSum = 0;
     if (data['scoredQuestions'] is Map) {
       (data['scoredQuestions'] as Map).forEach((k, v) {
@@ -275,12 +274,17 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
       }
     }
     if (lvlSum > 0) return lvlSum;
-    if (explicitReg > 0) return explicitReg;
+    if (explicitReg >= 0) return explicitReg;
     final int stored =
         int.tryParse(data['score']?.toString() ?? '') ??
         int.tryParse(data['totalScore']?.toString() ?? '') ??
         0;
-    return stored;
+    final int tb = _tieBreakerScoreOf(data);
+    return (stored - tb).clamp(0, stored);
+  }
+
+  int _scoreOf(Map<String, dynamic> data) {
+    return _regularScoreOf(data) + _tieBreakerScoreOf(data);
   }
 
   bool _isEliminated(Map<String, dynamic> data) =>
@@ -1255,7 +1259,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                   return CanonicalRankInput(
                                     uid: e.id,
                                     name: resolvedName,
-                                    regularScore: _scoreOf(d),
+                                    regularScore: _regularScoreOf(d),
                                     tieBreakerScore: tbPts,
                                     tieBreakerHistory: hist,
                                     tieBreakerManualAward:

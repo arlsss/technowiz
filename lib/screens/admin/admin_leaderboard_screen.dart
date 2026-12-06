@@ -3850,14 +3850,17 @@ class _AdminLeaderboardScreenState extends State<AdminLeaderboardScreen> {
       );
       final int resolvedRegularScore = sumOfAllLevels > 0
           ? sumOfAllLevels
-          : (storedRegular >= 0 ? storedRegular : storedTotal);
+          : (storedRegular >= 0
+                ? storedRegular
+                : (storedTotal - tieBreakerExtra).clamp(0, storedTotal));
 
       int contestantScore = 0;
       if (selectedLevel == 'Tie Breaker') {
         contestantScore = tieBreakerExtra;
       } else if (selectedLevel == 'Overall') {
-        // Regular score stays pure (never add tie-breaker points into Total Score).
-        contestantScore = resolvedRegularScore;
+        // Overall points include +1 pt per correct tie-breaker answer,
+        // while regularScore stays pure for canonical ranking.
+        contestantScore = resolvedRegularScore + tieBreakerExtra;
       } else {
         final levelMatch = RegExp(r'\d+').firstMatch(selectedLevel);
         final levelNum = levelMatch != null

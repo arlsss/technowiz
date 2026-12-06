@@ -205,7 +205,15 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
               scoreData['score'] = offScore.toInt();
             }
           } else if (scoreData['regularScore'] is num) {
-            scoreData['score'] = (scoreData['regularScore'] as num).toInt();
+            final reg = (scoreData['regularScore'] as num).toInt();
+            final tb =
+                (scoreData['tieBreakerScore'] is num
+                    ? (scoreData['tieBreakerScore'] as num).toInt()
+                    : int.tryParse(
+                        scoreData['tieBreakerScore']?.toString() ?? '',
+                      )) ??
+                0;
+            scoreData['score'] = reg + tb;
           }
 
           scoresMap[quiz.id] = scoreData;

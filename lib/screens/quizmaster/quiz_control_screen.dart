@@ -550,19 +550,17 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
         // Append this round's score into every participating contestant's
         // bracket-scoped tieBreakerHistory ONLY when scores diverged so a
-        // 3-way or 4-way tie cleanly separates 1st place (or splits sub-ties)
-        // without EVER modifying regularScore/global Total Score.
+        // 3-way or 4-way tie cleanly separates 1st place (or splits sub-ties).
+        // Do NOT fall back to sData['tieBreakerScore'] for prior history because
+        // live answers in this round already incremented tieBreakerScore.
         if (scoresDiverged) {
           for (final uid in tiedUids) {
             final sData = scoreById[uid] ?? const <String, dynamic>{};
             final currentHistory = updatedHistories[uid] ??
                 CanonicalRankingService.parseHistory(
                   sData['tieBreakerHistory'],
-                  fallbackTieBreakerScore:
-                      _asInt(sData['tieBreakerScore']) ??
-                      _asInt(sData['tie_breaker_score']) ??
-                      0,
-                  fallbackWonTieBreaker: sData['tieBreakerWon'] == true,
+                  fallbackTieBreakerScore: 0,
+                  fallbackWonTieBreaker: false,
                 );
             updatedHistories[uid] = [...currentHistory, roundScores[uid] ?? 0];
           }
@@ -604,9 +602,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         if (scoresDiverged) {
           for (final uid in tiedUids) {
             final scoreRef = quizDoc.reference.collection('scores').doc(uid);
+            final sData = scoreById[uid] ?? const <String, dynamic>{};
+            final int regScore =
+                _getContestantScoreBreakdown(sData, uid: uid).regularScore;
             final newHistory = updatedHistories[uid] ?? const <int>[];
             final int totalTbWins = newHistory.fold<int>(0, (a, b) => a + b);
+            final int overallScore = regScore + totalTbWins;
             batch.set(scoreRef, {
+              'regularScore': regScore,
+              'score': overallScore,
+              'totalScore': overallScore,
               'tieBreakerHistory': newHistory,
               'tieBreakerScore': totalTbWins,
               'tie_breaker_score': totalTbWins,
@@ -2669,6 +2674,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               final int effectiveScore = sumOfLevels + newTieBreaker;
 
               final Map<String, dynamic> scoreUpdate = {
+                'regularScore': sumOfLevels,
                 'score': effectiveScore,
                 'totalScore': effectiveScore,
                 'tieBreakerScore': newTieBreaker,
@@ -3631,6 +3637,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           final tbScoresByUid = <String, int>{
             for (final r in ranked) r.uid: r.tieBreakerScore,
           };
+          final overallScoresByUid = <String, int>{
+            for (final r in ranked) r.uid: r.regularScore + r.tieBreakerScore,
+          };
 
           if (ranked.isNotEmpty) {
             final batch = FirebaseFirestore.instance.batch();
@@ -3638,6 +3647,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               if (!ranksByUid.containsKey(req.id)) continue;
               final int assignedRank = ranksByUid[req.id]!;
               final int regScore = regularScoresByUid[req.id] ?? 0;
+              final int tbScore = tbScoresByUid[req.id] ?? 0;
+              final int overallScore = overallScoresByUid[req.id] ?? regScore;
               batch.set(req.reference, {
                 'quizFinished': true,
                 'quizEnded': true,
@@ -3645,9 +3656,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 'rank': assignedRank,
                 'levelRank': assignedRank,
                 'currentRank': assignedRank,
-                'finalScore': regScore,
+                'finalScore': overallScore,
                 'regularScore': regScore,
-                'score': regScore,
+                'tieBreakerScore': tbScore,
+                'score': overallScore,
+                'totalScore': overallScore,
                 'rankUpdatedAt': FieldValue.serverTimestamp(),
               }, SetOptions(merge: true));
             }
@@ -3655,21 +3668,26 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               if (!ranksByUid.containsKey(doc.id)) continue;
               final int assignedRank = ranksByUid[doc.id]!;
               final int regScore = regularScoresByUid[doc.id] ?? 0;
+              final int tbScore = tbScoresByUid[doc.id] ?? 0;
+              final int overallScore = overallScoresByUid[doc.id] ?? regScore;
               batch.set(doc.reference, {
                 'finalRank': assignedRank,
                 'rank': assignedRank,
                 'levelRank': assignedRank,
                 'currentRank': assignedRank,
-                'finalScore': regScore,
+                'finalScore': overallScore,
                 'regularScore': regScore,
-                'score': regScore,
-                'totalScore': regScore,
+                'tieBreakerScore': tbScore,
+                'tie_breaker_score': tbScore,
+                'score': overallScore,
+                'totalScore': overallScore,
               }, SetOptions(merge: true));
             }
             batch.set(quizRef, {
               'officialFinalRanks': ranksByUid,
               'officialRanks': ranksByUid,
-              'officialFinalScores': regularScoresByUid,
+              'officialFinalScores': overallScoresByUid,
+              'officialRegularScores': regularScoresByUid,
               'officialTieBreakerScores': tbScoresByUid,
               'publishedWinners': true,
               'publishedWinnersAt': FieldValue.serverTimestamp(),
@@ -5453,7 +5471,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       return (
         regularScore: regFromResponses,
         tieBreakerScore: effectiveTie,
-        totalScore: regFromResponses,
+        totalScore: regFromResponses + effectiveTie,
       );
     }
 
@@ -5490,12 +5508,12 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         levelPointsMap.values.fold<int>(0, (acc, val) => acc + val);
     final int effectiveReg = sumOfLevels > 0
         ? sumOfLevels
-        : (storedReg ?? stored);
+        : (storedReg ?? (stored - storedTiePts).clamp(0, stored));
 
     return (
       regularScore: effectiveReg,
       tieBreakerScore: storedTiePts,
-      totalScore: effectiveReg,
+      totalScore: effectiveReg + storedTiePts,
     );
   }
 

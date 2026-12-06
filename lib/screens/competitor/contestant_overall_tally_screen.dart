@@ -536,9 +536,17 @@ class _ContestantOverallTallyScreenState
                           final storedReg = _extractNumber(
                             sData['regularScore'] ?? jData['regularScore'],
                           );
+                          final hasExplicitReg =
+                              sData['regularScore'] != null ||
+                              jData['regularScore'] != null;
                           int regularTotal = levelSum > 0
                               ? levelSum
-                              : (storedReg > 0 ? storedReg : storedScore);
+                              : (hasExplicitReg
+                                    ? storedReg
+                                    : (storedScore - tiePts).clamp(
+                                        0,
+                                        storedScore,
+                                      ));
 
                           final sessionHistories =
                               CanonicalRankingService.parseSessionHistories(
@@ -571,7 +579,7 @@ class _ContestantOverallTallyScreenState
                               tieBreakerPoints: effectiveTbDisplay,
                               tieBreakerHistory: history,
                               isManualTieBreak: isManualTb,
-                              totalScore: regularTotal,
+                              totalScore: regularTotal + effectiveTbDisplay,
                               isMe: uid == _currentUid,
                             ),
                           );
@@ -2232,7 +2240,7 @@ class _TallyParticipant {
   int get regularScore {
     final lvlSum = levelPoints.values.fold<int>(0, (acc, v) => acc + v);
     if (lvlSum > 0) return lvlSum;
-    return totalScore;
+    return (totalScore - tieBreakerPoints).clamp(0, totalScore);
   }
 
   _TallyParticipant({

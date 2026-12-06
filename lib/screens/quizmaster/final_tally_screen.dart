@@ -70,7 +70,8 @@ class ContestantTally {
     if (levelPoints.isNotEmpty) {
       return levelPoints.values.fold<int>(0, (acc, v) => acc + v);
     }
-    return score > 0 ? score : 0;
+    final reg = score - tieBreakerScore;
+    return reg > 0 ? reg : 0;
   }
 
   ContestantTally copyWith({
@@ -1250,12 +1251,13 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         ];
         final int nextTbScore =
             member.tieBreakerScore + (isWinner ? 1 : 0);
+        final int nextOverallScore = member.regularScore + nextTbScore;
 
         final scoreRef = _sessionRef.collection('scores').doc(member.uid);
         batch.set(scoreRef, {
           'regularScore': member.regularScore,
-          'score': member.regularScore,
-          'totalScore': member.regularScore,
+          'score': nextOverallScore,
+          'totalScore': nextOverallScore,
           'tieBreakerHistory': nextHistory,
           'tieBreakerScore': nextTbScore,
           'tie_breaker_score': nextTbScore,
@@ -1664,7 +1666,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               0;
           final int regularScore = lvlSum > 0
               ? lvlSum
-              : (explicitReg > 0 ? explicitReg : stored);
+              : (explicitReg > 0
+                  ? explicitReg
+                  : (stored - tiePts).clamp(0, stored));
 
           final List<int> history = CanonicalRankingService.parseHistory(
             sessionHistories[uid] ?? sData['tieBreakerHistory'],
@@ -1703,10 +1707,12 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           sharedTieBrackets: sharedBrackets,
         );
 
+        final Map<String, int> overallScoresByUid = {};
         for (final r in canonicalResults) {
           ranksByUid[r.uid] = r.rank;
           scoresByUid[r.uid] = r.regularScore;
           tbScoresByUid[r.uid] = r.tieBreakerScore;
+          overallScoresByUid[r.uid] = r.regularScore + r.tieBreakerScore;
           if (r.tieBreakerHistory.isNotEmpty) {
             tbHistoriesByUid[r.uid] = r.tieBreakerHistory;
           }
@@ -1717,6 +1723,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           final rRank = ranksByUid[req.id];
           final rScore = scoresByUid[req.id];
           final rTb = tbScoresByUid[req.id];
+          final rOverall = overallScoresByUid[req.id];
           if (rRank != null) {
             batch.set(req.reference, {
               'quizFinished': true,
@@ -1725,10 +1732,11 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               'rank': rRank,
               'levelRank': rRank,
               'currentRank': rRank,
-              if (rScore != null) 'regularScore': rScore,
-              if (rScore != null) 'finalScore': rScore,
-              if (rScore != null) 'score': rScore,
-              if (rTb != null) 'tieBreakerScore': rTb,
+              'regularScore': ?rScore,
+              'finalScore': ?rOverall,
+              'score': ?rOverall,
+              'totalScore': ?rOverall,
+              'tieBreakerScore': ?rTb,
               'rankUpdatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
           }
@@ -1737,6 +1745,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           final sRank = ranksByUid[doc.id];
           final sScore = scoresByUid[doc.id];
           final sTb = tbScoresByUid[doc.id];
+          final sOverall = overallScoresByUid[doc.id];
           final sHist = tbHistoriesByUid[doc.id];
           if (sRank != null) {
             batch.set(doc.reference, {
@@ -1744,13 +1753,13 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               'rank': sRank,
               'levelRank': sRank,
               'currentRank': sRank,
-              if (sScore != null) 'regularScore': sScore,
-              if (sScore != null) 'finalScore': sScore,
-              if (sScore != null) 'score': sScore,
-              if (sScore != null) 'totalScore': sScore,
-              if (sTb != null) 'tieBreakerScore': sTb,
-              if (sTb != null) 'tie_breaker_score': sTb,
-              if (sHist != null) 'tieBreakerHistory': sHist,
+              'regularScore': ?sScore,
+              'finalScore': ?sOverall,
+              'score': ?sOverall,
+              'totalScore': ?sOverall,
+              'tieBreakerScore': ?sTb,
+              'tie_breaker_score': ?sTb,
+              'tieBreakerHistory': ?sHist,
             }, SetOptions(merge: true));
           }
         }
@@ -1764,7 +1773,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
             'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
             if (ranksByUid.isNotEmpty) 'officialFinalRanks': ranksByUid,
             if (ranksByUid.isNotEmpty) 'officialRanks': ranksByUid,
-            if (scoresByUid.isNotEmpty) 'officialFinalScores': scoresByUid,
+            if (overallScoresByUid.isNotEmpty)
+              'officialFinalScores': overallScoresByUid,
+            if (scoresByUid.isNotEmpty) 'officialRegularScores': scoresByUid,
             if (tbScoresByUid.isNotEmpty)
               'officialTieBreakerScores': tbScoresByUid,
             if (tbHistoriesByUid.isNotEmpty)
@@ -2065,14 +2076,18 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                   sData['tieBreakerWon'] == true,
                             );
 
-                            // NEVER add tie-breaker points into regularScore / global Total Score.
+                            // Keep regularScore pure for canonical ranking, and include
+                            // tie-breaker points (1 pt each) in overall score.
                             final int explicitReg = int.tryParse(
                                   sData['regularScore']?.toString() ?? '',
                                 ) ??
                                 0;
-                            final int score = lvlSum > 0
+                            final int regularScoreVal = lvlSum > 0
                                 ? lvlSum
-                                : (explicitReg > 0 ? explicitReg : stored);
+                                : (explicitReg > 0
+                                    ? explicitReg
+                                    : (stored - tiePts).clamp(0, stored));
+                            final int score = regularScoreVal + tiePts;
 
                             final isElim = sData['eliminated'] == true ||
                                 sData['isEliminated'] == true ||

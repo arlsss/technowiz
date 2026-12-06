@@ -4043,13 +4043,15 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       );
       final int resolvedRegularScore = sumOfAllLevels > 0
           ? sumOfAllLevels
-          : (storedRegular >= 0 ? storedRegular : storedTotal);
+          : (storedRegular >= 0
+                ? storedRegular
+                : (storedTotal - tieBreakerExtra).clamp(0, storedTotal));
 
       int contestantScore = 0;
       if (selectedLevel == 'Tie Breaker') {
         contestantScore = tieBreakerExtra;
       } else if (selectedLevel == 'Overall') {
-        contestantScore = resolvedRegularScore;
+        contestantScore = resolvedRegularScore + tieBreakerExtra;
       } else {
         final levelMatch = RegExp(r'\d+').firstMatch(selectedLevel);
         final levelNum = levelMatch != null

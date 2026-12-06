@@ -7192,8 +7192,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               : 'tb_q$questionNumber')
         : 'lvl_${targetLevel}_q$questionNumber';
 
-    // Use direct atomic writes (no runTransaction / BatchGetDocuments storm)
-    // and NEVER add tie-breaker points into regularScore / global Total Score.
+    // Use direct atomic writes (no runTransaction / BatchGetDocuments storm).
+    // Tie-breaker default is strictly 1 pt per correct answer: add +1 to
+    // tieBreakerScore AND overall score/totalScore while keeping regularScore
+    // and regular level scores pure for bracket-scoped ranking.
     if (isTieBreakerActive) {
       if (activeRoundId.isNotEmpty) {
         _localTieBreakerRoundPoints[activeRoundId] =
@@ -7210,6 +7212,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           'teamMembers': teamMembers,
           'members': teamMembers,
         },
+        'score': FieldValue.increment(effectivePoints),
+        'totalScore': FieldValue.increment(effectivePoints),
         'tieBreakerScore': FieldValue.increment(effectivePoints),
         'tie_breaker_score': FieldValue.increment(effectivePoints),
         if (activeRoundId.isNotEmpty)
@@ -7227,6 +7231,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       };
 
       await scoreRef.set(tbUpdate, SetOptions(merge: true));
+
+      if (mounted) {
+        setState(() {
+          currentScore = (currentScore + effectivePoints).clamp(0, 999999);
+        });
+      }
       return;
     }
 
@@ -12267,7 +12277,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 -1;
                             int regularScoreVal = calculatedSum > 0
                                 ? calculatedSum
-                                : (storedReg >= 0 ? storedReg : storedScore);
+                                : (storedReg >= 0
+                                      ? storedReg
+                                      : (storedScore - tiePts).clamp(
+                                          0,
+                                          storedScore,
+                                        ));
 
                             if (isMe && myLevelScores.isNotEmpty) {
                               final mySum = myLevelScores.values.fold<int>(
@@ -12317,7 +12332,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 levelScores: cLevelScores,
                                 tieBreakerScore: tiePts,
                                 tieBreakerHistory: cHistory,
-                                totalScore: regularScoreVal,
+                                totalScore: regularScoreVal + tiePts,
                                 explicitRank: explicitRank,
                                 isMe: isMe,
                               ),
@@ -15644,7 +15659,7 @@ class _FinishedTallyRowData {
     if (levelScores.isNotEmpty) {
       return levelScores.values.fold<int>(0, (acc, v) => acc + v);
     }
-    return totalScore;
+    return (totalScore - tieBreakerScore).clamp(0, totalScore);
   }
 
   _FinishedTallyRowData({

@@ -50,11 +50,13 @@ class CompetitorScoreScreen extends StatelessWidget {
                 if (mSum > lvlSum) lvlSum = mSum;
               }
             }
+            final explicitReg =
+                int.tryParse(data['regularScore']?.toString() ?? '');
             final tiePts = int.tryParse(data['tieBreakerScore']?.toString() ?? '') ?? 0;
             if (lvlSum > 0) {
               totalScore = lvlSum + tiePts;
-            } else if (tiePts > 0) {
-              totalScore += tiePts;
+            } else if (explicitReg != null) {
+              totalScore = explicitReg + tiePts;
             }
           }
 

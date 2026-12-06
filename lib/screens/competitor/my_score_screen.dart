@@ -68,11 +68,12 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
         if (mSum > lvlSum) lvlSum = mSum;
       }
     }
+    final explicitReg = int.tryParse(data['regularScore']?.toString() ?? '');
     final tiePts = int.tryParse(data['tieBreakerScore']?.toString() ?? '') ?? 0;
     if (lvlSum > 0) {
       total = lvlSum + tiePts;
-    } else if (tiePts > 0) {
-      total += tiePts;
+    } else if (explicitReg != null) {
+      total = explicitReg + tiePts;
     }
     return total;
   }

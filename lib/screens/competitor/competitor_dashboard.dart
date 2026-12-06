@@ -4038,7 +4038,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
       final regScore = storedReg >= 0
           ? storedReg
           : extractRegularScore(data, score, tbScore);
-      final effectiveTotal = regScore;
+      final effectiveTotal = regScore + tbScore;
       final tbHistory = CanonicalRankingService.parseHistory(
         data['tieBreakerHistory'],
         fallbackTieBreakerScore: tbScore,

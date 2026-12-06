@@ -1556,7 +1556,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     }
 
     List<pw.Widget> buildTable2Widgets() {
-      int regularScoreOf(ReportContestant c) => c.totalScore;
+      int regularScoreOf(ReportContestant c) => c.regularScore;
 
       // Group active contestants by regular score to identify who tied.
       final Map<int, List<ReportContestant>> activeByRegScore = {};
@@ -2471,12 +2471,15 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       ].reduce((a, b) => a > b ? a : b);
 
       final storedRegular = _toInt(d['regularScore'] ?? -1);
-      final int finalTotal = sumLevels > 0
+      final int regularTotal = sumLevels > 0
           ? sumLevels
-          : (storedRegular >= 0 ? storedRegular : total);
-      if (sumLevels == 0 && finalTotal > 0 && extractedLevels[1] == 0) {
-        extractedLevels[1] = finalTotal;
+          : (storedRegular >= 0
+                ? storedRegular
+                : (total - effectiveTb).clamp(0, total));
+      if (sumLevels == 0 && regularTotal > 0 && extractedLevels[1] == 0) {
+        extractedLevels[1] = regularTotal;
       }
+      final int finalTotal = regularTotal + effectiveTb;
 
       final sessionHistories = CanonicalRankingService.parseSessionHistories(
         quizData['tieBreakerHistories'],
@@ -2556,7 +2559,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             (c) => CanonicalRankInput(
               uid: c.id,
               name: c.teamName.isNotEmpty ? c.teamName : c.name,
-              regularScore: c.totalScore,
+              regularScore: c.regularScore,
               isEliminated: c.isEliminated,
               tieBreakerScore: c.tieBreakerScore,
               tieBreakerHistory: c.tieBreakerHistory,
@@ -2601,7 +2604,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
       final ra = a.canonicalRank ?? 999999;
       final rb = b.canonicalRank ?? 999999;
       if (ra != rb) return ra.compareTo(rb);
-      final r = b.totalScore.compareTo(a.totalScore);
+      final r = b.regularScore.compareTo(a.regularScore);
       if (r != 0) return r;
       final hc = CanonicalRankingService.compareHistories(
         b.tieBreakerHistory,
@@ -4840,6 +4843,12 @@ class ReportContestant {
   final bool wonTieBreaker;
   final int submissionTimeMs;
   final DateTime? registeredAt;
+
+  int get regularScore {
+    final lvlSum = levelScores.values.fold<int>(0, (acc, v) => acc + v);
+    if (lvlSum > 0) return lvlSum;
+    return (totalScore - tieBreakerScore).clamp(0, totalScore);
+  }
 
   const ReportContestant({
     required this.id,
@@ -7980,7 +7989,7 @@ class _ManageReportSignaturesDialogState
   }
 
   Widget _buildPreviewFinalStandings() {
-    int regularScoreOf(ReportContestant c) => c.totalScore;
+    int regularScoreOf(ReportContestant c) => c.regularScore;
 
     final Map<int, List<ReportContestant>> activeByReg = {};
     for (final c in widget.rankings) {

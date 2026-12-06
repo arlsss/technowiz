@@ -1962,6 +1962,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                 'Uncategorized',
             'sessionLevel': currentLevel,
             'isTieBreaker': currentLevel.trim().toLowerCase() == 'tie breaker',
+            if (currentLevel.trim().toLowerCase() == 'tie breaker') 'points': 1,
             'order': nextOrder,
             'addedAt': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
@@ -4725,7 +4726,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Manage questions used only when contestants have tied scores.',
+                    'Manage questions used only when contestants have tied scores (Default: 1 pt per correct answer).',
                     style: TextStyle(color: textGrey, fontSize: 11),
                   ),
                   const SizedBox(height: 10),
@@ -4831,7 +4832,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                         ),
                         SizedBox(height: 4),
                         Text(
-                          'Manage questions used only when contestants have tied scores.',
+                          'Manage questions used only when contestants have tied scores (Default: 1 pt per correct answer).',
                           style: TextStyle(color: textGrey, fontSize: 11),
                         ),
                       ],
