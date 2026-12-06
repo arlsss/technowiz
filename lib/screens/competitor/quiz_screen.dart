@@ -14,6 +14,7 @@ import 'contestant_overall_tally_screen.dart';
 import 'published_winners_dialog.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../services/server_clock_service.dart';
 import '../../widgets/celebration_party_poppers.dart';
 
 class QuizScreen extends StatefulWidget {
@@ -28,6 +29,7 @@ class QuizScreen extends StatefulWidget {
 class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   Timer? timer;
   int? _questionEndsAtMs;
+  int _activeQuestionDurationSeconds = 0;
   String? _lastActiveTieBreakerRoundId;
   String? _cachedProfileUid;
   String _cachedUserName = '';
@@ -46,8 +48,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     if (!mounted || wasPaused || _hasExitedToDashboard) return;
     final int? endsAt = _questionEndsAtMs;
     if (endsAt == null) return;
-    final int remainingMs = endsAt - DateTime.now().millisecondsSinceEpoch;
-    final int computed = remainingMs <= 0 ? 0 : ((remainingMs + 999) ~/ 1000);
+    final int computed = ServerClockService.instance.computeRemainingSeconds(
+      endsAtServerMs: endsAt,
+      maxSeconds: _activeQuestionDurationSeconds > 0
+          ? _activeQuestionDurationSeconds
+          : null,
+    );
     if (computed != timeLeft) {
       setState(() {
         timeLeft = computed;
@@ -69,7 +75,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _syncTimerFromEndsAt();
+      ServerClockService.instance.sync().then((_) => _syncTimerFromEndsAt());
     }
   }
 
@@ -195,6 +201,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ServerClockService.instance.sync();
     _localLevelPoints.clear();
     _scoredQuestionKeys.clear();
     currentScore = 0;
@@ -1898,7 +1905,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   // after the Quiz Master resumes a manual pause.
   // ==========================================================
 
-  void startTimer({int startFrom = 0, int? endsAtMs}) {
+  void startTimer({
+    int startFrom = 0,
+    int? endsAtMs,
+    int? maxDurationSeconds,
+  }) {
     timer?.cancel();
     if (_hasExitedToDashboard) return;
 
@@ -1907,20 +1918,26 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     nextReadyConfirmed = false;
     confirmedQuestionIndex = -1;
 
-    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int nowServerMs = ServerClockService.instance.nowMs;
     final int resolvedEndsAt = (endsAtMs != null && endsAtMs > 0)
         ? endsAtMs
-        : (nowMs + startFrom * 1000);
+        : (nowServerMs + startFrom * 1000);
+    final int resolvedMax = (maxDurationSeconds != null && maxDurationSeconds > 0)
+        ? maxDurationSeconds
+        : (startFrom > 0 ? startFrom : 0);
     _questionEndsAtMs = resolvedEndsAt;
-    final int initialRemMs = resolvedEndsAt - nowMs;
-    timeLeft = initialRemMs <= 0 ? 0 : ((initialRemMs + 999) ~/ 1000);
+    _activeQuestionDurationSeconds = resolvedMax;
+    timeLeft = ServerClockService.instance.computeRemainingSeconds(
+      endsAtServerMs: resolvedEndsAt,
+      maxSeconds: resolvedMax > 0 ? resolvedMax : null,
+    );
     showHurryUp = timeLeft <= 5 && timeLeft > 0 && !answered;
 
     if (mounted) {
       setState(() {});
     }
 
-    timer = Timer.periodic(const Duration(milliseconds: 250), (timer) async {
+    timer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
       if (!mounted) {
         timer.cancel();
         return;
@@ -1935,11 +1952,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       }
 
       final int targetEndsAt = _questionEndsAtMs ?? 0;
-      final int remainingMs =
-          targetEndsAt - DateTime.now().millisecondsSinceEpoch;
-      final int computedLeft = remainingMs <= 0
-          ? 0
-          : ((remainingMs + 999) ~/ 1000);
+      final int computedLeft = ServerClockService.instance
+          .computeRemainingSeconds(
+            endsAtServerMs: targetEndsAt,
+            maxSeconds: _activeQuestionDurationSeconds > 0
+                ? _activeQuestionDurationSeconds
+                : null,
+          );
 
       if (computedLeft > 0) {
         if (computedLeft != timeLeft ||
@@ -2599,11 +2618,23 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                           : 1)))
         : questionNumber;
 
+    final dynamic rawCountdownStart = _latestQuizData['countdownStartServerMs'];
+    final int? countdownStartServerMs = rawCountdownStart is num
+        ? rawCountdownStart.toInt()
+        : int.tryParse(rawCountdownStart?.toString() ?? '');
+    final int countdownDurationSeconds =
+        int.tryParse(
+          _latestQuizData['countdownDurationSeconds']?.toString() ?? '',
+        ) ??
+        3;
+
     return QuizCountdownScreen(
       countdown: countdown,
       questionNumber: effectiveQuestionNumber,
       currentLevel: isTieBreaker ? null : activeLevel,
       isTieBreaker: isTieBreaker,
+      countdownStartServerMs: countdownStartServerMs,
+      countdownDurationSeconds: countdownDurationSeconds,
     );
   }
 
@@ -10371,12 +10402,32 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               !isManuallyPaused &&
               (wasPaused || resumeCount > _lastHandledResumeCount!);
 
-          final int? rawQuestionEndsAtMs = quizData['questionEndsAtMs'] is num
-              ? (quizData['questionEndsAtMs'] as num).toInt()
-              : int.tryParse(quizData['questionEndsAtMs']?.toString() ?? '');
+          final dynamic rawEndsField =
+              quizData['questionEndsAtServerMs'] ??
+              quizData['questionEndsAtMs'];
+          final int? rawQuestionEndsAtMs = rawEndsField is num
+              ? rawEndsField.toInt()
+              : int.tryParse(rawEndsField?.toString() ?? '');
+          final int rawDurationFromSession =
+              int.tryParse(
+                (quizData['questionDurationSeconds'] ??
+                        quizData['configuredTimerSeconds'])
+                    ?.toString() ??
+                    '',
+              ) ??
+              0;
+          final int configuredMaxSeconds = rawDurationFromSession > 0
+              ? rawDurationFromSession
+              : (rawSessionTimer > 0
+                    ? rawSessionTimer
+                    : ServerClockService.resolveConfiguredTimerSeconds(
+                        quizData: quizData,
+                        level: currentLevel,
+                        isTieBreaker: isTieBreakerActive,
+                      ));
 
-          // Calculate the live remaining time from the shared Firestore deadline
-          // timestamp (questionEndsAtMs), preventing timer drift on backgrounded tabs.
+          // Calculate the live remaining time from the shared Firestore server-clock
+          // deadline timestamp, clamped strictly to Admin's configured duration.
           final int sessionTimer;
           if (isManuallyPaused) {
             timer?.cancel();
@@ -10397,10 +10448,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               rawQuestionEndsAtMs > 0) {
             wasPaused = false;
             _lastHandledResumeCount = resumeCount;
+            final bool endsAtChanged = _questionEndsAtMs != rawQuestionEndsAtMs;
             _questionEndsAtMs = rawQuestionEndsAtMs;
-            final int remMs =
-                rawQuestionEndsAtMs - DateTime.now().millisecondsSinceEpoch;
-            sessionTimer = remMs <= 0 ? 0 : ((remMs + 999) ~/ 1000);
+            _activeQuestionDurationSeconds = configuredMaxSeconds;
+            sessionTimer = ServerClockService.instance.computeRemainingSeconds(
+              endsAtServerMs: rawQuestionEndsAtMs,
+              maxSeconds: configuredMaxSeconds,
+            );
             if (justResumed &&
                 sessionTimer > 0 &&
                 currentAnswerTimedOut &&
@@ -10409,13 +10463,24 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               resultRevealed = false;
               currentAnswerTimedOut = false;
             }
-            if (justResumed && !resultRevealed && sessionTimer > 0) {
+            final bool needsResyncTimer =
+                !resultRevealed &&
+                sessionTimer > 0 &&
+                (justResumed ||
+                    (timerStartedForQuestion == currentQuestion &&
+                        (endsAtChanged || timer == null || !timer!.isActive)));
+            if (needsResyncTimer) {
               final int restartFrom = sessionTimer;
               final int targetEnds = rawQuestionEndsAtMs;
+              final int targetMax = configuredMaxSeconds;
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (!mounted) return;
                 if (!resultRevealed && !wasPaused && restartFrom > 0) {
-                  startTimer(startFrom: restartFrom, endsAtMs: targetEnds);
+                  startTimer(
+                    startFrom: restartFrom,
+                    endsAtMs: targetEnds,
+                    maxDurationSeconds: targetMax,
+                  );
                   timerStartedForQuestion = currentQuestion;
                 }
               });
@@ -11165,6 +11230,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 startTimer(
                   startFrom: sessionTimer,
                   endsAtMs: rawQuestionEndsAtMs,
+                  maxDurationSeconds: configuredMaxSeconds,
                 );
                 timerStartedForQuestion = currentQuestion;
               }
@@ -11178,7 +11244,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               timerStartedForQuestion != currentQuestion) {
             // The currentQuestion can stay the same while the
             // Quiz Master runs the ready check/countdown. Once the
-            // countdown ends, start the 30-second timer exactly once.
+            // countdown ends, start the synchronized timer exactly once.
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
 
@@ -11190,6 +11256,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 startTimer(
                   startFrom: sessionTimer,
                   endsAtMs: rawQuestionEndsAtMs,
+                  maxDurationSeconds: configuredMaxSeconds,
                 );
                 timerStartedForQuestion = currentQuestion;
               }
@@ -12006,7 +12073,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                             if (sData['scoredQuestions'] is Map) {
                               (sData['scoredQuestions'] as Map).forEach((k, v) {
                                 final keyStr = k.toString();
-                                final m = RegExp(r'^lvl_(\d+)_').firstMatch(keyStr);
+                                final m = RegExp(
+                                  r'^lvl_(\d+)_',
+                                ).firstMatch(keyStr);
                                 if (m != null) {
                                   final lvl = int.tryParse(m.group(1)!);
                                   final pts = int.tryParse(v.toString()) ?? 0;
@@ -12038,7 +12107,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                               }
                             }
 
-                            if (scoredByLevel.isEmpty && sData['levelScores'] is Map) {
+                            if (scoredByLevel.isEmpty &&
+                                sData['levelScores'] is Map) {
                               for (final entry
                                   in (sData['levelScores'] as Map).entries) {
                                 final key = entry.key.toString();
@@ -12061,7 +12131,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                               }
                             }
 
-                            if (scoredByLevel.isEmpty && cData['levelScores'] is Map) {
+                            if (scoredByLevel.isEmpty &&
+                                cData['levelScores'] is Map) {
                               for (final entry
                                   in (cData['levelScores'] as Map).entries) {
                                 final key = entry.key.toString();
@@ -12091,7 +12162,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 if (keyStr.startsWith('tb_')) {
                                   final val = int.tryParse(v.toString()) ?? 0;
                                   if (val > 0) {
-                                    final m = RegExp(r'q(\d+)$').firstMatch(keyStr);
+                                    final m = RegExp(
+                                      r'q(\d+)$',
+                                    ).firstMatch(keyStr);
                                     scoredTbKeys.add(
                                       m != null ? 'tb_q${m.group(1)}' : keyStr,
                                     );
@@ -12116,14 +12189,28 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 cLevelScores[entry.key] = entry.value;
                                 allQuizLevels.add(entry.key);
                               }
-                            } else if (tiePts > 0 && cLevelScores.containsKey(1) && scoredByLevel.isEmpty) {
+                            } else if (tiePts > 0 &&
+                                cLevelScores.containsKey(1) &&
+                                scoredByLevel.isEmpty) {
                               // If Level 1 was accidentally polluted with tie-breaker points
-                              final storedScore = int.tryParse(
-                                (sData['score'] ?? sData['totalScore'] ?? cData['finalScore'] ?? cData['score'])?.toString() ?? '',
-                              ) ?? 0;
+                              final storedScore =
+                                  int.tryParse(
+                                    (sData['score'] ??
+                                                sData['totalScore'] ??
+                                                cData['finalScore'] ??
+                                                cData['score'])
+                                            ?.toString() ??
+                                        '',
+                                  ) ??
+                                  0;
                               int currentSum = 0;
-                              for (final p in cLevelScores.values) { currentSum += p; }
-                              if (currentSum > 0 && (currentSum + tiePts) > storedScore && (currentSum == storedScore || (currentSum - tiePts) <= storedScore)) {
+                              for (final p in cLevelScores.values) {
+                                currentSum += p;
+                              }
+                              if (currentSum > 0 &&
+                                  (currentSum + tiePts) > storedScore &&
+                                  (currentSum == storedScore ||
+                                      (currentSum - tiePts) <= storedScore)) {
                                 final rawL1 = cLevelScores[1] ?? 0;
                                 if (rawL1 >= tiePts) {
                                   cLevelScores[1] = rawL1 - tiePts;
@@ -12147,8 +12234,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 ) ??
                                 0;
 
-                            final int storedReg = int.tryParse(
-                                  (sData['regularScore'] ?? cData['regularScore'])
+                            final int storedReg =
+                                int.tryParse(
+                                  (sData['regularScore'] ??
+                                              cData['regularScore'])
                                           ?.toString() ??
                                       '',
                                 ) ??
@@ -12172,7 +12261,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                   sessionData['officialFinalRanks'] ??
                                       sessionData['officialRanks'],
                                 );
-                            final rawRankVal = officialRanksMap[cUid] ??
+                            final rawRankVal =
+                                officialRanksMap[cUid] ??
                                 cData['finalRank'] ??
                                 cData['rank'] ??
                                 sData['finalRank'] ??
@@ -12186,7 +12276,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 CanonicalRankingService.parseSessionHistories(
                                   sessionData['tieBreakerHistories'],
                                 );
-                            final cHistory = sessionHistories[cUid] ??
+                            final cHistory =
+                                sessionHistories[cUid] ??
                                 CanonicalRankingService.parseHistory(
                                   sData['tieBreakerHistory'],
                                   fallbackTieBreakerScore: tiePts,
@@ -12240,7 +12331,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                             for (final r in canonicalRanked) r.uid: r,
                           };
                           for (final t in tallyList) {
-                            t.rank = canonicalByUid[t.uid]?.rank ??
+                            t.rank =
+                                canonicalByUid[t.uid]?.rank ??
                                 t.explicitRank ??
                                 1;
                           }
@@ -12409,688 +12501,753 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                 child: SafeArea(
                                   child: Center(
                                     child: SingleChildScrollView(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 20,
-                                  ),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth:
-                                          _finishedCongratulationsTabIndex == 1
-                                          ? 620
-                                          : 440,
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        // ==========================================
-                                        // TOP NAVIGATION BAR (My Result vs Overall Tally)
-                                        // ==========================================
-                                        Container(
-                                          margin: const EdgeInsets.only(
-                                            bottom: 16,
-                                          ),
-                                          padding: const EdgeInsets.all(4),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              30,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(0xFFE2E8F0),
-                                              width: 1.2,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(
-                                                  alpha: 0.08,
-                                                ),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 3),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 20,
+                                      ),
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxWidth:
+                                              _finishedCongratulationsTabIndex ==
+                                                  1
+                                              ? 620
+                                              : 440,
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            // ==========================================
+                                            // TOP NAVIGATION BAR (My Result vs Overall Tally)
+                                            // ==========================================
+                                            Container(
+                                              margin: const EdgeInsets.only(
+                                                bottom: 16,
                                               ),
-                                            ],
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Expanded(
-                                                child: InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(26),
-                                                  onTap: () {
-                                                    if (_finishedCongratulationsTabIndex !=
-                                                        0) {
-                                                      setState(
-                                                        () =>
-                                                            _finishedCongratulationsTabIndex =
-                                                                0,
-                                                      );
-                                                      _saveQuizTabIndex(
-                                                        _contestantCongratsTabKey,
-                                                        0,
-                                                      );
-                                                    }
-                                                  },
-                                                  child: AnimatedContainer(
-                                                    duration: const Duration(
-                                                      milliseconds: 200,
-                                                    ),
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          vertical: 10,
+                                              padding: const EdgeInsets.all(4),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(30),
+                                                border: Border.all(
+                                                  color: const Color(
+                                                    0xFFE2E8F0,
+                                                  ),
+                                                  width: 1.2,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                          alpha: 0.08,
                                                         ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          _finishedCongratulationsTabIndex ==
-                                                              0
-                                                          ? primaryGreen
-                                                          : Colors.transparent,
+                                                    blurRadius: 10,
+                                                    offset: const Offset(0, 3),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: InkWell(
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                             26,
                                                           ),
-                                                      boxShadow:
-                                                          _finishedCongratulationsTabIndex ==
-                                                              0
-                                                          ? [
-                                                              BoxShadow(
-                                                                color: primaryGreen
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.35,
-                                                                    ),
-                                                                blurRadius: 8,
-                                                                offset:
-                                                                    const Offset(
-                                                                      0,
-                                                                      2,
-                                                                    ),
-                                                              ),
-                                                            ]
-                                                          : null,
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisAlignment:
-                                                          MainAxisAlignment
-                                                              .center,
-                                                      children: [
-                                                        Icon(
-                                                          Icons
-                                                              .emoji_events_rounded,
-                                                          size: 18,
+                                                      onTap: () {
+                                                        if (_finishedCongratulationsTabIndex !=
+                                                            0) {
+                                                          setState(
+                                                            () =>
+                                                                _finishedCongratulationsTabIndex =
+                                                                    0,
+                                                          );
+                                                          _saveQuizTabIndex(
+                                                            _contestantCongratsTabKey,
+                                                            0,
+                                                          );
+                                                        }
+                                                      },
+                                                      child: AnimatedContainer(
+                                                        duration:
+                                                            const Duration(
+                                                              milliseconds: 200,
+                                                            ),
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              vertical: 10,
+                                                            ),
+                                                        decoration: BoxDecoration(
                                                           color:
                                                               _finishedCongratulationsTabIndex ==
                                                                   0
-                                                              ? Colors.white
-                                                              : const Color(
-                                                                  0xFF64748B,
-                                                                ),
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 8,
-                                                        ),
-                                                        Text(
-                                                          "MY RESULT",
-                                                          style: TextStyle(
-                                                            fontSize: 13,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                            letterSpacing: 0.5,
-                                                            color:
-                                                                _finishedCongratulationsTabIndex ==
-                                                                    0
-                                                                ? Colors.white
-                                                                : const Color(
-                                                                    0xFF64748B,
+                                                              ? primaryGreen
+                                                              : Colors
+                                                                    .transparent,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                26,
+                                                              ),
+                                                          boxShadow:
+                                                              _finishedCongratulationsTabIndex ==
+                                                                  0
+                                                              ? [
+                                                                  BoxShadow(
+                                                                    color: primaryGreen
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              0.35,
+                                                                        ),
+                                                                    blurRadius:
+                                                                        8,
+                                                                    offset:
+                                                                        const Offset(
+                                                                          0,
+                                                                          2,
+                                                                        ),
                                                                   ),
-                                                          ),
+                                                                ]
+                                                              : null,
                                                         ),
-                                                      ],
+                                                        child: Row(
+                                                          mainAxisAlignment:
+                                                              MainAxisAlignment
+                                                                  .center,
+                                                          children: [
+                                                            Icon(
+                                                              Icons
+                                                                  .emoji_events_rounded,
+                                                              size: 18,
+                                                              color:
+                                                                  _finishedCongratulationsTabIndex ==
+                                                                      0
+                                                                  ? Colors.white
+                                                                  : const Color(
+                                                                      0xFF64748B,
+                                                                    ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 8,
+                                                            ),
+                                                            Text(
+                                                              "MY RESULT",
+                                                              style: TextStyle(
+                                                                fontSize: 13,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                                letterSpacing:
+                                                                    0.5,
+                                                                color:
+                                                                    _finishedCongratulationsTabIndex ==
+                                                                        0
+                                                                    ? Colors
+                                                                          .white
+                                                                    : const Color(
+                                                                        0xFF64748B,
+                                                                      ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                child: InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(26),
-                                                  onTap: () {
-                                                    if (_finishedCongratulationsTabIndex !=
-                                                        1) {
-                                                      setState(
-                                                        () =>
-                                                            _finishedCongratulationsTabIndex =
-                                                                1,
-                                                      );
-                                                      _saveQuizTabIndex(
-                                                        _contestantCongratsTabKey,
-                                                        1,
-                                                      );
-                                                    }
-                                                  },
-                                                  child: AnimatedContainer(
-                                                    duration: const Duration(
-                                                      milliseconds: 200,
-                                                    ),
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          vertical: 10,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          _finishedCongratulationsTabIndex ==
-                                                              1
-                                                          ? primaryGreen
-                                                          : Colors.transparent,
+                                                  Expanded(
+                                                    child: InkWell(
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                             26,
                                                           ),
-                                                      boxShadow:
-                                                          _finishedCongratulationsTabIndex ==
-                                                              1
-                                                          ? [
-                                                              BoxShadow(
-                                                                color: primaryGreen
+                                                      onTap: () {
+                                                        if (_finishedCongratulationsTabIndex !=
+                                                            1) {
+                                                          setState(
+                                                            () =>
+                                                                _finishedCongratulationsTabIndex =
+                                                                    1,
+                                                          );
+                                                          _saveQuizTabIndex(
+                                                            _contestantCongratsTabKey,
+                                                            1,
+                                                          );
+                                                        }
+                                                      },
+                                                      child: AnimatedContainer(
+                                                        duration:
+                                                            const Duration(
+                                                              milliseconds: 200,
+                                                            ),
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              vertical: 10,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              _finishedCongratulationsTabIndex ==
+                                                                  1
+                                                              ? primaryGreen
+                                                              : Colors
+                                                                    .transparent,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                26,
+                                                              ),
+                                                          boxShadow:
+                                                              _finishedCongratulationsTabIndex ==
+                                                                  1
+                                                              ? [
+                                                                  BoxShadow(
+                                                                    color: primaryGreen
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              0.35,
+                                                                        ),
+                                                                    blurRadius:
+                                                                        8,
+                                                                    offset:
+                                                                        const Offset(
+                                                                          0,
+                                                                          2,
+                                                                        ),
+                                                                  ),
+                                                                ]
+                                                              : null,
+                                                        ),
+                                                        child: Row(
+                                                          mainAxisAlignment:
+                                                              MainAxisAlignment
+                                                                  .center,
+                                                          children: [
+                                                            Icon(
+                                                              Icons
+                                                                  .leaderboard_rounded,
+                                                              size: 18,
+                                                              color:
+                                                                  _finishedCongratulationsTabIndex ==
+                                                                      1
+                                                                  ? Colors.white
+                                                                  : const Color(
+                                                                      0xFF64748B,
+                                                                    ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 8,
+                                                            ),
+                                                            Text(
+                                                              "FINAL TALLY",
+                                                              style: TextStyle(
+                                                                fontSize: 13,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                                letterSpacing:
+                                                                    0.5,
+                                                                color:
+                                                                    _finishedCongratulationsTabIndex ==
+                                                                        1
+                                                                    ? Colors
+                                                                          .white
+                                                                    : const Color(
+                                                                        0xFF64748B,
+                                                                      ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+
+                                            // ==========================================
+                                            // TAB 0: MY RESULT CARD
+                                            // ==========================================
+                                            if (_finishedCongratulationsTabIndex ==
+                                                0)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 24,
+                                                      vertical: 28,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius:
+                                                      BorderRadius.circular(28),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: rankColor
+                                                          .withValues(
+                                                            alpha: 0.25,
+                                                          ),
+                                                      blurRadius: 28,
+                                                      offset: const Offset(
+                                                        0,
+                                                        10,
+                                                      ),
+                                                    ),
+                                                    BoxShadow(
+                                                      color: Colors.black
+                                                          .withValues(
+                                                            alpha: 0.08,
+                                                          ),
+                                                      blurRadius: 10,
+                                                      offset: const Offset(
+                                                        0,
+                                                        4,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                  border: Border.all(
+                                                    color: rankColor.withValues(
+                                                      alpha: 0.4,
+                                                    ),
+                                                    width: 1.8,
+                                                  ),
+                                                ),
+                                                child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    // Top Tag: QUIZ COMPLETED
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 14,
+                                                            vertical: 5,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xFFF1F5F9,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              16,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: const Color(
+                                                            0xFFCBD5E1,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      child: const Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Icon(
+                                                            Icons.flag_rounded,
+                                                            color: Color(
+                                                              0xFF0F172A,
+                                                            ),
+                                                            size: 14,
+                                                          ),
+                                                          SizedBox(width: 6),
+                                                          Text(
+                                                            "QUIZ COMPLETED",
+                                                            style: TextStyle(
+                                                              fontSize: 11,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              letterSpacing:
+                                                                  1.0,
+                                                              color: Color(
+                                                                0xFF0F172A,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+
+                                                    const SizedBox(height: 18),
+
+                                                    // Trophy / Badge Image with glow
+                                                    Container(
+                                                      width: 130,
+                                                      height: 130,
+                                                      decoration: BoxDecoration(
+                                                        shape: BoxShape.circle,
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: rankColor
+                                                                .withValues(
+                                                                  alpha: 0.35,
+                                                                ),
+                                                            blurRadius: 24,
+                                                            spreadRadius: 2,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      child: ClipOval(
+                                                        child: Image.asset(
+                                                          trophyAsset,
+                                                          fit: BoxFit.cover,
+                                                          errorBuilder:
+                                                              (
+                                                                _,
+                                                                _,
+                                                                _,
+                                                              ) => Container(
+                                                                color: rankColor
                                                                     .withValues(
                                                                       alpha:
-                                                                          0.35,
+                                                                          0.15,
                                                                     ),
-                                                                blurRadius: 8,
-                                                                offset:
-                                                                    const Offset(
-                                                                      0,
-                                                                      2,
-                                                                    ),
+                                                                child: Icon(
+                                                                  isTop3
+                                                                      ? Icons
+                                                                            .emoji_events_rounded
+                                                                      : Icons
+                                                                            .military_tech_rounded,
+                                                                  size: 72,
+                                                                  color:
+                                                                      rankColor,
+                                                                ),
                                                               ),
-                                                            ]
-                                                          : null,
+                                                        ),
+                                                      ),
                                                     ),
-                                                    child: Row(
+
+                                                    const SizedBox(height: 16),
+
+                                                    // Header: CONGRATULATIONS!
+                                                    Text(
+                                                      isTop3
+                                                          ? "CONGRATULATIONS!"
+                                                          : "WELL DONE!",
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: 24,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        letterSpacing: 0.8,
+                                                        color: isTop3
+                                                            ? const Color(
+                                                                0xFFD97706,
+                                                              )
+                                                            : const Color(
+                                                                0xFF1E3A8A,
+                                                              ),
+                                                      ),
+                                                    ),
+
+                                                    const SizedBox(height: 6),
+
+                                                    // Big Rank Banner: "YOU'RE RANK 1!"
+                                                    Container(
+                                                      margin:
+                                                          const EdgeInsets.symmetric(
+                                                            vertical: 6,
+                                                          ),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 20,
+                                                            vertical: 8,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        gradient: LinearGradient(
+                                                          colors: isTop3
+                                                              ? [
+                                                                  rankColor,
+                                                                  rankColor
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.8,
+                                                                      ),
+                                                                ]
+                                                              : [
+                                                                  const Color(
+                                                                    0xFF2563EB,
+                                                                  ),
+                                                                  const Color(
+                                                                    0xFF1D4ED8,
+                                                                  ),
+                                                                ],
+                                                          begin:
+                                                              Alignment.topLeft,
+                                                          end: Alignment
+                                                              .bottomRight,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              20,
+                                                            ),
+                                                        boxShadow: [
+                                                          BoxShadow(
+                                                            color: rankColor
+                                                                .withValues(
+                                                                  alpha: 0.4,
+                                                                ),
+                                                            blurRadius: 12,
+                                                            offset:
+                                                                const Offset(
+                                                                  0,
+                                                                  4,
+                                                                ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      child: Text(
+                                                        "YOU'RE RANK $finalRank!",
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: const TextStyle(
+                                                          fontSize: 22,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: Colors.white,
+                                                          letterSpacing: 0.6,
+                                                        ),
+                                                      ),
+                                                    ),
+
+                                                    Text(
+                                                      rankSubtitle,
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: rankColor,
+                                                        letterSpacing: 0.5,
+                                                      ),
+                                                    ),
+
+                                                    const SizedBox(height: 18),
+                                                    const Divider(
+                                                      height: 1,
+                                                      color: Color(0xFFE2E8F0),
+                                                    ),
+                                                    const SizedBox(height: 16),
+
+                                                    // Name / Team
+                                                    Row(
                                                       mainAxisAlignment:
                                                           MainAxisAlignment
                                                               .center,
                                                       children: [
                                                         Icon(
-                                                          Icons
-                                                              .leaderboard_rounded,
-                                                          size: 18,
-                                                          color:
-                                                              _finishedCongratulationsTabIndex ==
-                                                                  1
-                                                              ? Colors.white
-                                                              : const Color(
-                                                                  0xFF64748B,
-                                                                ),
+                                                          isTeam
+                                                              ? Icons
+                                                                    .groups_rounded
+                                                              : Icons
+                                                                    .person_rounded,
+                                                          size: 20,
+                                                          color: primaryGreen,
                                                         ),
                                                         const SizedBox(
                                                           width: 8,
                                                         ),
-                                                        Text(
-                                                          "FINAL TALLY",
-                                                          style: TextStyle(
-                                                            fontSize: 13,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                            letterSpacing: 0.5,
-                                                            color:
-                                                                _finishedCongratulationsTabIndex ==
-                                                                    1
-                                                                ? Colors.white
-                                                                : const Color(
-                                                                    0xFF64748B,
+                                                        Flexible(
+                                                          child: Text(
+                                                            myDisplayName,
+                                                            textAlign: TextAlign
+                                                                .center,
+                                                            style:
+                                                                const TextStyle(
+                                                                  fontSize: 18,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                  color: Color(
+                                                                    0xFF0F172A,
                                                                   ),
+                                                                ),
                                                           ),
                                                         ),
                                                       ],
                                                     ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
 
-                                        // ==========================================
-                                        // TAB 0: MY RESULT CARD
-                                        // ==========================================
-                                        if (_finishedCongratulationsTabIndex ==
-                                            0)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 24,
-                                              vertical: 28,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white,
-                                              borderRadius:
-                                                  BorderRadius.circular(28),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: rankColor.withValues(
-                                                    alpha: 0.25,
-                                                  ),
-                                                  blurRadius: 28,
-                                                  offset: const Offset(0, 10),
-                                                ),
-                                                BoxShadow(
-                                                  color: Colors.black
-                                                      .withValues(alpha: 0.08),
-                                                  blurRadius: 10,
-                                                  offset: const Offset(0, 4),
-                                                ),
-                                              ],
-                                              border: Border.all(
-                                                color: rankColor.withValues(
-                                                  alpha: 0.4,
-                                                ),
-                                                width: 1.8,
-                                              ),
-                                            ),
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                // Top Tag: QUIZ COMPLETED
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 14,
-                                                        vertical: 5,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(
-                                                      0xFFF1F5F9,
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          16,
-                                                        ),
-                                                    border: Border.all(
-                                                      color: const Color(
-                                                        0xFFCBD5E1,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  child: const Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        Icons.flag_rounded,
-                                                        color: Color(
-                                                          0xFF0F172A,
-                                                        ),
-                                                        size: 14,
-                                                      ),
-                                                      SizedBox(width: 6),
+                                                    if (isTeam &&
+                                                        myMembers
+                                                            .isNotEmpty) ...[
+                                                      const SizedBox(height: 4),
                                                       Text(
-                                                        "QUIZ COMPLETED",
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                          letterSpacing: 1.0,
-                                                          color: Color(
-                                                            0xFF0F172A,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-
-                                                const SizedBox(height: 18),
-
-                                                // Trophy / Badge Image with glow
-                                                Container(
-                                                  width: 130,
-                                                  height: 130,
-                                                  decoration: BoxDecoration(
-                                                    shape: BoxShape.circle,
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        color: rankColor
-                                                            .withValues(
-                                                              alpha: 0.35,
-                                                            ),
-                                                        blurRadius: 24,
-                                                        spreadRadius: 2,
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  child: ClipOval(
-                                                    child: Image.asset(
-                                                      trophyAsset,
-                                                      fit: BoxFit.cover,
-                                                      errorBuilder: (_, _, _) =>
-                                                          Container(
-                                                            color: rankColor
-                                                                .withValues(
-                                                                  alpha: 0.15,
-                                                                ),
-                                                            child: Icon(
-                                                              isTop3
-                                                                  ? Icons
-                                                                        .emoji_events_rounded
-                                                                  : Icons
-                                                                        .military_tech_rounded,
-                                                              size: 72,
-                                                              color: rankColor,
-                                                            ),
-                                                          ),
-                                                    ),
-                                                  ),
-                                                ),
-
-                                                const SizedBox(height: 16),
-
-                                                // Header: CONGRATULATIONS!
-                                                Text(
-                                                  isTop3
-                                                      ? "CONGRATULATIONS!"
-                                                      : "WELL DONE!",
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontSize: 24,
-                                                    fontWeight: FontWeight.w900,
-                                                    letterSpacing: 0.8,
-                                                    color: isTop3
-                                                        ? const Color(
-                                                            0xFFD97706,
-                                                          )
-                                                        : const Color(
-                                                            0xFF1E3A8A,
-                                                          ),
-                                                  ),
-                                                ),
-
-                                                const SizedBox(height: 6),
-
-                                                // Big Rank Banner: "YOU'RE RANK 1!"
-                                                Container(
-                                                  margin:
-                                                      const EdgeInsets.symmetric(
-                                                        vertical: 6,
-                                                      ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 20,
-                                                        vertical: 8,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    gradient: LinearGradient(
-                                                      colors: isTop3
-                                                          ? [
-                                                              rankColor,
-                                                              rankColor
-                                                                  .withValues(
-                                                                    alpha: 0.8,
-                                                                  ),
-                                                            ]
-                                                          : [
-                                                              const Color(
-                                                                0xFF2563EB,
-                                                              ),
-                                                              const Color(
-                                                                0xFF1D4ED8,
-                                                              ),
-                                                            ],
-                                                      begin: Alignment.topLeft,
-                                                      end:
-                                                          Alignment.bottomRight,
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          20,
-                                                        ),
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        color: rankColor
-                                                            .withValues(
-                                                              alpha: 0.4,
-                                                            ),
-                                                        blurRadius: 12,
-                                                        offset: const Offset(
-                                                          0,
-                                                          4,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  child: Text(
-                                                    "YOU'RE RANK $finalRank!",
-                                                    textAlign: TextAlign.center,
-                                                    style: const TextStyle(
-                                                      fontSize: 22,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: Colors.white,
-                                                      letterSpacing: 0.6,
-                                                    ),
-                                                  ),
-                                                ),
-
-                                                Text(
-                                                  rankSubtitle,
-                                                  style: TextStyle(
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: rankColor,
-                                                    letterSpacing: 0.5,
-                                                  ),
-                                                ),
-
-                                                const SizedBox(height: 18),
-                                                const Divider(
-                                                  height: 1,
-                                                  color: Color(0xFFE2E8F0),
-                                                ),
-                                                const SizedBox(height: 16),
-
-                                                // Name / Team
-                                                Row(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  children: [
-                                                    Icon(
-                                                      isTeam
-                                                          ? Icons.groups_rounded
-                                                          : Icons
-                                                                .person_rounded,
-                                                      size: 20,
-                                                      color: primaryGreen,
-                                                    ),
-                                                    const SizedBox(width: 8),
-                                                    Flexible(
-                                                      child: Text(
-                                                        myDisplayName,
+                                                        "Members: ${myMembers.join(', ')}",
                                                         textAlign:
                                                             TextAlign.center,
                                                         style: const TextStyle(
-                                                          fontSize: 18,
-                                                          fontWeight:
-                                                              FontWeight.w800,
+                                                          fontSize: 12,
                                                           color: Color(
-                                                            0xFF0F172A,
+                                                            0xFF64748B,
                                                           ),
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                        ),
+                                                      ),
+                                                    ],
+
+                                                    const SizedBox(height: 16),
+
+                                                    // Score Box: OVERALL SCORE across all levels
+                                                    Container(
+                                                      width: double.infinity,
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            vertical: 14,
+                                                            horizontal: 16,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xFFF8FAFC,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              16,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: const Color(
+                                                            0xFFE2E8F0,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      child: Column(
+                                                        children: [
+                                                          const Text(
+                                                            "OVERALL SCORE",
+                                                            style: TextStyle(
+                                                              fontSize: 11,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              letterSpacing:
+                                                                  1.0,
+                                                              color: Color(
+                                                                0xFF64748B,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 4,
+                                                          ),
+                                                          Text(
+                                                            "$finalScore ${finalScore == 1 ? 'PT' : 'PTS'}",
+                                                            style: const TextStyle(
+                                                              fontSize: 28,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w900,
+                                                              color:
+                                                                  primaryGreen,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+
+                                                    const SizedBox(height: 22),
+
+                                                    // Action: Return to Dashboard button
+                                                    SizedBox(
+                                                      width: double.infinity,
+                                                      height: 50,
+                                                      child: ElevatedButton.icon(
+                                                        onPressed: () async {
+                                                          await _clearQuizScreenPersistence();
+                                                          if (!context
+                                                              .mounted) {
+                                                            return;
+                                                          }
+                                                          Navigator.of(
+                                                            context,
+                                                          ).pushAndRemoveUntil(
+                                                            MaterialPageRoute(
+                                                              builder: (_) =>
+                                                                  const CompetitorDashboard(),
+                                                            ),
+                                                            (route) => false,
+                                                          );
+                                                        },
+                                                        icon: const Icon(
+                                                          Icons
+                                                              .dashboard_rounded,
+                                                          color: Colors.white,
+                                                          size: 20,
+                                                        ),
+                                                        label: const Text(
+                                                          "RETURN TO DASHBOARD",
+                                                          style: TextStyle(
+                                                            color: Colors.white,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            fontSize: 14.5,
+                                                            letterSpacing: 0.5,
+                                                          ),
+                                                        ),
+                                                        style: ElevatedButton.styleFrom(
+                                                          backgroundColor:
+                                                              primaryGreen,
+                                                          foregroundColor:
+                                                              Colors.white,
+                                                          shape: RoundedRectangleBorder(
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  25,
+                                                                ),
+                                                          ),
+                                                          elevation: 4,
+                                                          shadowColor:
+                                                              primaryGreen
+                                                                  .withValues(
+                                                                    alpha: 0.4,
+                                                                  ),
                                                         ),
                                                       ),
                                                     ),
                                                   ],
                                                 ),
-
-                                                if (isTeam &&
-                                                    myMembers.isNotEmpty) ...[
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    "Members: ${myMembers.join(', ')}",
-                                                    textAlign: TextAlign.center,
-                                                    style: const TextStyle(
-                                                      fontSize: 12,
-                                                      color: Color(0xFF64748B),
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                    ),
-                                                  ),
-                                                ],
-
-                                                const SizedBox(height: 16),
-
-                                                // Score Box: OVERALL SCORE across all levels
-                                                Container(
-                                                  width: double.infinity,
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        vertical: 14,
-                                                        horizontal: 16,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(
-                                                      0xFFF8FAFC,
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          16,
-                                                        ),
-                                                    border: Border.all(
-                                                      color: const Color(
-                                                        0xFFE2E8F0,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  child: Column(
-                                                    children: [
-                                                      const Text(
-                                                        "OVERALL SCORE",
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                          letterSpacing: 1.0,
-                                                          color: Color(
-                                                            0xFF64748B,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      Text(
-                                                        "$finalScore ${finalScore == 1 ? 'PT' : 'PTS'}",
-                                                        style: const TextStyle(
-                                                          fontSize: 28,
-                                                          fontWeight:
-                                                              FontWeight.w900,
-                                                          color: primaryGreen,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-
-                                                const SizedBox(height: 22),
-
-                                                // Action: Return to Dashboard button
-                                                SizedBox(
-                                                  width: double.infinity,
-                                                  height: 50,
-                                                  child: ElevatedButton.icon(
-                                                    onPressed: () async {
-                                                      await _clearQuizScreenPersistence();
-                                                      if (!context.mounted) {
-                                                        return;
-                                                      }
-                                                      Navigator.of(
-                                                        context,
-                                                      ).pushAndRemoveUntil(
-                                                        MaterialPageRoute(
-                                                          builder: (_) =>
-                                                              const CompetitorDashboard(),
-                                                        ),
-                                                        (route) => false,
-                                                      );
-                                                    },
-                                                    icon: const Icon(
-                                                      Icons.dashboard_rounded,
-                                                      color: Colors.white,
-                                                      size: 20,
-                                                    ),
-                                                    label: const Text(
-                                                      "RETURN TO DASHBOARD",
-                                                      style: TextStyle(
-                                                        color: Colors.white,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        fontSize: 14.5,
-                                                        letterSpacing: 0.5,
-                                                      ),
-                                                    ),
-                                                    style: ElevatedButton.styleFrom(
-                                                      backgroundColor:
-                                                          primaryGreen,
-                                                      foregroundColor:
-                                                          Colors.white,
-                                                      shape: RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              25,
-                                                            ),
-                                                      ),
-                                                      elevation: 4,
-                                                      shadowColor: primaryGreen
-                                                          .withValues(
-                                                            alpha: 0.4,
-                                                          ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          )
-                                        // ==========================================
-                                        // TAB 1: FINAL TALLY CARD
-                                        // ==========================================
-                                        else
-                                          _buildFinishedOverallTallyCard(
-                                            context: context,
-                                            tallyList: tallyList,
-                                            sortedLevels: sortedLevels,
-                                          ),
-                                      ],
+                                              )
+                                            // ==========================================
+                                            // TAB 1: FINAL TALLY CARD
+                                            // ==========================================
+                                            else
+                                              _buildFinishedOverallTallyCard(
+                                                context: context,
+                                                tallyList: tallyList,
+                                                sortedLevels: sortedLevels,
+                                              ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                          if (!_hasCelebrationPopperPlayed)
-                            Positioned.fill(
-                              child: Visibility(
-                                visible: _finishedCongratulationsTabIndex == 0,
-                                maintainState: true,
-                                child: CelebrationPartyPoppers(
-                                  loop: false,
-                                  onFinished: () {
-                                    if (mounted) {
-                                      setState(() {
-                                        _hasCelebrationPopperPlayed = true;
-                                      });
-                                    }
-                                  },
+                              if (!_hasCelebrationPopperPlayed)
+                                Positioned.fill(
+                                  child: Visibility(
+                                    visible:
+                                        _finishedCongratulationsTabIndex == 0,
+                                    maintainState: true,
+                                    child: CelebrationPartyPoppers(
+                                      loop: false,
+                                      onFinished: () {
+                                        if (mounted) {
+                                          setState(() {
+                                            _hasCelebrationPopperPlayed = true;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                        ],
+                            ],
+                          );
+                        },
                       );
-                      },
-                    );
-                  },
-                );
-              },
-            );
-          },
-        ),
-      );
-    },
-  );
-}
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
 
   // ==========================================================
   // FINISHED FINAL TALLY CARD (All Contestants Standings & Levels)
@@ -13250,10 +13407,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             dataRowMaxHeight: 62,
             headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
             border: const TableBorder(
-              horizontalInside: BorderSide(
-                color: Color(0xFFE2E8F0),
-                width: 1,
-              ),
+              horizontalInside: BorderSide(color: Color(0xFFE2E8F0), width: 1),
             ),
             columns: [
               const DataColumn(
@@ -13501,15 +13655,15 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                               decoration: BoxDecoration(
                                 color: score > 0
                                     ? (item.isMe
-                                        ? const Color(0xFFE8F5E9)
-                                        : const Color(0xFFF1F5F9))
+                                          ? const Color(0xFFE8F5E9)
+                                          : const Color(0xFFF1F5F9))
                                     : const Color(0xFFF8FAFC),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
                                   color: score > 0
                                       ? (item.isMe
-                                          ? const Color(0xFFA5D6A7)
-                                          : const Color(0xFFCBD5E1))
+                                            ? const Color(0xFFA5D6A7)
+                                            : const Color(0xFFCBD5E1))
                                       : const Color(0xFFE2E8F0),
                                   width: 0.8,
                                 ),
@@ -13521,8 +13675,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                   fontWeight: FontWeight.w700,
                                   color: score > 0
                                       ? (item.isMe
-                                          ? const Color(0xFF1B5E20)
-                                          : const Color(0xFF334155))
+                                            ? const Color(0xFF1B5E20)
+                                            : const Color(0xFF334155))
                                       : const Color(0xFF94A3B8),
                                 ),
                               ),
@@ -13585,8 +13739,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                           boxShadow: item.isMe
                               ? [
                                   BoxShadow(
-                                    color: primaryGreen
-                                        .withValues(alpha: 0.3),
+                                    color: primaryGreen.withValues(alpha: 0.3),
                                     blurRadius: 4,
                                     offset: const Offset(0, 1),
                                   ),
@@ -14143,549 +14296,495 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
               tooltip: 'Back',
               onPressed: () => _handleBack(context),
             ),
-          leadingWidth: 44,
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          centerTitle: false,
-          titleSpacing: 0,
-          iconTheme: const IconThemeData(color: primaryGreen),
-          title: Text(
-            isFinal ? "Final Results" : "Partial Ranking",
-            style: const TextStyle(
-              color: textDark,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
+            leadingWidth: 44,
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            surfaceTintColor: Colors.transparent,
+            centerTitle: false,
+            titleSpacing: 0,
+            iconTheme: const IconThemeData(color: primaryGreen),
+            title: Text(
+              isFinal ? "Final Results" : "Partial Ranking",
+              style: const TextStyle(
+                color: textDark,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
-        ),
-        body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: session.snapshots(),
-          builder: (context, sessSnap) {
-            if (sessSnap.hasData && !sessSnap.data!.exists) {
-              WidgetsBinding.instance.addPostFrameCallback((_) async {
-                await CompetitorNavPersistence.savePage(
-                  'dashboard',
-                  clearQuiz: true,
-                );
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('This quiz was deleted by the Admin.'),
-                    backgroundColor: Colors.red,
-                    duration: Duration(seconds: 4),
-                  ),
-                );
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const CompetitorDashboard(initialPage: 'dashboard'),
-                  ),
-                  (route) => false,
-                );
-              });
-              return const Center(
-                child: CircularProgressIndicator(color: primaryGreen),
-              );
-            }
-
-            final sessionData = sessSnap.data?.data();
-            if (sessionData != null &&
-                sessionData['tieBreakerActive'] == true) {
-              final rawUids = sessionData['tieBreakerContestantUids'];
-              final isTiedContestant =
-                  rawUids is List && rawUids.contains(myUid);
-              if (isTiedContestant) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (Navigator.canPop(context)) {
-                    Navigator.pop(context);
-                  }
-                });
-              }
-            }
-
-            final sessionStatus =
-                sessionData?['status']?.toString().toLowerCase().trim() ?? '';
-            final bool isActuallyFinal =
-                isFinal ||
-                sessionStatus == 'finished' ||
-                sessionStatus == 'completed';
-            final officialRanks = sessionData?['officialRanks'];
-
-            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: session.collection('scores').snapshots(),
-              builder: (context, scoreSnap) {
-                if (!scoreSnap.hasData && !scoreSnap.hasError) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: primaryGreen),
+          body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: session.snapshots(),
+            builder: (context, sessSnap) {
+              if (sessSnap.hasData && !sessSnap.data!.exists) {
+                WidgetsBinding.instance.addPostFrameCallback((_) async {
+                  await CompetitorNavPersistence.savePage(
+                    'dashboard',
+                    clearQuiz: true,
                   );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('This quiz was deleted by the Admin.'),
+                      backgroundColor: Colors.red,
+                      duration: Duration(seconds: 4),
+                    ),
+                  );
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const CompetitorDashboard(initialPage: 'dashboard'),
+                    ),
+                    (route) => false,
+                  );
+                });
+                return const Center(
+                  child: CircularProgressIndicator(color: primaryGreen),
+                );
+              }
+
+              final sessionData = sessSnap.data?.data();
+              if (sessionData != null &&
+                  sessionData['tieBreakerActive'] == true) {
+                final rawUids = sessionData['tieBreakerContestantUids'];
+                final isTiedContestant =
+                    rawUids is List && rawUids.contains(myUid);
+                if (isTiedContestant) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (Navigator.canPop(context)) {
+                      Navigator.pop(context);
+                    }
+                  });
                 }
+              }
 
-                // Approved contestants are used only to also list people who
-                // have 0 points (no score document yet). If it cannot be read,
-                // the ranking still works using the scores only.
-                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: session.collection('join_requests').snapshots(),
-                  builder: (context, contestantSnap) {
-                    final scoreDocs = scoreSnap.data?.docs ?? [];
-                    final contestants = contestantSnap.hasError
-                        ? <QueryDocumentSnapshot<Map<String, dynamic>>>[]
-                        : (contestantSnap.data?.docs ?? []);
+              final sessionStatus =
+                  sessionData?['status']?.toString().toLowerCase().trim() ?? '';
+              final bool isActuallyFinal =
+                  isFinal ||
+                  sessionStatus == 'finished' ||
+                  sessionStatus == 'completed';
+              final officialRanks = sessionData?['officialRanks'];
 
-                    final scoreById = <String, Map<String, dynamic>>{
-                      for (final s in scoreDocs) s.id: s.data(),
-                    };
-                    final contestantById = <String, Map<String, dynamic>>{
-                      for (final c in contestants) c.id: c.data(),
-                    };
-                    final allUids = <String>{
-                      ...scoreById.keys,
-                      ...contestantById.keys,
-                    };
+              return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: session.collection('scores').snapshots(),
+                builder: (context, scoreSnap) {
+                  if (!scoreSnap.hasData && !scoreSnap.hasError) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: primaryGreen),
+                    );
+                  }
 
-                    final rows = <Map<String, dynamic>>[];
+                  // Approved contestants are used only to also list people who
+                  // have 0 points (no score document yet). If it cannot be read,
+                  // the ranking still works using the scores only.
+                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: session.collection('join_requests').snapshots(),
+                    builder: (context, contestantSnap) {
+                      final scoreDocs = scoreSnap.data?.docs ?? [];
+                      final contestants = contestantSnap.hasError
+                          ? <QueryDocumentSnapshot<Map<String, dynamic>>>[]
+                          : (contestantSnap.data?.docs ?? []);
 
-                    for (final uid in allUids) {
-                      final sData = scoreById[uid] ?? const <String, dynamic>{};
-                      final cData =
-                          contestantById[uid] ?? const <String, dynamic>{};
+                      final scoreById = <String, Map<String, dynamic>>{
+                        for (final s in scoreDocs) s.id: s.data(),
+                      };
+                      final contestantById = <String, Map<String, dynamic>>{
+                        for (final c in contestants) c.id: c.data(),
+                      };
+                      final allUids = <String>{
+                        ...scoreById.keys,
+                        ...contestantById.keys,
+                      };
 
-                      final status = (cData['status'] ?? sData['status'] ?? '')
-                          .toString()
-                          .trim()
-                          .toLowerCase();
-                      if (status == 'left' ||
-                          status == 'rejected' ||
-                          status == 'declined' ||
-                          status == 'pending') {
-                        continue;
+                      final rows = <Map<String, dynamic>>[];
+
+                      for (final uid in allUids) {
+                        final sData =
+                            scoreById[uid] ?? const <String, dynamic>{};
+                        final cData =
+                            contestantById[uid] ?? const <String, dynamic>{};
+
+                        final status =
+                            (cData['status'] ?? sData['status'] ?? '')
+                                .toString()
+                                .trim()
+                                .toLowerCase();
+                        if (status == 'left' ||
+                            status == 'rejected' ||
+                            status == 'declined' ||
+                            status == 'pending') {
+                          continue;
+                        }
+
+                        final rawR =
+                            sData['rank'] ??
+                            sData['levelRank'] ??
+                            sData['currentRank'] ??
+                            sData['rankAtProceed'] ??
+                            cData['rank'] ??
+                            cData['levelRank'] ??
+                            cData['currentRank'] ??
+                            cData['rankAtProceed'];
+                        int? assignedR = rawR is num
+                            ? rawR.toInt()
+                            : int.tryParse(rawR?.toString() ?? '');
+                        if (officialRanks is Map &&
+                            officialRanks.containsKey(uid)) {
+                          final offR = officialRanks[uid];
+                          final parsed = offR is num
+                              ? offR.toInt()
+                              : int.tryParse(offR?.toString() ?? '');
+                          if (parsed != null && parsed > 0) assignedR = parsed;
+                        }
+
+                        final rawTime =
+                            sData['updatedAt'] ??
+                            sData['answeredAt'] ??
+                            sData['lastAnsweredAt'];
+                        final int timeVal = rawTime is Timestamp
+                            ? rawTime.millisecondsSinceEpoch
+                            : (rawTime is num ? rawTime.toInt() : 0);
+
+                        final rawMembers =
+                            cData['teamMembers'] ??
+                            cData['members'] ??
+                            sData['teamMembers'] ??
+                            sData['members'];
+                        final List<String> membersList = [];
+                        if (rawMembers is List) {
+                          for (final m in rawMembers) {
+                            final s = m is Map
+                                ? (m['name'] ??
+                                          m['displayName'] ??
+                                          m['fullName'] ??
+                                          '')
+                                      .toString()
+                                      .trim()
+                                : m.toString().trim();
+                            if (s.isNotEmpty && !membersList.contains(s)) {
+                              membersList.add(s);
+                            }
+                          }
+                        }
+
+                        final rawTeam =
+                            (cData['teamName'] ?? sData['teamName'] ?? '')
+                                .toString()
+                                .trim();
+                        final cType =
+                            (cData['contestantType'] ??
+                                    sData['contestantType'] ??
+                                    '')
+                                .toString()
+                                .trim()
+                                .toLowerCase();
+                        final bool isTeam =
+                            cType == 'team' ||
+                            cData['isTeam'] == true ||
+                            sData['isTeam'] == true ||
+                            rawTeam.isNotEmpty ||
+                            membersList.isNotEmpty;
+
+                        final personalName =
+                            (cData['realName'] ??
+                                    cData['fullName'] ??
+                                    sData['fullName'] ??
+                                    cData['displayName'] ??
+                                    cData['name'] ??
+                                    sData['name'] ??
+                                    cData['email'] ??
+                                    uid)
+                                .toString()
+                                .trim();
+
+                        final teamName = rawTeam.isNotEmpty
+                            ? rawTeam
+                            : (isTeam && membersList.isNotEmpty
+                                  ? (rawTeam.isNotEmpty
+                                        ? rawTeam
+                                        : personalName)
+                                  : '');
+
+                        final displayName = isTeam
+                            ? (teamName.isNotEmpty ? teamName : personalName)
+                            : personalName;
+
+                        final isElim =
+                            sData['eliminated'] == true ||
+                            sData['isEliminated'] == true ||
+                            sData['status']?.toString().toLowerCase() ==
+                                'eliminated' ||
+                            cData['eliminated'] == true ||
+                            cData['isEliminated'] == true ||
+                            cData['contestantDecision']
+                                    ?.toString()
+                                    .toLowerCase() ==
+                                'eliminated' ||
+                            cData['status']?.toString().toLowerCase() ==
+                                'eliminated';
+
+                        rows.add({
+                          'uid': uid,
+                          'name': displayName,
+                          'personalName': personalName,
+                          'team': isTeam ? teamName : '',
+                          'isTeam': isTeam,
+                          'members': membersList,
+                          'score':
+                              int.tryParse(
+                                (sData['score'] ?? cData['score'])
+                                        ?.toString() ??
+                                    '',
+                              ) ??
+                              0,
+                          'rank': assignedR,
+                          'time': timeVal,
+                          'eliminated': isElim,
+                        });
                       }
 
-                      final rawR =
-                          sData['rank'] ??
-                          sData['levelRank'] ??
-                          sData['currentRank'] ??
-                          sData['rankAtProceed'] ??
-                          cData['rank'] ??
-                          cData['levelRank'] ??
-                          cData['currentRank'] ??
-                          cData['rankAtProceed'];
-                      int? assignedR = rawR is num
-                          ? rawR.toInt()
-                          : int.tryParse(rawR?.toString() ?? '');
-                      if (officialRanks is Map &&
-                          officialRanks.containsKey(uid)) {
-                        final offR = officialRanks[uid];
-                        final parsed = offR is num
-                            ? offR.toInt()
-                            : int.tryParse(offR?.toString() ?? '');
-                        if (parsed != null && parsed > 0) assignedR = parsed;
-                      }
+                      rows.sort((a, b) {
+                        final aElim = a['eliminated'] == true;
+                        final bElim = b['eliminated'] == true;
+                        if (aElim != bElim) return aElim ? 1 : -1;
+                        final byScore = (b['score'] as int).compareTo(
+                          a['score'] as int,
+                        );
+                        if (byScore != 0) return byScore;
 
-                      final rawTime =
-                          sData['updatedAt'] ??
-                          sData['answeredAt'] ??
-                          sData['lastAnsweredAt'];
-                      final int timeVal = rawTime is Timestamp
-                          ? rawTime.millisecondsSinceEpoch
-                          : (rawTime is num ? rawTime.toInt() : 0);
+                        final rA = a['rank'] as int?;
+                        final rB = b['rank'] as int?;
+                        if (rA != null && rB != null && rA != rB) {
+                          return rA.compareTo(rB);
+                        } else if (rA != null) {
+                          return -1;
+                        } else if (rB != null) {
+                          return 1;
+                        }
 
-                      final rawMembers =
-                          cData['teamMembers'] ??
-                          cData['members'] ??
-                          sData['teamMembers'] ??
-                          sData['members'];
-                      final List<String> membersList = [];
-                      if (rawMembers is List) {
-                        for (final m in rawMembers) {
-                          final s = m is Map
-                              ? (m['name'] ??
-                                        m['displayName'] ??
-                                        m['fullName'] ??
-                                        '')
-                                    .toString()
-                                    .trim()
-                              : m.toString().trim();
-                          if (s.isNotEmpty && !membersList.contains(s)) {
-                            membersList.add(s);
+                        final tA = a['time'] as int? ?? 0;
+                        final tB = b['time'] as int? ?? 0;
+                        if (tA > 0 && tB > 0 && tA != tB) {
+                          return tA.compareTo(tB);
+                        } else if (tA > 0 && tB == 0) {
+                          return -1;
+                        } else if (tB > 0 && tA == 0) {
+                          return 1;
+                        }
+
+                        return (a['name'] as String).compareTo(
+                          b['name'] as String,
+                        );
+                      });
+
+                      // Competition ranking: equal scores share the same rank
+                      final ranks = <int>[];
+                      int activeRankCounter = 0;
+                      for (int i = 0; i < rows.length; i++) {
+                        final bool isElim = rows[i]['eliminated'] == true;
+                        if (officialRanks is Map &&
+                            officialRanks.containsKey(rows[i]['uid'])) {
+                          final offR = officialRanks[rows[i]['uid']];
+                          final parsed = offR is num
+                              ? offR.toInt()
+                              : int.tryParse(offR?.toString() ?? '');
+                          if (parsed != null && parsed > 0) {
+                            ranks.add(parsed);
+                            continue;
+                          }
+                        }
+                        if (isElim) {
+                          ranks.add(i + 1);
+                        } else {
+                          activeRankCounter++;
+                          if (i > 0 &&
+                              rows[i]['score'] == rows[i - 1]['score'] &&
+                              rows[i - 1]['eliminated'] != true) {
+                            ranks.add(ranks[i - 1]);
+                          } else {
+                            ranks.add(activeRankCounter);
                           }
                         }
                       }
 
-                      final rawTeam =
-                          (cData['teamName'] ?? sData['teamName'] ?? '')
-                              .toString()
-                              .trim();
-                      final cType =
-                          (cData['contestantType'] ??
-                                  sData['contestantType'] ??
-                                  '')
-                              .toString()
-                              .trim()
-                              .toLowerCase();
-                      final bool isTeam =
-                          cType == 'team' ||
-                          cData['isTeam'] == true ||
-                          sData['isTeam'] == true ||
-                          rawTeam.isNotEmpty ||
-                          membersList.isNotEmpty;
+                      final myIndex = rows.indexWhere((r) => r['uid'] == myUid);
+                      final myRow = myIndex >= 0 ? rows[myIndex] : null;
+                      final myRank = myIndex >= 0 ? ranks[myIndex] : null;
+                      final isMyEliminated =
+                          myIndex >= 0 && rows[myIndex]['eliminated'] == true;
 
-                      final personalName =
-                          (cData['realName'] ??
-                                  cData['fullName'] ??
-                                  sData['fullName'] ??
-                                  cData['displayName'] ??
-                                  cData['name'] ??
-                                  sData['name'] ??
-                                  cData['email'] ??
-                                  uid)
-                              .toString()
-                              .trim();
-
-                      final teamName = rawTeam.isNotEmpty
-                          ? rawTeam
-                          : (isTeam && membersList.isNotEmpty
-                                ? (rawTeam.isNotEmpty ? rawTeam : personalName)
-                                : '');
-
-                      final displayName = isTeam
-                          ? (teamName.isNotEmpty ? teamName : personalName)
-                          : personalName;
-
-                      final isElim =
-                          sData['eliminated'] == true ||
-                          sData['isEliminated'] == true ||
-                          sData['status']?.toString().toLowerCase() ==
-                              'eliminated' ||
-                          cData['eliminated'] == true ||
-                          cData['isEliminated'] == true ||
-                          cData['contestantDecision']
-                                  ?.toString()
-                                  .toLowerCase() ==
-                              'eliminated' ||
-                          cData['status']?.toString().toLowerCase() ==
-                              'eliminated';
-
-                      rows.add({
-                        'uid': uid,
-                        'name': displayName,
-                        'personalName': personalName,
-                        'team': isTeam ? teamName : '',
-                        'isTeam': isTeam,
-                        'members': membersList,
-                        'score':
-                            int.tryParse(
-                              (sData['score'] ?? cData['score'])?.toString() ??
-                                  '',
-                            ) ??
-                            0,
-                        'rank': assignedR,
-                        'time': timeVal,
-                        'eliminated': isElim,
-                      });
-                    }
-
-                    rows.sort((a, b) {
-                      final aElim = a['eliminated'] == true;
-                      final bElim = b['eliminated'] == true;
-                      if (aElim != bElim) return aElim ? 1 : -1;
-                      final byScore = (b['score'] as int).compareTo(
-                        a['score'] as int,
-                      );
-                      if (byScore != 0) return byScore;
-
-                      final rA = a['rank'] as int?;
-                      final rB = b['rank'] as int?;
-                      if (rA != null && rB != null && rA != rB) {
-                        return rA.compareTo(rB);
-                      } else if (rA != null) {
-                        return -1;
-                      } else if (rB != null) {
-                        return 1;
-                      }
-
-                      final tA = a['time'] as int? ?? 0;
-                      final tB = b['time'] as int? ?? 0;
-                      if (tA > 0 && tB > 0 && tA != tB) {
-                        return tA.compareTo(tB);
-                      } else if (tA > 0 && tB == 0) {
-                        return -1;
-                      } else if (tB > 0 && tA == 0) {
-                        return 1;
-                      }
-
-                      return (a['name'] as String).compareTo(
-                        b['name'] as String,
-                      );
-                    });
-
-                    // Competition ranking: equal scores share the same rank
-                    final ranks = <int>[];
-                    int activeRankCounter = 0;
-                    for (int i = 0; i < rows.length; i++) {
-                      final bool isElim = rows[i]['eliminated'] == true;
-                      if (officialRanks is Map &&
-                          officialRanks.containsKey(rows[i]['uid'])) {
-                        final offR = officialRanks[rows[i]['uid']];
-                        final parsed = offR is num
-                            ? offR.toInt()
-                            : int.tryParse(offR?.toString() ?? '');
-                        if (parsed != null && parsed > 0) {
-                          ranks.add(parsed);
-                          continue;
-                        }
-                      }
-                      if (isElim) {
-                        ranks.add(i + 1);
-                      } else {
-                        activeRankCounter++;
-                        if (i > 0 &&
-                            rows[i]['score'] == rows[i - 1]['score'] &&
-                            rows[i - 1]['eliminated'] != true) {
-                          ranks.add(ranks[i - 1]);
-                        } else {
-                          ranks.add(activeRankCounter);
-                        }
-                      }
-                    }
-
-                    final myIndex = rows.indexWhere((r) => r['uid'] == myUid);
-                    final myRow = myIndex >= 0 ? rows[myIndex] : null;
-                    final myRank = myIndex >= 0 ? ranks[myIndex] : null;
-                    final isMyEliminated =
-                        myIndex >= 0 && rows[myIndex]['eliminated'] == true;
-
-                    return SafeArea(
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: ListView(
-                              padding: const EdgeInsets.all(18),
-                              children: [
-                                if (isActuallyFinal && myRank != null) ...[
-                                  Container(
-                                    width: double.infinity,
-                                    margin: const EdgeInsets.only(bottom: 16),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                      vertical: 20,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: isMyEliminated
-                                            ? [
-                                                const Color(0xFFF1F5F9),
-                                                const Color(0xFFE2E8F0),
-                                              ]
-                                            : (myRank == 1
-                                                  ? [
-                                                      const Color(0xFFFEF3C7),
-                                                      const Color(0xFFFDE68A),
-                                                    ]
-                                                  : (myRank == 2
-                                                        ? [
-                                                            const Color(
-                                                              0xFFF1F5F9,
-                                                            ),
-                                                            const Color(
-                                                              0xFFE2E8F0,
-                                                            ),
-                                                          ]
-                                                        : (myRank == 3
-                                                              ? [
-                                                                  const Color(
-                                                                    0xFFFFEDD5,
-                                                                  ),
-                                                                  const Color(
-                                                                    0xFFFED7AA,
-                                                                  ),
-                                                                ]
-                                                              : [
-                                                                  const Color(
-                                                                    0xFFDCFCE7,
-                                                                  ),
-                                                                  const Color(
-                                                                    0xFFBBF7D0,
-                                                                  ),
-                                                                ]))),
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
+                      return SafeArea(
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: ListView(
+                                padding: const EdgeInsets.all(18),
+                                children: [
+                                  if (isActuallyFinal && myRank != null) ...[
+                                    Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(bottom: 16),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                        vertical: 20,
                                       ),
-                                      borderRadius: BorderRadius.circular(22),
-                                      border: Border.all(
-                                        color: isMyEliminated
-                                            ? Colors.grey.shade400
-                                            : (myRank == 1
-                                                  ? const Color(0xFFF59E0B)
-                                                  : (myRank == 2
-                                                        ? const Color(
-                                                            0xFF94A3B8,
-                                                          )
-                                                        : (myRank == 3
-                                                              ? const Color(
-                                                                  0xFFF97316,
-                                                                )
-                                                              : const Color(
-                                                                  0xFF86EFAC,
-                                                                )))),
-                                        width: 2.0,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color:
-                                              (myRank == 1
-                                                      ? const Color(0xFFF59E0B)
-                                                      : primaryGreen)
-                                                  .withValues(alpha: 0.16),
-                                          blurRadius: 16,
-                                          offset: const Offset(0, 6),
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: isMyEliminated
+                                              ? [
+                                                  const Color(0xFFF1F5F9),
+                                                  const Color(0xFFE2E8F0),
+                                                ]
+                                              : (myRank == 1
+                                                    ? [
+                                                        const Color(0xFFFEF3C7),
+                                                        const Color(0xFFFDE68A),
+                                                      ]
+                                                    : (myRank == 2
+                                                          ? [
+                                                              const Color(
+                                                                0xFFF1F5F9,
+                                                              ),
+                                                              const Color(
+                                                                0xFFE2E8F0,
+                                                              ),
+                                                            ]
+                                                          : (myRank == 3
+                                                                ? [
+                                                                    const Color(
+                                                                      0xFFFFEDD5,
+                                                                    ),
+                                                                    const Color(
+                                                                      0xFFFED7AA,
+                                                                    ),
+                                                                  ]
+                                                                : [
+                                                                    const Color(
+                                                                      0xFFDCFCE7,
+                                                                    ),
+                                                                    const Color(
+                                                                      0xFFBBF7D0,
+                                                                    ),
+                                                                  ]))),
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
                                         ),
-                                      ],
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        Container(
-                                          width: 70,
-                                          height: 70,
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: isMyEliminated
-                                                  ? Colors.grey.shade400
-                                                  : (myRank == 1
+                                        borderRadius: BorderRadius.circular(22),
+                                        border: Border.all(
+                                          color: isMyEliminated
+                                              ? Colors.grey.shade400
+                                              : (myRank == 1
+                                                    ? const Color(0xFFF59E0B)
+                                                    : (myRank == 2
+                                                          ? const Color(
+                                                              0xFF94A3B8,
+                                                            )
+                                                          : (myRank == 3
+                                                                ? const Color(
+                                                                    0xFFF97316,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFF86EFAC,
+                                                                  )))),
+                                          width: 2.0,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color:
+                                                (myRank == 1
                                                         ? const Color(
                                                             0xFFF59E0B,
                                                           )
-                                                        : (myRank == 2
-                                                              ? const Color(
-                                                                  0xFF94A3B8,
-                                                                )
-                                                              : (myRank == 3
-                                                                    ? const Color(
-                                                                        0xFFF97316,
-                                                                      )
-                                                                    : primaryGreen))),
-                                              width: 2.5,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(
-                                                  alpha: 0.08,
-                                                ),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 3),
+                                                        : primaryGreen)
+                                                    .withValues(alpha: 0.16),
+                                            blurRadius: 16,
+                                            offset: const Offset(0, 6),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          Container(
+                                            width: 70,
+                                            height: 70,
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: isMyEliminated
+                                                    ? Colors.grey.shade400
+                                                    : (myRank == 1
+                                                          ? const Color(
+                                                              0xFFF59E0B,
+                                                            )
+                                                          : (myRank == 2
+                                                                ? const Color(
+                                                                    0xFF94A3B8,
+                                                                  )
+                                                                : (myRank == 3
+                                                                      ? const Color(
+                                                                          0xFFF97316,
+                                                                        )
+                                                                      : primaryGreen))),
+                                                width: 2.5,
                                               ),
-                                            ],
-                                          ),
-                                          child: Center(
-                                            child: Icon(
-                                              isMyEliminated
-                                                  ? Icons
-                                                        .sentiment_neutral_rounded
-                                                  : (myRank == 1
-                                                        ? Icons
-                                                              .emoji_events_rounded
-                                                        : (myRank == 2 ||
-                                                                  myRank == 3
-                                                              ? Icons
-                                                                    .military_tech_rounded
-                                                              : Icons
-                                                                    .stars_rounded)),
-                                              size: 40,
-                                              color: isMyEliminated
-                                                  ? Colors.grey.shade600
-                                                  : (myRank == 1
-                                                        ? const Color(
-                                                            0xFFD97706,
-                                                          )
-                                                        : (myRank == 2
-                                                              ? const Color(
-                                                                  0xFF475569,
-                                                                )
-                                                              : (myRank == 3
-                                                                    ? const Color(
-                                                                        0xFFC2410C,
-                                                                      )
-                                                                    : primaryGreen))),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black
+                                                      .withValues(alpha: 0.08),
+                                                  blurRadius: 10,
+                                                  offset: const Offset(0, 3),
+                                                ),
+                                              ],
+                                            ),
+                                            child: Center(
+                                              child: Icon(
+                                                isMyEliminated
+                                                    ? Icons
+                                                          .sentiment_neutral_rounded
+                                                    : (myRank == 1
+                                                          ? Icons
+                                                                .emoji_events_rounded
+                                                          : (myRank == 2 ||
+                                                                    myRank == 3
+                                                                ? Icons
+                                                                      .military_tech_rounded
+                                                                : Icons
+                                                                      .stars_rounded)),
+                                                size: 40,
+                                                color: isMyEliminated
+                                                    ? Colors.grey.shade600
+                                                    : (myRank == 1
+                                                          ? const Color(
+                                                              0xFFD97706,
+                                                            )
+                                                          : (myRank == 2
+                                                                ? const Color(
+                                                                    0xFF475569,
+                                                                  )
+                                                                : (myRank == 3
+                                                                      ? const Color(
+                                                                          0xFFC2410C,
+                                                                        )
+                                                                      : primaryGreen))),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          isMyEliminated
-                                              ? "QUIZ COMPLETED"
-                                              : (myRank <= 3
-                                                    ? "CONGRATULATIONS!"
-                                                    : "GREAT EFFORT!"),
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            color: isMyEliminated
-                                                ? Colors.grey.shade800
-                                                : (myRank == 1
-                                                      ? const Color(0xFF78350F)
-                                                      : (myRank == 2
-                                                            ? const Color(
-                                                                0xFF1E293B,
-                                                              )
-                                                            : (myRank == 3
-                                                                  ? const Color(
-                                                                      0xFF7C2D12,
-                                                                    )
-                                                                  : darkGreen))),
-                                            fontSize: 24,
-                                            fontWeight: FontWeight.w900,
-                                            letterSpacing: 0.5,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              20,
-                                            ),
-                                            border: Border.all(
-                                              color: isMyEliminated
-                                                  ? Colors.grey.shade400
-                                                  : (myRank == 1
-                                                        ? const Color(
-                                                            0xFFF59E0B,
-                                                          )
-                                                        : (myRank == 2
-                                                              ? const Color(
-                                                                  0xFF94A3B8,
-                                                                )
-                                                              : (myRank == 3
-                                                                    ? const Color(
-                                                                        0xFFF97316,
-                                                                      )
-                                                                    : primaryGreen))),
-                                              width: 1.5,
-                                            ),
-                                          ),
-                                          child: Text(
+                                          const SizedBox(height: 12),
+                                          Text(
                                             isMyEliminated
-                                                ? "CONTESTANT"
-                                                : (myRank == 1
-                                                      ? "YOU ARE RANK 1 • CHAMPION 🏆"
-                                                      : (myRank == 2
-                                                            ? "YOU ARE RANK 2 • 1ST RUNNER-UP 🥈"
-                                                            : (myRank == 3
-                                                                  ? "YOU ARE RANK 3 • 2ND RUNNER-UP 🥉"
-                                                                  : "YOU ARE RANK $myRank 🎖️"))),
+                                                ? "QUIZ COMPLETED"
+                                                : (myRank <= 3
+                                                      ? "CONGRATULATIONS!"
+                                                      : "GREAT EFFORT!"),
                                             textAlign: TextAlign.center,
                                             style: TextStyle(
                                               color: isMyEliminated
-                                                  ? Colors.grey.shade700
+                                                  ? Colors.grey.shade800
                                                   : (myRank == 1
                                                         ? const Color(
-                                                            0xFF92400E,
+                                                            0xFF78350F,
                                                           )
                                                         : (myRank == 2
                                                               ? const Color(
@@ -14693,267 +14792,317 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                                                 )
                                                               : (myRank == 3
                                                                     ? const Color(
-                                                                        0xFF9A3412,
+                                                                        0xFF7C2D12,
                                                                       )
                                                                     : darkGreen))),
-                                              fontSize: 14,
+                                              fontSize: 24,
                                               fontWeight: FontWeight.w900,
                                               letterSpacing: 0.5,
                                             ),
                                           ),
-                                        ),
-                                        if (myRow != null) ...[
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            "Final Score: ${(myRow['score'] as num?)?.toInt() == 0 ? '0' : "${myRow['score']} ${(myRow['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}"}",
-                                            style: TextStyle(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.7,
-                                              ),
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700,
+                                          const SizedBox(height: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 6,
                                             ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                if (isActuallyFinal) ...[
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(18),
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          Color(0xFF064E25),
-                                          Color(0xFF07883D),
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(22),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: primaryGreen.withValues(
-                                            alpha: 0.22,
-                                          ),
-                                          blurRadius: 16,
-                                          offset: const Offset(0, 6),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 42,
-                                              height: 42,
-                                              decoration: BoxDecoration(
-                                                color: Colors.amber.withValues(
-                                                  alpha: 0.18,
-                                                ),
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: Colors.amber.shade300,
-                                                ),
-                                              ),
-                                              child: const Icon(
-                                                Icons.emoji_events_rounded,
-                                                color: Colors.amber,
-                                                size: 26,
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: isMyEliminated
+                                                    ? Colors.grey.shade400
+                                                    : (myRank == 1
+                                                          ? const Color(
+                                                              0xFFF59E0B,
+                                                            )
+                                                          : (myRank == 2
+                                                                ? const Color(
+                                                                    0xFF94A3B8,
+                                                                  )
+                                                                : (myRank == 3
+                                                                      ? const Color(
+                                                                          0xFFF97316,
+                                                                        )
+                                                                      : primaryGreen))),
+                                                width: 1.5,
                                               ),
                                             ),
-                                            const SizedBox(width: 12),
-                                            const Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    "OFFICIAL WINNERS PODIUM",
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      letterSpacing: 0.6,
-                                                    ),
-                                                  ),
-                                                  SizedBox(height: 2),
-                                                  Text(
-                                                    "Congratulations to our top performers!",
-                                                    style: TextStyle(
-                                                      color: Colors.white70,
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                    ),
-                                                  ),
-                                                ],
+                                            child: Text(
+                                              isMyEliminated
+                                                  ? "CONTESTANT"
+                                                  : (myRank == 1
+                                                        ? "YOU ARE RANK 1 • CHAMPION 🏆"
+                                                        : (myRank == 2
+                                                              ? "YOU ARE RANK 2 • 1ST RUNNER-UP 🥈"
+                                                              : (myRank == 3
+                                                                    ? "YOU ARE RANK 3 • 2ND RUNNER-UP 🥉"
+                                                                    : "YOU ARE RANK $myRank 🎖️"))),
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: isMyEliminated
+                                                    ? Colors.grey.shade700
+                                                    : (myRank == 1
+                                                          ? const Color(
+                                                              0xFF92400E,
+                                                            )
+                                                          : (myRank == 2
+                                                                ? const Color(
+                                                                    0xFF1E293B,
+                                                                  )
+                                                                : (myRank == 3
+                                                                      ? const Color(
+                                                                          0xFF9A3412,
+                                                                        )
+                                                                      : darkGreen))),
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.5,
+                                              ),
+                                            ),
+                                          ),
+                                          if (myRow != null) ...[
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              "Final Score: ${(myRow['score'] as num?)?.toInt() == 0 ? '0' : "${myRow['score']} ${(myRow['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}"}",
+                                              style: TextStyle(
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.7,
+                                                ),
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                           ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                  if (isActuallyFinal) ...[
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(18),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            Color(0xFF064E25),
+                                            Color(0xFF07883D),
+                                          ],
                                         ),
-                                        const SizedBox(height: 16),
-                                        if (rows.isEmpty)
-                                          const Padding(
-                                            padding: EdgeInsets.symmetric(
-                                              vertical: 20,
+                                        borderRadius: BorderRadius.circular(22),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: primaryGreen.withValues(
+                                              alpha: 0.22,
                                             ),
-                                            child: Center(
-                                              child: Text(
-                                                "No scores yet.",
-                                                style: TextStyle(
-                                                  color: Colors.white70,
-                                                ),
-                                              ),
-                                            ),
-                                          )
-                                        else
-                                          ...List.generate(rows.length, (i) {
-                                            final row = rows[i];
-                                            final rank = ranks[i];
-                                            final isMe = row['uid'] == myUid;
-                                            final eliminated =
-                                                row['eliminated'] == true;
-
-                                            final String titleLabel = eliminated
-                                                ? 'ELIMINATED'
-                                                : rank == 1
-                                                ? 'CHAMPION • RANK 1'
-                                                : rank == 2
-                                                ? '1ST RUNNER-UP • RANK 2'
-                                                : rank == 3
-                                                ? '2ND RUNNER-UP • RANK 3'
-                                                : 'FINALIST • RANK $rank';
-
-                                            final Color badgeColor = eliminated
-                                                ? Colors.grey.shade600
-                                                : rank == 1
-                                                ? Colors.amber.shade600
-                                                : rank == 2
-                                                ? Colors.blueGrey.shade300
-                                                : rank == 3
-                                                ? Colors.orange.shade400
-                                                : Colors.white24;
-
-                                            return Container(
-                                              width: double.infinity,
-                                              margin: const EdgeInsets.only(
-                                                bottom: 10,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 14,
-                                                    vertical: 13,
+                                            blurRadius: 16,
+                                            offset: const Offset(0, 6),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 42,
+                                                height: 42,
+                                                decoration: BoxDecoration(
+                                                  color: Colors.amber
+                                                      .withValues(alpha: 0.18),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color:
+                                                        Colors.amber.shade300,
                                                   ),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white.withValues(
-                                                  alpha: rank == 1
-                                                      ? 0.20
-                                                      : 0.12,
                                                 ),
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                                border: Border.all(
-                                                  color: rank == 1
-                                                      ? Colors.amber.shade300
-                                                      : isMe
-                                                      ? Colors
-                                                            .greenAccent
-                                                            .shade200
-                                                      : Colors.white24,
-                                                  width: (rank == 1 || isMe)
-                                                      ? 1.6
-                                                      : 1.0,
+                                                child: const Icon(
+                                                  Icons.emoji_events_rounded,
+                                                  color: Colors.amber,
+                                                  size: 26,
                                                 ),
                                               ),
-                                              child: Row(
-                                                children: [
-                                                  if (eliminated)
-                                                    Container(
-                                                      width: 42,
-                                                      height: 42,
-                                                      decoration: BoxDecoration(
-                                                        color: Colors
-                                                            .grey
-                                                            .shade600,
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                      child: const Center(
-                                                        child: Icon(
-                                                          Icons.close_rounded,
-                                                          color: Colors.white,
-                                                          size: 20,
-                                                        ),
-                                                      ),
-                                                    )
-                                                  else if (rank <= 10)
-                                                    TechRankLeaderboardIcon(
-                                                      rank: rank,
-                                                      size: 34,
-                                                    )
-                                                  else
-                                                    Container(
-                                                      width: 42,
-                                                      height: 42,
-                                                      decoration: BoxDecoration(
-                                                        color: badgeColor,
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                      child: Center(
-                                                        child: Text(
-                                                          '#$rank',
-                                                          style:
-                                                              const TextStyle(
-                                                                color: Colors
-                                                                    .white,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w900,
-                                                                fontSize: 15,
-                                                              ),
-                                                        ),
+                                              const SizedBox(width: 12),
+                                              const Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      "OFFICIAL WINNERS PODIUM",
+                                                      style: TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 16,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        letterSpacing: 0.6,
                                                       ),
                                                     ),
-                                                  const SizedBox(width: 12),
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        Row(
-                                                          children: [
-                                                            if (!eliminated &&
-                                                                rank <= 3) ...[
-                                                              Icon(
-                                                                Icons
-                                                                    .workspace_premium_rounded,
-                                                                size: 14,
-                                                                color: rank == 1
-                                                                    ? Colors
-                                                                          .amber
-                                                                          .shade300
-                                                                    : Colors
-                                                                          .white70,
-                                                              ),
-                                                              const SizedBox(
-                                                                width: 4,
-                                                              ),
-                                                            ],
-                                                            Flexible(
-                                                              child: Text(
-                                                                titleLabel,
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
-                                                                style: TextStyle(
+                                                    SizedBox(height: 2),
+                                                    Text(
+                                                      "Congratulations to our top performers!",
+                                                      style: TextStyle(
+                                                        color: Colors.white70,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 16),
+                                          if (rows.isEmpty)
+                                            const Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                vertical: 20,
+                                              ),
+                                              child: Center(
+                                                child: Text(
+                                                  "No scores yet.",
+                                                  style: TextStyle(
+                                                    color: Colors.white70,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            ...List.generate(rows.length, (i) {
+                                              final row = rows[i];
+                                              final rank = ranks[i];
+                                              final isMe = row['uid'] == myUid;
+                                              final eliminated =
+                                                  row['eliminated'] == true;
+
+                                              final String titleLabel =
+                                                  eliminated
+                                                  ? 'ELIMINATED'
+                                                  : rank == 1
+                                                  ? 'CHAMPION • RANK 1'
+                                                  : rank == 2
+                                                  ? '1ST RUNNER-UP • RANK 2'
+                                                  : rank == 3
+                                                  ? '2ND RUNNER-UP • RANK 3'
+                                                  : 'FINALIST • RANK $rank';
+
+                                              final Color badgeColor =
+                                                  eliminated
+                                                  ? Colors.grey.shade600
+                                                  : rank == 1
+                                                  ? Colors.amber.shade600
+                                                  : rank == 2
+                                                  ? Colors.blueGrey.shade300
+                                                  : rank == 3
+                                                  ? Colors.orange.shade400
+                                                  : Colors.white24;
+
+                                              return Container(
+                                                width: double.infinity,
+                                                margin: const EdgeInsets.only(
+                                                  bottom: 10,
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 14,
+                                                      vertical: 13,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white
+                                                      .withValues(
+                                                        alpha: rank == 1
+                                                            ? 0.20
+                                                            : 0.12,
+                                                      ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  border: Border.all(
+                                                    color: rank == 1
+                                                        ? Colors.amber.shade300
+                                                        : isMe
+                                                        ? Colors
+                                                              .greenAccent
+                                                              .shade200
+                                                        : Colors.white24,
+                                                    width: (rank == 1 || isMe)
+                                                        ? 1.6
+                                                        : 1.0,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    if (eliminated)
+                                                      Container(
+                                                        width: 42,
+                                                        height: 42,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: Colors
+                                                                  .grey
+                                                                  .shade600,
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                            ),
+                                                        child: const Center(
+                                                          child: Icon(
+                                                            Icons.close_rounded,
+                                                            color: Colors.white,
+                                                            size: 20,
+                                                          ),
+                                                        ),
+                                                      )
+                                                    else if (rank <= 10)
+                                                      TechRankLeaderboardIcon(
+                                                        rank: rank,
+                                                        size: 34,
+                                                      )
+                                                    else
+                                                      Container(
+                                                        width: 42,
+                                                        height: 42,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: badgeColor,
+                                                              shape: BoxShape
+                                                                  .circle,
+                                                            ),
+                                                        child: Center(
+                                                          child: Text(
+                                                            '#$rank',
+                                                            style:
+                                                                const TextStyle(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w900,
+                                                                  fontSize: 15,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    const SizedBox(width: 12),
+                                                    Expanded(
+                                                      child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Row(
+                                                            children: [
+                                                              if (!eliminated &&
+                                                                  rank <=
+                                                                      3) ...[
+                                                                Icon(
+                                                                  Icons
+                                                                      .workspace_premium_rounded,
+                                                                  size: 14,
                                                                   color:
                                                                       rank == 1
                                                                       ? Colors
@@ -14961,454 +15110,496 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                                                                             .shade300
                                                                       : Colors
                                                                             .white70,
-                                                                  fontSize: 10,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w800,
-                                                                  letterSpacing:
-                                                                      0.5,
                                                                 ),
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        const SizedBox(
-                                                          height: 3,
-                                                        ),
-                                                        Text(
-                                                          isMe
-                                                              ? '${row['name']} (You)'
-                                                              : row['name']
-                                                                    as String,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style:
-                                                              const TextStyle(
-                                                                color: Colors
-                                                                    .white,
-                                                                fontSize: 16,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .bold,
-                                                              ),
-                                                        ),
-                                                        if (row['isTeam'] ==
-                                                                true &&
-                                                            (row['members']
-                                                                        as List<
-                                                                          String
-                                                                        >?)
-                                                                    ?.isNotEmpty ==
-                                                                true) ...[
-                                                          Padding(
-                                                            padding:
-                                                                const EdgeInsets.only(
-                                                                  top: 2,
+                                                                const SizedBox(
+                                                                  width: 4,
                                                                 ),
-                                                            child: Text(
-                                                              'Members: ${(row['members'] as List<String>).join(', ')}',
-                                                              maxLines: 2,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    color: Colors
-                                                                        .white70,
+                                                              ],
+                                                              Flexible(
+                                                                child: Text(
+                                                                  titleLabel,
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style: TextStyle(
+                                                                    color:
+                                                                        rank ==
+                                                                            1
+                                                                        ? Colors
+                                                                              .amber
+                                                                              .shade300
+                                                                        : Colors
+                                                                              .white70,
                                                                     fontSize:
-                                                                        11,
+                                                                        10,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w800,
+                                                                    letterSpacing:
+                                                                        0.5,
                                                                   ),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 11,
-                                                          vertical: 6,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: rank == 1
-                                                          ? Colors
-                                                                .amber
-                                                                .shade400
-                                                          : Colors.white
-                                                                .withValues(
-                                                                  alpha: 0.16,
                                                                 ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            20,
-                                                          ),
-                                                    ),
-                                                    child: Text(
-                                                      (row['score'] as num?)
-                                                                  ?.toInt() ==
-                                                              0
-                                                          ? '0'
-                                                          : '${row['score']} ${(row['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}',
-                                                      style: TextStyle(
-                                                        color: rank == 1
-                                                            ? const Color(
-                                                                0xFF173426,
-                                                              )
-                                                            : Colors.white,
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                          }),
-                                      ],
-                                    ),
-                                  ),
-                                ] else ...[
-                                  if (rows.isEmpty)
-                                    const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: 30,
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          "No scores yet.",
-                                          style: TextStyle(color: Colors.grey),
-                                        ),
-                                      ),
-                                    )
-                                  else
-                                    ...List.generate(rows.length, (i) {
-                                      final row = rows[i];
-                                      final rank = ranks[i];
-                                      final isMe = row['uid'] == myUid;
-                                      final eliminated =
-                                          row['eliminated'] == true;
-
-                                      Color rankBadgeColor;
-                                      Color rankBorderColor;
-                                      Color rankTextColor;
-
-                                      if (eliminated) {
-                                        rankBadgeColor = const Color(
-                                          0xFFFEE2E2,
-                                        );
-                                        rankBorderColor = const Color(
-                                          0xFFEF4444,
-                                        );
-                                        rankTextColor = const Color(0xFFB91C1C);
-                                      } else if (rank == 1) {
-                                        rankBadgeColor = const Color(
-                                          0xFFFEF3C7,
-                                        );
-                                        rankBorderColor = const Color(
-                                          0xFFF59E0B,
-                                        );
-                                        rankTextColor = const Color(0xFFB45309);
-                                      } else if (rank == 2) {
-                                        rankBadgeColor = const Color(
-                                          0xFFF1F5F9,
-                                        );
-                                        rankBorderColor = const Color(
-                                          0xFF94A3B8,
-                                        );
-                                        rankTextColor = const Color(0xFF334155);
-                                      } else if (rank == 3) {
-                                        rankBadgeColor = const Color(
-                                          0xFFFFEDD5,
-                                        );
-                                        rankBorderColor = const Color(
-                                          0xFFF97316,
-                                        );
-                                        rankTextColor = const Color(0xFFC2410C);
-                                      } else {
-                                        rankBadgeColor = const Color(
-                                          0xFFDCFCE7,
-                                        );
-                                        rankBorderColor = primaryGreen;
-                                        rankTextColor = darkGreen;
-                                      }
-
-                                      return Container(
-                                        margin: const EdgeInsets.only(
-                                          bottom: 10,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 12,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: eliminated
-                                              ? const Color(0xFFFDF2F2)
-                                              : (isMe
-                                                    ? softGreen
-                                                    : Colors.white),
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                          border: Border.all(
-                                            color: eliminated
-                                                ? Colors.red.shade300
-                                                : (isMe
-                                                      ? primaryGreen
-                                                      : borderGreen),
-                                            width: isMe ? 1.8 : 1.2,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            if (eliminated)
-                                              Container(
-                                                width: 34,
-                                                height: 34,
-                                                decoration: BoxDecoration(
-                                                  color: Colors.red.shade50,
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: Colors.red.shade300,
-                                                    width: 1.5,
-                                                  ),
-                                                ),
-                                                child: Center(
-                                                  child: Icon(
-                                                    Icons.close_rounded,
-                                                    color: Colors.red.shade700,
-                                                    size: 19,
-                                                  ),
-                                                ),
-                                              )
-                                            else if (rank <= 10)
-                                              TechRankLeaderboardIcon(
-                                                rank: rank,
-                                                size: 32,
-                                              )
-                                            else
-                                              Container(
-                                                width: 40,
-                                                height: 40,
-                                                alignment: Alignment.center,
-                                                decoration: BoxDecoration(
-                                                  color: primaryGreen,
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                    color: const Color(
-                                                      0xFF86EFAC,
-                                                    ),
-                                                    width: 1.5,
-                                                  ),
-                                                ),
-                                                child: Text(
-                                                  '$rank',
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 15,
-                                                  ),
-                                                ),
-                                              ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      Container(
-                                                        margin:
-                                                            const EdgeInsets.only(
-                                                              bottom: 3,
-                                                            ),
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 1.5,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color: rankBadgeColor,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                4,
-                                                              ),
-                                                          border: Border.all(
-                                                            color:
-                                                                rankBorderColor
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.5,
-                                                                    ),
-                                                            width: 0.8,
-                                                          ),
-                                                        ),
-                                                        child: Row(
-                                                          mainAxisSize:
-                                                              MainAxisSize.min,
-                                                          children: [
-                                                            if (eliminated) ...[
-                                                              Icon(
-                                                                Icons
-                                                                    .cancel_rounded,
-                                                                size: 11,
-                                                                color:
-                                                                    rankTextColor,
-                                                              ),
-                                                              const SizedBox(
-                                                                width: 3,
                                                               ),
                                                             ],
-                                                            Text(
-                                                              eliminated
-                                                                  ? 'ELIMINATED'
-                                                                  : (rank == 1
-                                                                        ? '🏆 RANK 1 • 1ST'
-                                                                        : (rank == 2
-                                                                              ? '🥈 RANK 2 • 2ND'
-                                                                              : (rank == 3
-                                                                                    ? '🥉 RANK 3 • 3RD'
-                                                                                    : 'RANK $rank'))),
-                                                              style: TextStyle(
-                                                                color:
-                                                                    rankTextColor,
-                                                                fontSize: 9.5,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w800,
-                                                                letterSpacing:
-                                                                    0.3,
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 3,
+                                                          ),
+                                                          Text(
+                                                            isMe
+                                                                ? '${row['name']} (You)'
+                                                                : row['name']
+                                                                      as String,
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style:
+                                                                const TextStyle(
+                                                                  color: Colors
+                                                                      .white,
+                                                                  fontSize: 16,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
+                                                                ),
+                                                          ),
+                                                          if (row['isTeam'] ==
+                                                                  true &&
+                                                              (row['members']
+                                                                          as List<
+                                                                            String
+                                                                          >?)
+                                                                      ?.isNotEmpty ==
+                                                                  true) ...[
+                                                            Padding(
+                                                              padding:
+                                                                  const EdgeInsets.only(
+                                                                    top: 2,
+                                                                  ),
+                                                              child: Text(
+                                                                'Members: ${(row['members'] as List<String>).join(', ')}',
+                                                                maxLines: 2,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style: const TextStyle(
+                                                                  color: Colors
+                                                                      .white70,
+                                                                  fontSize: 11,
+                                                                ),
                                                               ),
                                                             ),
                                                           ],
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 11,
+                                                            vertical: 6,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: rank == 1
+                                                            ? Colors
+                                                                  .amber
+                                                                  .shade400
+                                                            : Colors.white
+                                                                  .withValues(
+                                                                    alpha: 0.16,
+                                                                  ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              20,
+                                                            ),
+                                                      ),
+                                                      child: Text(
+                                                        (row['score'] as num?)
+                                                                    ?.toInt() ==
+                                                                0
+                                                            ? '0'
+                                                            : '${row['score']} ${(row['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}',
+                                                        style: TextStyle(
+                                                          color: rank == 1
+                                                              ? const Color(
+                                                                  0xFF173426,
+                                                                )
+                                                              : Colors.white,
+                                                          fontSize: 14,
+                                                          fontWeight:
+                                                              FontWeight.w900,
                                                         ),
                                                       ),
-                                                    ],
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            }),
+                                        ],
+                                      ),
+                                    ),
+                                  ] else ...[
+                                    if (rows.isEmpty)
+                                      const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 30,
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            "No scores yet.",
+                                            style: TextStyle(
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      ...List.generate(rows.length, (i) {
+                                        final row = rows[i];
+                                        final rank = ranks[i];
+                                        final isMe = row['uid'] == myUid;
+                                        final eliminated =
+                                            row['eliminated'] == true;
+
+                                        Color rankBadgeColor;
+                                        Color rankBorderColor;
+                                        Color rankTextColor;
+
+                                        if (eliminated) {
+                                          rankBadgeColor = const Color(
+                                            0xFFFEE2E2,
+                                          );
+                                          rankBorderColor = const Color(
+                                            0xFFEF4444,
+                                          );
+                                          rankTextColor = const Color(
+                                            0xFFB91C1C,
+                                          );
+                                        } else if (rank == 1) {
+                                          rankBadgeColor = const Color(
+                                            0xFFFEF3C7,
+                                          );
+                                          rankBorderColor = const Color(
+                                            0xFFF59E0B,
+                                          );
+                                          rankTextColor = const Color(
+                                            0xFFB45309,
+                                          );
+                                        } else if (rank == 2) {
+                                          rankBadgeColor = const Color(
+                                            0xFFF1F5F9,
+                                          );
+                                          rankBorderColor = const Color(
+                                            0xFF94A3B8,
+                                          );
+                                          rankTextColor = const Color(
+                                            0xFF334155,
+                                          );
+                                        } else if (rank == 3) {
+                                          rankBadgeColor = const Color(
+                                            0xFFFFEDD5,
+                                          );
+                                          rankBorderColor = const Color(
+                                            0xFFF97316,
+                                          );
+                                          rankTextColor = const Color(
+                                            0xFFC2410C,
+                                          );
+                                        } else {
+                                          rankBadgeColor = const Color(
+                                            0xFFDCFCE7,
+                                          );
+                                          rankBorderColor = primaryGreen;
+                                          rankTextColor = darkGreen;
+                                        }
+
+                                        return Container(
+                                          margin: const EdgeInsets.only(
+                                            bottom: 10,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: eliminated
+                                                ? const Color(0xFFFDF2F2)
+                                                : (isMe
+                                                      ? softGreen
+                                                      : Colors.white),
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                            border: Border.all(
+                                              color: eliminated
+                                                  ? Colors.red.shade300
+                                                  : (isMe
+                                                        ? primaryGreen
+                                                        : borderGreen),
+                                              width: isMe ? 1.8 : 1.2,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              if (eliminated)
+                                                Container(
+                                                  width: 34,
+                                                  height: 34,
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.red.shade50,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color:
+                                                          Colors.red.shade300,
+                                                      width: 1.5,
+                                                    ),
                                                   ),
-                                                  Text(
-                                                    isMe
-                                                        ? '${row['name']} (You)'
-                                                        : row['name'] as String,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      color: eliminated
-                                                          ? Colors.red.shade900
-                                                          : textDark,
+                                                  child: Center(
+                                                    child: Icon(
+                                                      Icons.close_rounded,
+                                                      color:
+                                                          Colors.red.shade700,
+                                                      size: 19,
+                                                    ),
+                                                  ),
+                                                )
+                                              else if (rank <= 10)
+                                                TechRankLeaderboardIcon(
+                                                  rank: rank,
+                                                  size: 32,
+                                                )
+                                              else
+                                                Container(
+                                                  width: 40,
+                                                  height: 40,
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color: primaryGreen,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                        0xFF86EFAC,
+                                                      ),
+                                                      width: 1.5,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '$rank',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
                                                       fontWeight:
                                                           FontWeight.bold,
                                                       fontSize: 15,
                                                     ),
                                                   ),
-                                                  if (row['isTeam'] == true &&
-                                                      (row['members']
-                                                                  as List<
-                                                                    String
-                                                                  >?)
-                                                              ?.isNotEmpty ==
-                                                          true) ...[
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                            top: 2,
-                                                          ),
-                                                      child: Text(
-                                                        'Members: ${(row['members'] as List<String>).join(', ')}',
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          color: eliminated
-                                                              ? Colors
-                                                                    .grey
-                                                                    .shade600
-                                                              : const Color(
-                                                                  0xFF5B7A9C,
+                                                ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
+                                                      children: [
+                                                        Container(
+                                                          margin:
+                                                              const EdgeInsets.only(
+                                                                bottom: 3,
+                                                              ),
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 6,
+                                                                vertical: 1.5,
+                                                              ),
+                                                          decoration: BoxDecoration(
+                                                            color:
+                                                                rankBadgeColor,
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  4,
                                                                 ),
-                                                          fontSize: 11,
+                                                            border: Border.all(
+                                                              color:
+                                                                  rankBorderColor
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.5,
+                                                                      ),
+                                                              width: 0.8,
+                                                            ),
+                                                          ),
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              if (eliminated) ...[
+                                                                Icon(
+                                                                  Icons
+                                                                      .cancel_rounded,
+                                                                  size: 11,
+                                                                  color:
+                                                                      rankTextColor,
+                                                                ),
+                                                                const SizedBox(
+                                                                  width: 3,
+                                                                ),
+                                                              ],
+                                                              Text(
+                                                                eliminated
+                                                                    ? 'ELIMINATED'
+                                                                    : (rank == 1
+                                                                          ? '🏆 RANK 1 • 1ST'
+                                                                          : (rank == 2
+                                                                                ? '🥈 RANK 2 • 2ND'
+                                                                                : (rank == 3
+                                                                                      ? '🥉 RANK 3 • 3RD'
+                                                                                      : 'RANK $rank'))),
+                                                                style: TextStyle(
+                                                                  color:
+                                                                      rankTextColor,
+                                                                  fontSize: 9.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                  letterSpacing:
+                                                                      0.3,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    Text(
+                                                      isMe
+                                                          ? '${row['name']} (You)'
+                                                          : row['name']
+                                                                as String,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        color: eliminated
+                                                            ? Colors
+                                                                  .red
+                                                                  .shade900
+                                                            : textDark,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        fontSize: 15,
+                                                      ),
+                                                    ),
+                                                    if (row['isTeam'] == true &&
+                                                        (row['members']
+                                                                    as List<
+                                                                      String
+                                                                    >?)
+                                                                ?.isNotEmpty ==
+                                                            true) ...[
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.only(
+                                                              top: 2,
+                                                            ),
+                                                        child: Text(
+                                                          'Members: ${(row['members'] as List<String>).join(', ')}',
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            color: eliminated
+                                                                ? Colors
+                                                                      .grey
+                                                                      .shade600
+                                                                : const Color(
+                                                                    0xFF5B7A9C,
+                                                                  ),
+                                                            fontSize: 11,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                              ),
+                                              Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.end,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    (row['score'] as num?)
+                                                                ?.toInt() ==
+                                                            0
+                                                        ? '0'
+                                                        : '${row['score']} ${(row['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}',
+                                                    style: TextStyle(
+                                                      color: eliminated
+                                                          ? Colors.red.shade700
+                                                          : darkGreen,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 16,
+                                                    ),
+                                                  ),
+                                                  if (eliminated) ...[
+                                                    const SizedBox(height: 2),
+                                                    Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 5,
+                                                            vertical: 1.5,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            Colors.red.shade100,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              4,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: Colors
+                                                              .red
+                                                              .shade200,
+                                                          width: 0.8,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        'Eliminated',
+                                                        style: TextStyle(
+                                                          color: Colors
+                                                              .red
+                                                              .shade800,
+                                                          fontSize: 9,
+                                                          fontWeight:
+                                                              FontWeight.w800,
                                                         ),
                                                       ),
                                                     ),
                                                   ],
                                                 ],
                                               ),
-                                            ),
-                                            Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.end,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  (row['score'] as num?)
-                                                              ?.toInt() ==
-                                                          0
-                                                      ? '0'
-                                                      : '${row['score']} ${(row['score'] as num?)?.toInt() == 1 ? 'pt' : 'pts'}',
-                                                  style: TextStyle(
-                                                    color: eliminated
-                                                        ? Colors.red.shade700
-                                                        : darkGreen,
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 16,
-                                                  ),
-                                                ),
-                                                if (eliminated) ...[
-                                                  const SizedBox(height: 2),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 5,
-                                                          vertical: 1.5,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          Colors.red.shade100,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            4,
-                                                          ),
-                                                      border: Border.all(
-                                                        color:
-                                                            Colors.red.shade200,
-                                                        width: 0.8,
-                                                      ),
-                                                    ),
-                                                    child: Text(
-                                                      'Eliminated',
-                                                      style: TextStyle(
-                                                        color:
-                                                            Colors.red.shade800,
-                                                        fontSize: 9,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            );
-          },
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
-    ),
     );
   }
 }

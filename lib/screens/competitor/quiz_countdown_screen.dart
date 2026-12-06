@@ -1,13 +1,21 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'technowiz_theme.dart';
+import '../../services/server_clock_service.dart';
 
 /// Standard synchronized countdown screen for Contestants
 /// styled with the signature TechNoWiz light-mint circuit background.
-class QuizCountdownScreen extends StatelessWidget {
+///
+/// When [countdownStartServerMs] is provided, computes `3 -> 2 -> 1 -> GO!`
+/// directly from the shared Firestore server clock so Quiz Master and every
+/// Contestant flip digits on the exact same millisecond.
+class QuizCountdownScreen extends StatefulWidget {
   final int countdown;
   final int questionNumber;
   final int? currentLevel;
   final bool isTieBreaker;
+  final int? countdownStartServerMs;
+  final int countdownDurationSeconds;
 
   const QuizCountdownScreen({
     super.key,
@@ -15,6 +23,8 @@ class QuizCountdownScreen extends StatelessWidget {
     this.questionNumber = 1,
     this.currentLevel,
     this.isTieBreaker = false,
+    this.countdownStartServerMs,
+    this.countdownDurationSeconds = 3,
   });
 
   static const Color primaryGreen = Color(0xFF16A34A);
@@ -24,11 +34,72 @@ class QuizCountdownScreen extends StatelessWidget {
   static const Color borderGreen = Color(0xFFDCEFE1);
 
   @override
+  State<QuizCountdownScreen> createState() => _QuizCountdownScreenState();
+}
+
+class _QuizCountdownScreenState extends State<QuizCountdownScreen> {
+  Timer? _syncTimer;
+  late int _displayCountdown;
+
+  int _computeDisplayCountdown() {
+    final startMs = widget.countdownStartServerMs;
+    if (startMs != null && startMs > 0) {
+      return ServerClockService.instance.computeCountdownValue(
+        startServerMs: startMs,
+        durationSeconds: widget.countdownDurationSeconds,
+      );
+    }
+    return widget.countdown;
+  }
+
+  void _configureTicker() {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    _displayCountdown = _computeDisplayCountdown();
+    if (widget.countdownStartServerMs != null &&
+        widget.countdownStartServerMs! > 0) {
+      _syncTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        if (!mounted) return;
+        final next = _computeDisplayCountdown();
+        if (next != _displayCountdown) {
+          setState(() => _displayCountdown = next);
+        }
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _configureTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant QuizCountdownScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.countdownStartServerMs != widget.countdownStartServerMs ||
+        oldWidget.countdownDurationSeconds != widget.countdownDurationSeconds ||
+        oldWidget.countdown != widget.countdown) {
+      _configureTicker();
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final bool isGo = countdown <= 0;
+    final int activeCountdown = _displayCountdown;
+    final bool isGo = activeCountdown <= 0;
+    final bool isTieBreaker = widget.isTieBreaker;
+    final int questionNumber = widget.questionNumber;
+    final int? currentLevel = widget.currentLevel;
 
     return TechCircuitBackground(
-      baseColor: lightGreen,
+      baseColor: QuizCountdownScreen.lightGreen,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SizedBox.expand(
@@ -105,7 +176,8 @@ class QuizCountdownScreen extends StatelessWidget {
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: primaryGreen.withValues(alpha: 0.12),
+                                color: QuizCountdownScreen.primaryGreen
+                                    .withValues(alpha: 0.12),
                                 blurRadius: 24,
                                 spreadRadius: 2,
                                 offset: const Offset(0, 8),
@@ -127,11 +199,11 @@ class QuizCountdownScreen extends StatelessWidget {
                               ),
                             ),
                             child: Text(
-                              isGo ? 'GO!' : '$countdown',
-                              key: ValueKey<int>(countdown),
+                              isGo ? 'GO!' : '$activeCountdown',
+                              key: ValueKey<int>(activeCountdown),
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: darkGreen,
+                                color: QuizCountdownScreen.darkGreen,
                                 fontSize: isGo
                                     ? (headingSize * 2.0)
                                     : (numberSize * 0.85),
@@ -171,7 +243,7 @@ class QuizCountdownScreen extends StatelessWidget {
                                     : 'Question $questionNumber'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: darkGreen,
+                              color: QuizCountdownScreen.darkGreen,
                               fontSize:
                                   (shortestSide * 0.042).clamp(14.0, 18.0),
                               fontWeight: FontWeight.w800,

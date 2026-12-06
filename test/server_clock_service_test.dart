@@ -1,0 +1,136 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:technowiz/services/server_clock_service.dart';
+
+void main() {
+  group('ServerClockService', () {
+    test('resolveConfiguredTimerSeconds honors Admin levelSettings over stale question timer', () {
+      final quizData = {
+        'levelSettings': {
+          'Level 1': {'timerSeconds': 15},
+          'level_2': {'timerSeconds': 20},
+          'Level 3': {'timeLimit': '25'},
+        },
+      };
+      // Regular level must strictly use Admin levelSettings even if question doc has old 30s
+      expect(
+        ServerClockService.resolveConfiguredTimerSeconds(
+          quizData: quizData,
+          level: 1,
+          questionData: {'timer': 30, 'timerSeconds': 30},
+          isTieBreaker: false,
+        ),
+        15,
+      );
+      expect(
+        ServerClockService.resolveConfiguredTimerSeconds(
+          quizData: quizData,
+          level: 2,
+          isTieBreaker: false,
+        ),
+        20,
+      );
+      expect(
+        ServerClockService.resolveConfiguredTimerSeconds(
+          quizData: quizData,
+          level: 3,
+          isTieBreaker: false,
+        ),
+        25,
+      );
+    });
+
+    test('resolveConfiguredTimerSeconds honors Tie Breaker per-question and session timer', () {
+      final quizData = {
+        'tieBreakerTimerSeconds': 12,
+        'levelSettings': {
+          'Level 1': {'timerSeconds': 15},
+          'Tie Breaker': {'timerSeconds': 10},
+        },
+      };
+      // Explicit TB question timer overrides session TB timer
+      expect(
+        ServerClockService.resolveConfiguredTimerSeconds(
+          quizData: quizData,
+          level: 1,
+          questionData: {'timerSeconds': 18},
+          isTieBreaker: true,
+        ),
+        18,
+      );
+      // Otherwise session tieBreakerTimerSeconds is used
+      expect(
+        ServerClockService.resolveConfiguredTimerSeconds(
+          quizData: quizData,
+          level: 1,
+          questionData: {},
+          isTieBreaker: true,
+        ),
+        12,
+      );
+    });
+
+    test('computeCountdownValue returns 3 -> 2 -> 1 -> 0 (GO!) cleanly', () {
+      final now = ServerClockService.instance.nowMs;
+      // Before start (lead-in buffer): still 3
+      expect(
+        ServerClockService.instance.computeCountdownValue(
+          startServerMs: now + 200,
+          durationSeconds: 3,
+        ),
+        3,
+      );
+      // 0.2s elapsed -> 3
+      expect(
+        ServerClockService.instance.computeCountdownValue(
+          startServerMs: now - 200,
+          durationSeconds: 3,
+        ),
+        3,
+      );
+      // 1.2s elapsed -> 2
+      expect(
+        ServerClockService.instance.computeCountdownValue(
+          startServerMs: now - 1200,
+          durationSeconds: 3,
+        ),
+        2,
+      );
+      // 2.2s elapsed -> 1
+      expect(
+        ServerClockService.instance.computeCountdownValue(
+          startServerMs: now - 2200,
+          durationSeconds: 3,
+        ),
+        1,
+      );
+      // 3.2s elapsed -> 0 (GO!)
+      expect(
+        ServerClockService.instance.computeCountdownValue(
+          startServerMs: now - 3200,
+          durationSeconds: 3,
+        ),
+        0,
+      );
+    });
+
+    test('computeRemainingSeconds clamps strictly to Admin maxSeconds', () {
+      final now = ServerClockService.instance.nowMs;
+      // Even if deadline is 20s away, maxSeconds=15 clamps to 15
+      expect(
+        ServerClockService.instance.computeRemainingSeconds(
+          endsAtServerMs: now + 20000,
+          maxSeconds: 15,
+        ),
+        15,
+      );
+      // Expired deadline returns 0
+      expect(
+        ServerClockService.instance.computeRemainingSeconds(
+          endsAtServerMs: now - 500,
+          maxSeconds: 15,
+        ),
+        0,
+      );
+    });
+  });
+}

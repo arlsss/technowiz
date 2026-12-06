@@ -13,6 +13,7 @@ import 'contestant_readiness_page.dart';
 import 'quizmaster_dashboard.dart';
 import 'quizmaster_theme.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../services/server_clock_service.dart';
 import '../../utils/refresh_blocker.dart';
 import '../../navigation_persistence.dart';
 
@@ -94,6 +95,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   String? _lastSyncedLiveWinnerUid;
   String? _lastSyncedLiveWinnerName;
   int? _questionEndsAtMs;
+  int _activeQuestionDurationSeconds = 30;
+  int? _pausedRemainingMs;
 
   final Map<String, Map<int, int>> _levelScoresCache = {};
   final Map<String, int> _tieBreakerScoresCache = {};
@@ -189,6 +192,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   void initState() {
     super.initState();
     RefreshBlocker.block();
+    ServerClockService.instance.sync();
     _rememberQuizControlPage();
     _listenForSessionDeletion();
     _listenForScores();
@@ -646,12 +650,33 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         .doc(widget.quizCode)
         .snapshots()
         .listen((snapshot) {
+          final snapData = snapshot.data();
           final isDeleted = !snapshot.exists ||
-              snapshot.data()?['deleted'] == true ||
-              snapshot.data()?['isDeleted'] == true ||
-              snapshot.data()?['status'] == 'deleted';
+              snapData?['deleted'] == true ||
+              snapData?['isDeleted'] == true ||
+              snapData?['status'] == 'deleted';
           if (isDeleted && mounted && !_isExitingDueToDeletion) {
             _handleQuizDeletedByAdmin();
+            return;
+          }
+          if (mounted && snapData != null) {
+            _quizData = snapData;
+            final qData = (_currentQuestion >= 0 &&
+                    _currentQuestion < _questions.length)
+                ? (_questions[_currentQuestion].data() as Map<String, dynamic>?)
+                : null;
+            final freshConfigured =
+                ServerClockService.resolveConfiguredTimerSeconds(
+              quizData: snapData,
+              level: _currentLevel,
+              questionData: qData,
+              isTieBreaker: _isTieBreakerActive,
+            );
+            if (freshConfigured != _configuredTimerSeconds) {
+              setState(() {
+                _configuredTimerSeconds = freshConfigured;
+              });
+            }
           }
         });
   }
@@ -1135,17 +1160,31 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       );
       if (!mounted) return;
 
+      await ServerClockService.instance.sync();
+      if (!mounted) return;
+
       int? restoredEndsAtMs;
-      final rawEndsAtMs = quizData['questionEndsAtMs'];
-      if (restoredStatus == 'active' && rawEndsAtMs is num && rawEndsAtMs.toInt() > 0) {
-        final int remMs = rawEndsAtMs.toInt() - DateTime.now().millisecondsSinceEpoch;
+      int restoredActiveDuration = configuredTimerSeconds;
+      final rawEndsAtMs =
+          quizData['questionEndsAtServerMs'] ?? quizData['questionEndsAtMs'];
+      final rawDur = _asInt(quizData['questionDurationSeconds']);
+      if (rawDur != null && rawDur > 0) {
+        restoredActiveDuration = rawDur;
+      }
+      if (restoredStatus == 'active' &&
+          rawEndsAtMs is num &&
+          rawEndsAtMs.toInt() > 0) {
         restoredEndsAtMs = rawEndsAtMs.toInt();
-        restoredTimer = remMs <= 0 ? 0 : ((remMs + 999) ~/ 1000);
+        restoredTimer = ServerClockService.instance.computeRemainingSeconds(
+          endsAtServerMs: restoredEndsAtMs,
+          maxSeconds: restoredActiveDuration,
+        );
       }
 
       setState(() {
         _quizData = quizData;
         _configuredTimerSeconds = configuredTimerSeconds;
+        _activeQuestionDurationSeconds = restoredActiveDuration;
         _questions = sortedQuestions;
         _totalQuestions = sortedQuestions.length;
         _currentQuestion = restoredQuestion;
@@ -1630,6 +1669,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (_isFinished) return;
 
     _timer?.cancel();
+    _pausedRemainingMs = null;
+
+    await ServerClockService.instance.sync();
 
     final configuredSeconds = await _getLevelTimerSeconds(
       level,
@@ -1650,6 +1692,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             ? _questions[questionIndex].id
             : null;
 
+    // Shared server-clock schedule:
+    // +300ms propagation lead-in -> 3s countdown (3, 2, 1) -> 1s GO! -> active question.
+    const int countdownDurationSeconds = 3;
+    final int countdownStartServerMs =
+        ServerClockService.instance.nowMs + 300;
+    final int questionStartServerMs =
+        countdownStartServerMs + (countdownDurationSeconds + 1) * 1000;
+    final int questionEndsAtServerMs =
+        questionStartServerMs + configuredSeconds * 1000;
+
     await quizDoc.reference.update({
       'status': 'countdown',
       'eventStatus': 'countdown',
@@ -1668,10 +1720,18 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         'currentQuestionDocId': currentQId,
       },
       'currentLevel': level,
-      'countdown': 3,
+      'countdown': countdownDurationSeconds,
+      'countdownDurationSeconds': countdownDurationSeconds,
+      'countdownStartServerMs': countdownStartServerMs,
+      'questionStartServerMs': questionStartServerMs,
+      'questionDurationSeconds': configuredSeconds,
+      'configuredTimerSeconds': configuredSeconds,
       'countdownActive': true,
       'timer': 0,
+      'questionEndsAtServerMs': FieldValue.delete(),
       'questionEndsAtMs': FieldValue.delete(),
+      'pausedRemainingSeconds': FieldValue.delete(),
+      'pausedRemainingMs': FieldValue.delete(),
       'readyCheckActive': false,
       'manuallyPaused': false,
       // Reset sa elimination announcement para sa bag-ong question/level
@@ -1704,81 +1764,87 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       _currentQuestion = questionIndex;
       _currentLevel = level;
       _configuredTimerSeconds = configuredSeconds;
-      _countdown = 3;
+      _activeQuestionDurationSeconds = configuredSeconds;
+      _countdown = countdownDurationSeconds;
       _secondsLeft = 0;
+      _questionEndsAtMs = null;
       _readyCheckActive = false;
     });
 
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) async {
-      final next = _countdown - 1;
+    int lastPublishedCountdown = countdownDurationSeconds;
+    bool activating = false;
 
-      if (next > 0) {
-        if (!mounted) {
-          timer.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      final int nowServerMs = ServerClockService.instance.nowMs;
+      if (nowServerMs >= questionStartServerMs) {
+        if (activating) return;
+        activating = true;
+        timer.cancel();
+
+        try {
+          await quizDoc.reference.update({
+            'status': 'active',
+            'countdown': 0,
+            'countdownActive': false,
+            'timer': configuredSeconds,
+            'questionDurationSeconds': configuredSeconds,
+            'configuredTimerSeconds': configuredSeconds,
+            'questionStartedAtMs': questionStartServerMs,
+            'questionEndsAtServerMs': questionEndsAtServerMs,
+            'questionEndsAtMs': questionEndsAtServerMs,
+            'pausedRemainingSeconds': FieldValue.delete(),
+            'pausedRemainingMs': FieldValue.delete(),
+            'manuallyPaused': false,
+            'startedAt': FieldValue.serverTimestamp(),
+          });
+        } catch (_) {
           return;
         }
 
-        setState(() => _countdown = next);
+        if (!mounted) return;
 
-        try {
-          await quizDoc.reference.update({'countdown': next});
-        } catch (_) {}
+        final int initialRem = ServerClockService.instance
+            .computeRemainingSeconds(
+              endsAtServerMs: questionEndsAtServerMs,
+              maxSeconds: configuredSeconds,
+            );
 
-        return;
-      }
-
-      timer.cancel();
-
-      // Keep the synchronized countdown screen on GO! for one second
-      // before revealing the question.
-      try {
-        await quizDoc.reference.update({
-          'status': 'countdown',
-          'countdown': 0,
-          'countdownActive': true,
-          'timer': 0,
+        setState(() {
+          _status = 'active';
+          _isRunning = true;
+          _countdown = 0;
+          _secondsLeft = initialRem > 0 ? initialRem : configuredSeconds;
+          _activeQuestionDurationSeconds = configuredSeconds;
+          _questionEndsAtMs = questionEndsAtServerMs;
         });
-      } catch (_) {
+
+        _startTimer();
         return;
       }
 
-      if (mounted) {
-        setState(() => _countdown = 0);
+      final int computedCountdown = ServerClockService.instance
+          .computeCountdownValue(
+            startServerMs: countdownStartServerMs,
+            durationSeconds: countdownDurationSeconds,
+          );
+
+      if (computedCountdown != _countdown) {
+        setState(() => _countdown = computedCountdown);
       }
 
-      await Future.delayed(const Duration(seconds: 1));
-
-      final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      final int endsAtMs = nowMs + configuredSeconds * 1000;
-
-      try {
-        await quizDoc.reference.update({
-          'status': 'active',
-          'countdown': 0,
-          'countdownActive': false,
-          'timer': configuredSeconds,
-          'questionDurationSeconds': configuredSeconds,
-          'questionStartedAtMs': nowMs,
-          'questionEndsAtMs': endsAtMs,
-          'pausedRemainingSeconds': FieldValue.delete(),
-          'manuallyPaused': false,
-          'startedAt': FieldValue.serverTimestamp(),
-        });
-      } catch (_) {
-        return;
+      // Fire-and-forget Firestore countdown update for backward compatibility
+      // without ever blocking or introducing lag into the synchronized ticker.
+      if (computedCountdown != lastPublishedCountdown) {
+        lastPublishedCountdown = computedCountdown;
+        quizDoc.reference
+            .update({'countdown': computedCountdown})
+            .catchError((_) {});
       }
-
-      if (!mounted) return;
-
-      setState(() {
-        _status = 'active';
-        _isRunning = true;
-        _countdown = 0;
-        _secondsLeft = configuredSeconds;
-        _questionEndsAtMs = endsAtMs;
-      });
-
-      _startTimer();
     });
   }
 
@@ -2023,18 +2089,20 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   void _startTimer() {
     _timer?.cancel();
     _questionEndsAtMs ??=
-        DateTime.now().millisecondsSinceEpoch + _secondsLeft * 1000;
+        ServerClockService.instance.nowMs + _secondsLeft * 1000;
 
-    _timer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (!_isRunning || _isFinished) {
         timer.cancel();
         return;
       }
 
       final int endsAt = _questionEndsAtMs ?? 0;
-      final int remainingMs = endsAt - DateTime.now().millisecondsSinceEpoch;
-      final int computedSeconds =
-          remainingMs <= 0 ? 0 : ((remainingMs + 999) ~/ 1000);
+      final int computedSeconds = ServerClockService.instance
+          .computeRemainingSeconds(
+            endsAtServerMs: endsAt,
+            maxSeconds: _activeQuestionDurationSeconds,
+          );
 
       if (computedSeconds <= 0) {
         timer.cancel();
@@ -2050,8 +2118,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         try {
           _updateSession({
             'timer': 0,
+            'questionEndsAtServerMs': FieldValue.delete(),
             'questionEndsAtMs': FieldValue.delete(),
             'pausedRemainingSeconds': FieldValue.delete(),
+            'pausedRemainingMs': FieldValue.delete(),
             'manuallyPaused': false,
           });
         } catch (_) {}
@@ -2079,8 +2149,20 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (_isFinished || _status == 'paused' || _secondsLeft <= 0) return;
 
     _timer?.cancel();
+    final int rawRemMs = _questionEndsAtMs != null
+        ? (_questionEndsAtMs! - ServerClockService.instance.nowMs)
+        : (_secondsLeft * 1000);
+    final int clampedRemMs = rawRemMs.clamp(
+      0,
+      (_activeQuestionDurationSeconds > 0
+              ? _activeQuestionDurationSeconds
+              : _secondsLeft) *
+          1000,
+    );
+    final int pausedSeconds =
+        clampedRemMs <= 0 ? 0 : ((clampedRemMs + 999) ~/ 1000);
     _questionEndsAtMs = null;
-    final int pausedSeconds = _secondsLeft;
+    _pausedRemainingMs = clampedRemMs;
 
     if (mounted) {
       setState(() {
@@ -2094,8 +2176,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     await _updateSession({
       'status': 'paused',
       'timer': pausedSeconds,
+      'questionEndsAtServerMs': FieldValue.delete(),
       'questionEndsAtMs': FieldValue.delete(),
       'pausedRemainingSeconds': pausedSeconds,
+      'pausedRemainingMs': clampedRemMs,
       'pausedAt': FieldValue.serverTimestamp(),
       'currentQuestion': _currentQuestion,
       'currentLevel': _currentLevel,
@@ -2111,6 +2195,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (_isFinished) return;
 
     try {
+      await ServerClockService.instance.sync();
+
       // Re-read the saved pause state so Resume still works after refresh,
       // even if this screen's local timer state was not restored correctly.
       final quizDoc = await _getQuizSession();
@@ -2120,13 +2206,21 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       }
 
       final data = quizDoc.data() ?? <String, dynamic>{};
+      final rawPausedMs = data['pausedRemainingMs'];
       final rawPaused = data['pausedRemainingSeconds'];
       final rawTimer = data['timer'];
-      var remaining = _secondsLeft > 0
-          ? _secondsLeft
-          : (rawPaused is num && rawPaused.toInt() > 0
-              ? rawPaused.toInt()
-              : (rawTimer is num ? rawTimer.toInt() : 0));
+      int remainingMs = _pausedRemainingMs != null && _pausedRemainingMs! > 0
+          ? _pausedRemainingMs!
+          : (rawPausedMs is num && rawPausedMs.toInt() > 0
+                ? rawPausedMs.toInt()
+                : 0);
+      var remaining = remainingMs > 0
+          ? ((remainingMs + 999) ~/ 1000)
+          : (_secondsLeft > 0
+                ? _secondsLeft
+                : (rawPaused is num && rawPaused.toInt() > 0
+                      ? rawPaused.toInt()
+                      : (rawTimer is num ? rawTimer.toInt() : 0)));
       if (remaining <= 0) {
         remaining = await _getLevelTimerSeconds(
           _currentLevel,
@@ -2136,22 +2230,28 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               : null,
         );
       }
+      if (remainingMs <= 0) {
+        remainingMs = remaining * 1000;
+      }
 
       final String? currentQId =
           (_currentQuestion >= 0 && _currentQuestion < _questions.length)
               ? _questions[_currentQuestion].id
               : null;
 
-      final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      final int endsAtMs = nowMs + remaining * 1000;
+      final int nowServerMs = ServerClockService.instance.nowMs;
+      final int endsAtServerMs = nowServerMs + remainingMs;
+      _pausedRemainingMs = null;
 
       await quizDoc.reference.update({
         'status': 'active',
         'timer': remaining,
         'questionDurationSeconds': remaining,
-        'questionStartedAtMs': nowMs,
-        'questionEndsAtMs': endsAtMs,
+        'questionStartedAtMs': nowServerMs,
+        'questionEndsAtServerMs': endsAtServerMs,
+        'questionEndsAtMs': endsAtServerMs,
         'pausedRemainingSeconds': FieldValue.delete(),
+        'pausedRemainingMs': FieldValue.delete(),
         'startedAt': FieldValue.serverTimestamp(),
         'resumedAt': FieldValue.serverTimestamp(),
         'resumeCount': FieldValue.increment(1),
@@ -2169,7 +2269,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       setState(() {
         _status = 'active';
         _secondsLeft = remaining;
-        _questionEndsAtMs = endsAtMs;
+        _activeQuestionDurationSeconds = remaining;
+        _questionEndsAtMs = endsAtServerMs;
         _isRunning = true;
         _isManuallyPaused = false;
         _quizData = {
@@ -2177,7 +2278,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           ...data,
           'status': 'active',
           'timer': remaining,
-          'questionEndsAtMs': endsAtMs,
+          'questionDurationSeconds': remaining,
+          'questionEndsAtServerMs': endsAtServerMs,
+          'questionEndsAtMs': endsAtServerMs,
           'manuallyPaused': false,
         };
       });
@@ -3148,40 +3251,20 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     dynamic questionData,
   }) async {
     try {
-      if (questionData != null && questionData is Map) {
-        final qTimer = _asInt(
-          questionData['timerSeconds'] ??
-              questionData['timer'] ??
-              questionData['timeLimit'],
-        );
-        if (qTimer != null && qTimer > 0) return qTimer;
-      }
-
       final quizDoc = await _getQuizSession();
-      if (quizDoc == null) return 30;
-
-      final data = quizDoc.data() ?? {};
-
-      if (_isTieBreakerActive) {
-        final tbTimer = _asInt(
-          data['tieBreakerTimerSeconds'] ??
-              data['tieBreakerSettings']?['timerSeconds'] ??
-              data['levelSettings']?['Tie Breaker']?['timerSeconds'] ??
-              data['levelSettings']?['tie_breaker']?['timerSeconds'],
-        );
-        if (tbTimer != null && tbTimer > 0) return tbTimer;
+      final data = quizDoc?.data() ?? _quizData ?? const <String, dynamic>{};
+      if (quizDoc?.data() != null) {
+        _quizData = quizDoc!.data();
       }
-
-      final rawSettings = data['levelSettings'];
-      if (rawSettings is! Map) return 30;
-
-      final rawLevelSettings = rawSettings['Level $level'];
-      if (rawLevelSettings is! Map) return 30;
-
-      final configured = _asInt(rawLevelSettings['timerSeconds']);
-      if (configured == null || configured <= 0) return 30;
-
-      return configured;
+      final qMap = questionData is Map
+          ? Map<String, dynamic>.from(questionData)
+          : null;
+      return ServerClockService.resolveConfiguredTimerSeconds(
+        quizData: data,
+        level: level,
+        questionData: qMap,
+        isTieBreaker: _isTieBreakerActive,
+      );
     } catch (e) {
       debugPrint('GET LEVEL TIMER ERROR: $e');
       return 30;
@@ -3378,6 +3461,13 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         _pendingLevel = nextLevel;
       });
 
+      final nextConfiguredTimer = await _getLevelTimerSeconds(
+        nextLevel,
+        questionData: next >= 0 && next < _questions.length
+            ? (_questions[next].data() as Map<String, dynamic>?)
+            : null,
+      );
+
       // Switch back to waiting before opening a fresh readiness round.
       // The NEXT QUESTION flow stays in Quiz Control; the question countdown
       // starts only after every approved contestant is READY.
@@ -3386,6 +3476,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         'timer': 0,
         'countdown': 0,
         'countdownActive': false,
+        'countdownStartServerMs': FieldValue.delete(),
+        'questionStartServerMs': FieldValue.delete(),
+        'questionEndsAtServerMs': FieldValue.delete(),
+        'questionEndsAtMs': FieldValue.delete(),
         'readyCheckActive': false,
         'manuallyPaused': false,
         'currentQuestion': next,
@@ -3401,6 +3495,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         _status = 'waiting';
         _isRunning = false;
         _secondsLeft = 0;
+        _questionEndsAtMs = null;
+        _configuredTimerSeconds = nextConfiguredTimer;
         _pendingQuestionIndex = next;
         _pendingLevel = nextLevel;
       });
