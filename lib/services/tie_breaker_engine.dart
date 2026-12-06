@@ -15,6 +15,7 @@
 class TieBreakerStepOutcome {
   final Map<String, int> newlyResolvedRanks;
   final Map<String, int> allResolvedRanks;
+  final Map<String, bool> allResolvedAsWinner;
   final List<String> remainingActiveUids;
   final int nextTargetRank;
   final bool allResolved;
@@ -24,6 +25,7 @@ class TieBreakerStepOutcome {
   const TieBreakerStepOutcome({
     required this.newlyResolvedRanks,
     required this.allResolvedRanks,
+    this.allResolvedAsWinner = const <String, bool>{},
     required this.remainingActiveUids,
     required this.nextTargetRank,
     required this.allResolved,
@@ -71,6 +73,23 @@ class TieBreakerEngine {
     return result;
   }
 
+  static Map<String, bool> parseResolvedWinners(dynamic raw) {
+    final result = <String, bool>{};
+    if (raw is! Map) return result;
+    raw.forEach((key, value) {
+      final uid = key.toString().trim();
+      if (uid.isEmpty) return;
+      if (value is bool) {
+        result[uid] = value;
+      } else if (value != null) {
+        final s = value.toString().trim().toLowerCase();
+        if (s == 'true') result[uid] = true;
+        if (s == 'false') result[uid] = false;
+      }
+    });
+    return result;
+  }
+
   static List<String> parseUidList(dynamic raw) {
     if (raw is! List) return const <String>[];
     final result = <String>[];
@@ -90,10 +109,14 @@ class TieBreakerEngine {
     required List<String> activeUids,
     required int targetRank,
     required Map<String, int> existingResolvedRanks,
+    Map<String, bool> existingResolvedAsWinner = const <String, bool>{},
     required Map<String, bool> correctByUid,
   }) {
     final int baseRank = targetRank > 0 ? targetRank : 1;
     final Map<String, int> merged = Map<String, int>.from(existingResolvedRanks);
+    final Map<String, bool> mergedWinners = Map<String, bool>.from(
+      existingResolvedAsWinner,
+    );
     final List<String> active = activeUids
         .where((u) => u.trim().isNotEmpty && !merged.containsKey(u))
         .toList();
@@ -102,6 +125,7 @@ class TieBreakerEngine {
       return TieBreakerStepOutcome(
         newlyResolvedRanks: const <String, int>{},
         allResolvedRanks: merged,
+        allResolvedAsWinner: mergedWinners,
         remainingActiveUids: const <String>[],
         nextTargetRank: baseRank,
         allResolved: true,
@@ -113,9 +137,11 @@ class TieBreakerEngine {
     if (active.length == 1) {
       final only = active.first;
       merged[only] = baseRank;
+      mergedWinners.putIfAbsent(only, () => false);
       return TieBreakerStepOutcome(
         newlyResolvedRanks: {only: baseRank},
         allResolvedRanks: merged,
+        allResolvedAsWinner: mergedWinners,
         remainingActiveUids: const <String>[],
         nextTargetRank: baseRank + 1,
         allResolved: true,
@@ -139,6 +165,7 @@ class TieBreakerEngine {
       return TieBreakerStepOutcome(
         newlyResolvedRanks: const <String, int>{},
         allResolvedRanks: merged,
+        allResolvedAsWinner: mergedWinners,
         remainingActiveUids: active,
         nextTargetRank: baseRank,
         allResolved: false,
@@ -157,14 +184,17 @@ class TieBreakerEngine {
       final winner = correctUids.first;
       newlyResolved[winner] = baseRank;
       merged[winner] = baseRank;
+      mergedWinners[winner] = true;
 
       if (wrongUids.length == 1) {
         final loser = wrongUids.first;
         newlyResolved[loser] = baseRank + 1;
         merged[loser] = baseRank + 1;
+        mergedWinners[loser] = false;
         return TieBreakerStepOutcome(
           newlyResolvedRanks: newlyResolved,
           allResolvedRanks: merged,
+          allResolvedAsWinner: mergedWinners,
           remainingActiveUids: const <String>[],
           nextTargetRank: baseRank + 2,
           allResolved: true,
@@ -177,6 +207,7 @@ class TieBreakerEngine {
       return TieBreakerStepOutcome(
         newlyResolvedRanks: newlyResolved,
         allResolvedRanks: merged,
+        allResolvedAsWinner: mergedWinners,
         remainingActiveUids: wrongUids,
         nextTargetRank: baseRank + 1,
         allResolved: false,
@@ -192,10 +223,12 @@ class TieBreakerEngine {
       final bottomUid = wrongUids.first;
       newlyResolved[bottomUid] = bottomRank;
       merged[bottomUid] = bottomRank;
+      mergedWinners[bottomUid] = false;
 
       return TieBreakerStepOutcome(
         newlyResolvedRanks: newlyResolved,
         allResolvedRanks: merged,
+        allResolvedAsWinner: mergedWinners,
         remainingActiveUids: correctUids,
         nextTargetRank: baseRank,
         allResolved: false,
@@ -211,6 +244,7 @@ class TieBreakerEngine {
     return TieBreakerStepOutcome(
       newlyResolvedRanks: const <String, int>{},
       allResolvedRanks: merged,
+      allResolvedAsWinner: mergedWinners,
       remainingActiveUids: correctUids,
       nextTargetRank: baseRank,
       allResolved: false,

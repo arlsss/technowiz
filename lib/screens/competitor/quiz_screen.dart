@@ -3738,6 +3738,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       ...TieBreakerEngine.parseResolvedRanks(quizData['tieBreakerResolvedRanks']),
       ...TieBreakerEngine.parseResolvedRanks(quizData['tieBreakerLiveResolvedRanks']),
     };
+    final resolvedWinners = {
+      ...TieBreakerEngine.parseResolvedWinners(quizData['tieBreakerResolvedWinners']),
+      ...TieBreakerEngine.parseResolvedWinners(quizData['tieBreakerLiveResolvedWinners']),
+    };
     final activeUids = TieBreakerEngine.parseUidList(
       quizData['tieBreakerLiveActiveUids'],
     ).isNotEmpty
@@ -3758,7 +3762,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         activeUids.length <= 1;
     final int initialRank =
         int.tryParse((quizData['tieBreakerRank'] ?? '1').toString()) ?? 1;
-    final bool isTopWin = myWonRank <= initialRank || lastAnswerCorrect;
+    final bool isTopWin = resolvedWinners.containsKey(myUid)
+        ? (resolvedWinners[myUid] == true)
+        : (myWonRank <= initialRank && lastAnswerCorrect);
     final String placeUpper = TieBreakerEngine.rankPlaceUpper(myWonRank);
     final String placeLabel = TieBreakerEngine.rankPlaceLabel(myWonRank);
 
@@ -6080,6 +6086,14 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               _latestQuizData['tieBreakerLiveResolvedRanks'],
             ),
           };
+          final Map<String, bool> effectiveResolvedWinners = {
+            ...TieBreakerEngine.parseResolvedWinners(
+              _latestQuizData['tieBreakerResolvedWinners'],
+            ),
+            ...TieBreakerEngine.parseResolvedWinners(
+              _latestQuizData['tieBreakerLiveResolvedWinners'],
+            ),
+          };
           final List<String> liveActiveUids = TieBreakerEngine.parseUidList(
             _latestQuizData['tieBreakerLiveActiveUids'],
           );
@@ -6123,10 +6137,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               legacyTwoWayBroken;
 
           if (showResolvedExitCard) {
-            final bool isMyWin =
-                (myWonRank != null &&
-                    (lastAnswerCorrect || myWonRank < targetRank)) ||
-                (hasClearWinner && leadUid == myUid);
+            final bool isMyWin = myWonRank != null
+                ? (effectiveResolvedWinners.containsKey(myUid)
+                      ? (effectiveResolvedWinners[myUid] == true)
+                      : (lastAnswerCorrect || myWonRank < targetRank))
+                : (hasClearWinner && leadUid == myUid);
             final String winnerDisplayName = isMyWin
                 ? "You"
                 : ((leadName != null &&
@@ -6153,7 +6168,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                     : "Congratulations! You got the correct answer and won $placeLbl (+1 pt added to your overall score)!";
               } else {
                 cardBody = (!allResolved && effectiveActiveUids.length >= 2)
-                    ? "Your placement at $placeLbl is confirmed. The remaining tied contestants will continue for ${TieBreakerEngine.rankPlaceLabel(targetRank)}."
+                    ? "Your answer was incorrect, placing you at $placeLbl. The remaining tied contestants will continue for ${TieBreakerEngine.rankPlaceLabel(targetRank)}."
                     : "Your final placement at $placeLbl is confirmed!";
               }
             } else {
@@ -6294,7 +6309,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           final String claimedRankBanner = effectiveResolvedRanks.entries
               .map((e) {
                 final n = namesMap[e.key] ?? 'Contestant';
-                return "${TieBreakerEngine.rankPlaceLabel(e.value)} won by $n";
+                final bool wonIt = effectiveResolvedWinners[e.key] == true;
+                return wonIt
+                    ? "${TieBreakerEngine.rankPlaceLabel(e.value)} won by $n"
+                    : "$n placed ${TieBreakerEngine.rankPlaceLabel(e.value)}";
               })
               .join(" • ");
 

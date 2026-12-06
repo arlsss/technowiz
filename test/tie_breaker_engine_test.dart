@@ -67,6 +67,34 @@ void main() {
       ]);
     });
 
+    test('3-way tie for Rank 3: Q1 2 correct / 1 wrong -> wrong gets Rank 5 (not winner), 2 continue for Rank 3 -> Q2 resolves Rank 3 & Rank 4', () {
+      final q1 = TieBreakerEngine.evaluateQuestionStep(
+        activeUids: const ['c1', 'c2', 'c3'],
+        targetRank: 3,
+        existingResolvedRanks: const {},
+        correctByUid: const {'c1': true, 'c2': true, 'c3': false},
+      );
+
+      expect(q1.didSplit, isTrue);
+      expect(q1.allResolved, isFalse);
+      expect(q1.newlyResolvedRanks, {'c3': 5});
+      expect(q1.allResolvedAsWinner, {'c3': false});
+      expect(q1.remainingActiveUids, ['c1', 'c2']);
+      expect(q1.nextTargetRank, 3);
+
+      final q2 = TieBreakerEngine.evaluateQuestionStep(
+        activeUids: q1.remainingActiveUids,
+        targetRank: q1.nextTargetRank,
+        existingResolvedRanks: q1.allResolvedRanks,
+        existingResolvedAsWinner: q1.allResolvedAsWinner,
+        correctByUid: const {'c1': true, 'c2': false},
+      );
+
+      expect(q2.allResolved, isTrue);
+      expect(q2.allResolvedRanks, {'c3': 5, 'c1': 3, 'c2': 4});
+      expect(q2.allResolvedAsWinner, {'c3': false, 'c1': true, 'c2': false});
+    });
+
     test('3-way tie for 2nd Place: Q1 2 correct / 1 wrong -> wrong gets 4th, 2 continue for 2nd', () {
       final q1 = TieBreakerEngine.evaluateQuestionStep(
         activeUids: const ['b', 'c', 'd'],

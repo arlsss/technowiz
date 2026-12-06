@@ -1435,6 +1435,8 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
         'tieBreakerLiveWinnerName': FieldValue.delete(),
         'tieBreakerResolvedRanks': <String, int>{},
         'tieBreakerLiveResolvedRanks': <String, int>{},
+        'tieBreakerResolvedWinners': <String, bool>{},
+        'tieBreakerLiveResolvedWinners': <String, bool>{},
         'tieBreakerActiveUids': tiedUids,
         'tieBreakerLiveActiveUids': tiedUids,
         'tieBreakerCurrentTargetRank': initialTargetRank,

@@ -92,6 +92,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   bool _tieBreakerBroken = false;
   bool _tieBreakerAllResolved = false;
   Map<String, int> _tieBreakerLiveResolvedRanks = {};
+  Map<String, bool> _tieBreakerLiveResolvedWinners = {};
   List<String> _tieBreakerLiveActiveUids = [];
   int _tieBreakerLiveTargetRank = 1;
   String? _tieBreakerLeadingName;
@@ -241,6 +242,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         _quizData?['tieBreakerResolvedRanks'],
       );
 
+  Map<String, bool> get _committedTieBreakerResolvedWinners =>
+      TieBreakerEngine.parseResolvedWinners(
+        _quizData?['tieBreakerResolvedWinners'],
+      );
+
   List<String> get _committedTieBreakerActiveUids {
     final resolved = _committedTieBreakerResolvedRanks;
     final explicit = TieBreakerEngine.parseUidList(
@@ -266,6 +272,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     bool forceEvaluate = false,
   }) {
     final committedResolved = _committedTieBreakerResolvedRanks;
+    final committedWinners = _committedTieBreakerResolvedWinners;
     final committedActive = _committedTieBreakerActiveUids;
     final committedTarget = _committedTieBreakerTargetRank;
 
@@ -275,6 +282,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         activeUids: committedActive,
         targetRank: committedTarget,
         existingResolvedRanks: committedResolved,
+        existingResolvedAsWinner: committedWinners,
         correctByUid: const <String, bool>{},
       );
     }
@@ -300,6 +308,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       return TieBreakerStepOutcome(
         newlyResolvedRanks: const <String, int>{},
         allResolvedRanks: committedResolved,
+        allResolvedAsWinner: committedWinners,
         remainingActiveUids: committedActive,
         nextTargetRank: committedTarget,
         allResolved: false,
@@ -317,6 +326,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       activeUids: committedActive,
       targetRank: committedTarget,
       existingResolvedRanks: committedResolved,
+      existingResolvedAsWinner: committedWinners,
       correctByUid: correctByUid,
     );
   }
@@ -359,7 +369,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     String? topWinnerUid;
     int bestRank = 999999;
     outcome.allResolvedRanks.forEach((uid, rank) {
-      if (rank < bestRank) {
+      if (outcome.allResolvedAsWinner[uid] == true && rank < bestRank) {
         bestRank = rank;
         topWinnerUid = uid;
       }
@@ -370,6 +380,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     if (mounted) {
       setState(() {
         _tieBreakerLiveResolvedRanks = outcome.allResolvedRanks;
+        _tieBreakerLiveResolvedWinners = outcome.allResolvedAsWinner;
         _tieBreakerLiveActiveUids = outcome.remainingActiveUids;
         _tieBreakerLiveTargetRank = outcome.nextTargetRank;
         _tieBreakerAllResolved = outcome.allResolved;
@@ -381,7 +392,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     final sortedResolved = outcome.allResolvedRanks.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     final String sig =
-        '${sortedResolved.map((e) => '${e.key}:${e.value}').join(',')}'
+        '${sortedResolved.map((e) => '${e.key}:${e.value}:${outcome.allResolvedAsWinner[e.key] == true ? 1 : 0}').join(',')}'
         '|${outcome.remainingActiveUids.join(',')}'
         '|${outcome.nextTargetRank}|${outcome.allResolved}|$topWinnerUid';
 
@@ -389,6 +400,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       _lastSyncedLiveStateSignature = sig;
       _updateSession({
         'tieBreakerLiveResolvedRanks': outcome.allResolvedRanks,
+        'tieBreakerLiveResolvedWinners': outcome.allResolvedAsWinner,
         'tieBreakerLiveActiveUids': outcome.remainingActiveUids,
         'tieBreakerLiveTargetRank': outcome.nextTargetRank,
         'tieBreakerLiveAllResolved': outcome.allResolved,
@@ -668,13 +680,14 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             scoresDiverged ||
             finalOutcome.allResolvedRanks.isNotEmpty;
 
-        // Determine final winner (lowest rank in resolved ranks, or highest round score)
+        // Determine final winner (lowest rank won via correct answer, or highest round score)
         String? resolvedTopUid = winnerUid;
         String? resolvedTopName = winnerName;
         if (finalOutcome.allResolvedRanks.isNotEmpty) {
           int bestRank = 999999;
           finalOutcome.allResolvedRanks.forEach((uid, rank) {
-            if (rank < bestRank) {
+            if (finalOutcome.allResolvedAsWinner[uid] == true &&
+                rank < bestRank) {
               bestRank = rank;
               resolvedTopUid = uid;
             }
@@ -734,6 +747,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           'tieBreakerLiveAllResolved': finalOutcome.allResolved,
           'tieBreakerResolvedRanks': finalOutcome.allResolvedRanks,
           'tieBreakerLiveResolvedRanks': finalOutcome.allResolvedRanks,
+          'tieBreakerResolvedWinners': finalOutcome.allResolvedAsWinner,
+          'tieBreakerLiveResolvedWinners': finalOutcome.allResolvedAsWinner,
           'tieBreakerActiveUids': finalOutcome.remainingActiveUids,
           'tieBreakerLiveActiveUids': finalOutcome.remainingActiveUids,
           'tieBreakerCurrentTargetRank': finalOutcome.nextTargetRank,
@@ -3623,6 +3638,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           _pendingQuestionIndex = nextUnused;
           _pendingLevel = nextLevel;
           _tieBreakerLiveResolvedRanks = outcome.allResolvedRanks;
+          _tieBreakerLiveResolvedWinners = outcome.allResolvedAsWinner;
           _tieBreakerLiveActiveUids = outcome.remainingActiveUids;
           _tieBreakerLiveTargetRank = outcome.nextTargetRank;
           _tieBreakerAllResolved = false;
@@ -3645,6 +3661,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           'currentLevel': nextLevel,
           'tieBreakerResolvedRanks': outcome.allResolvedRanks,
           'tieBreakerLiveResolvedRanks': outcome.allResolvedRanks,
+          'tieBreakerResolvedWinners': outcome.allResolvedAsWinner,
+          'tieBreakerLiveResolvedWinners': outcome.allResolvedAsWinner,
           'tieBreakerActiveUids': outcome.remainingActiveUids,
           'tieBreakerLiveActiveUids': outcome.remainingActiveUids,
           'tieBreakerCurrentTargetRank': outcome.nextTargetRank,
@@ -6004,6 +6022,10 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               final liveResolvedRanks = _tieBreakerLiveResolvedRanks.isNotEmpty
                   ? _tieBreakerLiveResolvedRanks
                   : _committedTieBreakerResolvedRanks;
+              final liveResolvedWinners =
+                  _tieBreakerLiveResolvedWinners.isNotEmpty
+                      ? _tieBreakerLiveResolvedWinners
+                      : _committedTieBreakerResolvedWinners;
               final activeRemainingUids = _tieBreakerLiveActiveUids.isNotEmpty
                   ? _tieBreakerLiveActiveUids
                   : _committedTieBreakerActiveUids;
@@ -6133,6 +6155,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                           (item['teamMembers'] as List<String>?) ?? [];
                       final int? wonRank = liveResolvedRanks[itemUid];
                       final bool isResolved = wonRank != null;
+                      final bool isResolvedWinner =
+                          isResolved && liveResolvedWinners[itemUid] == true;
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -6142,12 +6166,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isResolved
-                              ? const Color(0xFFF0FDF4)
+                              ? (isResolvedWinner
+                                    ? const Color(0xFFF0FDF4)
+                                    : const Color(0xFFFFFBEB))
                               : const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isResolved
-                                ? Colors.green.shade300
+                                ? (isResolvedWinner
+                                      ? Colors.green.shade300
+                                      : Colors.amber.shade300)
                                 : const Color(0xFFE2E8F0),
                             width: isResolved ? 1.5 : 1,
                           ),
@@ -6157,12 +6185,16 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                           children: [
                             Icon(
                               isResolved
-                                  ? Icons.emoji_events_rounded
+                                  ? (isResolvedWinner
+                                        ? Icons.emoji_events_rounded
+                                        : Icons.flag_rounded)
                                   : (isReady
                                       ? Icons.check_circle_rounded
                                       : Icons.hourglass_empty_rounded),
                               color: isResolved
-                                  ? Colors.green.shade700
+                                  ? (isResolvedWinner
+                                        ? Colors.green.shade700
+                                        : Colors.amber.shade800)
                                   : (isReady ? Colors.green : Colors.orange),
                               size: 18,
                             ),
@@ -6294,16 +6326,24 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.shade100,
+                                  color: isResolvedWinner
+                                      ? Colors.green.shade100
+                                      : Colors.amber.shade100,
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: Colors.green.shade300,
+                                    color: isResolvedWinner
+                                        ? Colors.green.shade300
+                                        : Colors.amber.shade300,
                                   ),
                                 ),
                                 child: Text(
-                                  'SECURED ${TieBreakerEngine.rankPlaceUpper(wonRank)}',
+                                  isResolvedWinner
+                                      ? 'WON ${TieBreakerEngine.rankPlaceUpper(wonRank)}'
+                                      : 'PLACED ${TieBreakerEngine.rankPlaceUpper(wonRank)}',
                                   style: TextStyle(
-                                    color: Colors.green.shade900,
+                                    color: isResolvedWinner
+                                        ? Colors.green.shade900
+                                        : Colors.amber.shade900,
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w900,
                                   ),
