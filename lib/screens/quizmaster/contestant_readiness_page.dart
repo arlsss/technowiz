@@ -642,6 +642,17 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
                                     'eventStatus': 'tie_breaker_preparation',
                                     'tieBreakerStarted': true,
                                     'questionState': 'waiting',
+                                    'timer': 0,
+                                    'countdown': 0,
+                                    'countdownActive': false,
+                                    'readyCheckActive': false,
+                                    'manuallyPaused': false,
+                                    'countdownStartServerMs': FieldValue.delete(),
+                                    'questionStartServerMs': FieldValue.delete(),
+                                    'questionEndsAtServerMs': FieldValue.delete(),
+                                    'questionEndsAtMs': FieldValue.delete(),
+                                    'pausedRemainingSeconds': FieldValue.delete(),
+                                    'pausedRemainingMs': FieldValue.delete(),
                                     'updatedAt': FieldValue.serverTimestamp(),
                                   }, SetOptions(merge: true));
 

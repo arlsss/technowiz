@@ -296,15 +296,11 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         _status == 'tie_breaker_active';
     final bool timerExpired =
         questionInPlay && !_isRunning && _secondsLeft <= 0;
-    final bool allActiveAnswered =
-        committedActive.isNotEmpty &&
-        committedActive.every(
-          (u) =>
-              _tbQuestionAnsweredByUid[u]?.contains(_currentQuestion) == true,
-        );
 
-    if (alreadyCommitted ||
-        (!forceEvaluate && !timerExpired && !allActiveAnswered)) {
+    // Wait strictly until the synchronized question timer finishes before
+    // resolving or splitting ranks so every contestant answers under the
+    // exact same flow as the regular quiz (no early lockouts or jumps).
+    if (alreadyCommitted || (!forceEvaluate && !timerExpired)) {
       return TieBreakerStepOutcome(
         newlyResolvedRanks: const <String, int>{},
         allResolvedRanks: committedResolved,
@@ -1895,6 +1891,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   Future<void> _startQuestionCountdown({
     required int questionIndex,
     required int level,
+    Map<String, dynamic>? extraSessionUpdates,
   }) async {
     if (_isFinished) return;
 
@@ -1973,6 +1970,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         'tieBreakerResolved': false,
         'showTieBreakerResult': false,
       },
+      ...?extraSessionUpdates,
     });
 
     if (_isTieBreakerActive && currentQId != null) {
@@ -3779,19 +3777,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           _lastSyncedLiveStateSignature = '';
         });
 
-        await _updateSession({
-          'status': 'waiting',
-          'timer': 0,
-          'questionEndsAtMs': FieldValue.delete(),
-          'countdown': 0,
-          'countdownActive': false,
-          'readyCheckActive': false,
-          'manuallyPaused': false,
-          'currentQuestion': nextUnused,
-          'tieBreakerQuestionIndex': nextUnused,
-          'currentQuestionId': _questions[nextUnused].id,
-          'currentQuestionDocId': _questions[nextUnused].id,
-          'currentLevel': nextLevel,
+        final tbTransitionFields = <String, dynamic>{
           'tieBreakerResolvedRanks': outcome.allResolvedRanks,
           'tieBreakerLiveResolvedRanks': outcome.allResolvedRanks,
           'tieBreakerResolvedWinners': outcome.allResolvedAsWinner,
@@ -3807,6 +3793,39 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
             'tieBreakerHistories': nextHistories,
             'tieBreakerRoundStepHistories': roundStepHistories,
           },
+        };
+
+        if (skipReadyCheck) {
+          // Commit the tie-breaker split atomically together with the fresh
+          // synchronized 3-2-1-GO countdown so all continuing contestants
+          // transition together without flashing an intermediate waiting state.
+          await _startQuestionCountdown(
+            questionIndex: nextUnused,
+            level: nextLevel,
+            extraSessionUpdates: tbTransitionFields,
+          );
+          return;
+        }
+
+        await _updateSession({
+          'status': 'waiting',
+          'timer': 0,
+          'countdownStartServerMs': FieldValue.delete(),
+          'questionStartServerMs': FieldValue.delete(),
+          'questionEndsAtServerMs': FieldValue.delete(),
+          'questionEndsAtMs': FieldValue.delete(),
+          'pausedRemainingSeconds': FieldValue.delete(),
+          'pausedRemainingMs': FieldValue.delete(),
+          'countdown': 0,
+          'countdownActive': false,
+          'readyCheckActive': false,
+          'manuallyPaused': false,
+          'currentQuestion': nextUnused,
+          'tieBreakerQuestionIndex': nextUnused,
+          'currentQuestionId': _questions[nextUnused].id,
+          'currentQuestionDocId': _questions[nextUnused].id,
+          'currentLevel': nextLevel,
+          ...tbTransitionFields,
         });
 
         if (!mounted) return;
@@ -3820,14 +3839,7 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           _pendingLevel = nextLevel;
         });
 
-        if (skipReadyCheck) {
-          await _startQuestionCountdown(
-            questionIndex: nextUnused,
-            level: nextLevel,
-          );
-        } else {
-          await _openReadyCheck(questionIndex: nextUnused, level: nextLevel);
-        }
+        await _openReadyCheck(questionIndex: nextUnused, level: nextLevel);
         return;
       }
 
@@ -6732,6 +6744,20 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
   Future<void> _confirmNextQuestion() async {
     if (_isAdvancingQuestion || _isFinished) return;
 
+    if (_isTieBreakerActive &&
+        (_isRunning ||
+            _status == 'countdown' ||
+            (_secondsLeft > 0 &&
+                (_status == 'active' ||
+                    _status == 'paused' ||
+                    _status == 'tie_breaker_active')))) {
+      _showMessage(
+        'Please wait for the question timer to finish before proceeding to the next question.',
+        isError: true,
+      );
+      return;
+    }
+
     try {
       final quizDoc = await _getQuizSession();
       if (quizDoc == null || !mounted) return;
@@ -9328,6 +9354,8 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                                                   ? true
                                                   : (!isWaiting &&
                                                       !isCountdown &&
+                                                      !_isRunning &&
+                                                      _secondsLeft <= 0 &&
                                                       !_contestReviewActive &&
                                                       !_isManuallyPaused))
                                               : (_levelPreparedForStart ||

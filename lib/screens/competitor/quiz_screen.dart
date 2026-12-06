@@ -31,6 +31,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   Timer? timer;
   int? _questionEndsAtMs;
   int _activeQuestionDurationSeconds = 0;
+  int _lastHandledCountdownStartMs = 0;
   String? _lastActiveTieBreakerRoundId;
   String? _cachedProfileUid;
   String _cachedUserName = '';
@@ -6160,7 +6161,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
           final bool hasClearWinner = leadUid != null && leadUid.isNotEmpty;
           // For 2-way legacy fallback (when no multi-way state exists yet):
+          final bool sessionTimerStillRunning =
+              _latestQuizData['status']?.toString().toLowerCase() == 'active' &&
+              (int.tryParse(_latestQuizData['timer']?.toString() ?? '0') ?? 0) > 0;
           final bool legacyTwoWayBroken =
+              !sessionTimerStillRunning &&
               tiedUids.length == 2 &&
               effectiveResolvedRanks.isEmpty &&
               hasClearWinner;
@@ -10700,6 +10705,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               _endedLevelToView = null;
               previousQuestion = -1;
               timerStartedForQuestion = -1;
+              _lastHandledCountdownStartMs = 0;
             }
 
             final isInviteConfirmed =
@@ -11129,13 +11135,18 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             instructionsShownThisSession = true;
           }
 
-          // If sessionTimer reaches 0 during an active question, ensure result is revealed immediately
+          // If sessionTimer reaches 0 during an active question that this
+          // contestant has actually started, reveal the result immediately.
+          // Never auto-timeout on a transition frame before the question's
+          // synchronized timer has even started.
           if (status == 'active' &&
               !isManuallyPaused &&
               !justResumed &&
               sessionTimer <= 0 &&
               !readyCheckActive &&
-              !countdownActive) {
+              !countdownActive &&
+              previousQuestion == currentQuestion &&
+              timerStartedForQuestion == currentQuestion) {
             if (answered && !resultRevealed) {
               resultRevealed = true;
             } else if (!answered && !submitting) {
@@ -11144,6 +11155,8 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                     !answered &&
                     !submitting &&
                     !wasPaused &&
+                    previousQuestion == currentQuestion &&
+                    timerStartedForQuestion == currentQuestion &&
                     _latestQuizData['status']?.toString().toLowerCase() ==
                         'active' &&
                     _latestQuizData['manuallyPaused'] != true) {
@@ -11159,12 +11172,25 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           // The result screen stays visible (with the CONFIRM / CANCEL
           // card) until the Quiz Master moves on. Then the contestant
           // joins the 3-2-1-GO countdown together with everyone else.
-          if (previousQuestion >= 0 &&
-              previousQuestion != currentQuestion &&
-              (countdownActive ||
-                  status == "countdown" ||
-                  status == "active" ||
-                  status == "finished")) {
+          final dynamic rawCountdownStart = quizData['countdownStartServerMs'];
+          final int countdownStartMs = rawCountdownStart is num
+              ? rawCountdownStart.toInt()
+              : (int.tryParse(rawCountdownStart?.toString() ?? '') ?? 0);
+          final bool isFreshCountdown =
+              (countdownActive || status == "countdown") &&
+              countdownStartMs > 0 &&
+              countdownStartMs != _lastHandledCountdownStartMs;
+          if (isFreshCountdown) {
+            _lastHandledCountdownStartMs = countdownStartMs;
+          }
+
+          if (isFreshCountdown ||
+              (previousQuestion >= 0 &&
+                  previousQuestion != currentQuestion &&
+                  (countdownActive ||
+                      status == "countdown" ||
+                      status == "active" ||
+                      status == "finished"))) {
             previousQuestion = currentQuestion;
             _tieBreakerNextQuestionConfirmed = false;
             nextQuestionConfirmed = false;
@@ -11329,21 +11355,10 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                         'tie_breaker_ended' ||
                     _latestQuizData['tieBreakerResolved'] == true);
 
-            final bool inTieBreakerScreen =
-                isTieBreakerActive || _isCurrentlyInTieBreaker();
-            if (inTieBreakerScreen &&
-                !isTieBreakerEnded &&
-                !_showTieBreakerOverallTally &&
-                _tieBreakerNextQuestionConfirmed) {
-              return _buildTieBreakerPreparationScreen(
-                context,
-                _latestQuizData,
-                _getTieBreakerOpponentName(
-                  _latestQuizData,
-                  FirebaseAuth.instance.currentUser?.uid ?? '',
-                ),
-              );
-            }
+            // Keep continuing tie-breaker contestants right on the Result
+            // Screen showing "READY ✓" after tapping CONFIRM (same flow as
+            // regular quiz) until the Quiz Master triggers the synchronized
+            // 3-2-1-GO countdown for the next question.
             final resultLevel = activeLevelMetrics.level > 0
                 ? activeLevelMetrics.level
                 : (currentQuestionData != null &&
@@ -11482,10 +11497,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           // Waiting Room just because status/timer snapshots are not in sync.
           if (_firstQuestionCountdownHandoff &&
               currentQuestion == 0 &&
-              readyCheckActive) {
+              (readyCheckActive || status != "active" || sessionTimer <= 0)) {
             return synchronizedCountdownScreen(
               0,
-              questionNumber: _getQuestionNumberWithinLevel(currentQuestion),
+              questionNumber: isTieBreakerActive
+                  ? ((currentQuestion >= 0) ? (currentQuestion + 1) : 1)
+                  : _getQuestionNumberWithinLevel(currentQuestion),
             );
           }
 
@@ -11498,7 +11515,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               (readyCheckActive || status != "active" || sessionTimer <= 0)) {
             return synchronizedCountdownScreen(
               0,
-              questionNumber: _getQuestionNumberWithinLevel(currentQuestion),
+              questionNumber: isTieBreakerActive
+                  ? ((currentQuestion >= 0) ? (currentQuestion + 1) : 1)
+                  : _getQuestionNumberWithinLevel(currentQuestion),
             );
           }
 
@@ -11591,6 +11610,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
             timer?.cancel();
             timerStartedForQuestion = -1;
+            if (status == 'active' && sessionTimer > 0) {
+              timeLeft = sessionTimer;
+            }
             if (!justResumed) {
               wasPaused = false;
               _pausedRemainingSeconds = 0;
@@ -11628,6 +11650,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
             // The currentQuestion can stay the same while the
             // Quiz Master runs the ready check/countdown. Once the
             // countdown ends, start the synchronized timer exactly once.
+            if (status == 'active' && sessionTimer > 0 && timeLeft <= 0) {
+              timeLeft = sessionTimer;
+            }
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
 
