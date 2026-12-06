@@ -6,6 +6,7 @@ import 'competitor_dashboard.dart';
 import 'technowiz_theme.dart';
 import 'quiz_history_score_screen.dart';
 import 'quiz_screen.dart';
+import 'published_winners_dialog.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
 
@@ -27,6 +28,7 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
 
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _sessionStream;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _scoresStream;
+  bool _navigatedToPublishedWinners = false;
 
   @override
   void initState() {
@@ -134,6 +136,37 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
               stream: _sessionStream,
               builder: (context, sessionSnap) {
                 final sessionData = sessionSnap.data?.data() ?? {};
+                final bool publishedWinners =
+                    sessionData['publishedWinners'] == true;
+                if (publishedWinners && !_navigatedToPublishedWinners) {
+                  final rawAt =
+                      sessionData['publishedWinnersAt'] ??
+                      sessionData['finishedAt'];
+                  final int token =
+                      int.tryParse(
+                        sessionData['publishedWinnersToken']?.toString() ?? '',
+                      ) ??
+                      (rawAt is Timestamp ? rawAt.millisecondsSinceEpoch : 1);
+                  PublishedWinnersTracker.hasSeen(widget.quizCode, token).then((
+                    seen,
+                  ) {
+                    if (!seen &&
+                        mounted &&
+                        context.mounted &&
+                        !_navigatedToPublishedWinners) {
+                      _navigatedToPublishedWinners = true;
+                      CompetitorNavPersistence.savePage(
+                        'quiz_screen',
+                        quizCode: widget.quizCode,
+                      );
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) => QuizScreen(quizCode: widget.quizCode),
+                        ),
+                      );
+                    }
+                  });
+                }
                 final status =
                     sessionData['status']?.toString().trim().toLowerCase() ?? '';
                 final isFinished =

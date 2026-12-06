@@ -4005,10 +4005,17 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
           ? data['title'].toString().trim()
           : 'Quiz';
 
+      final existingOfficial = CanonicalRankingService.parseOfficialRanks(
+        data['officialFinalRanks'] ?? data['officialRanks'],
+      );
+      final bool alreadyPublishedCanonical =
+          data['publishedWinners'] == true && existingOfficial.isNotEmpty;
+
+      // Keep session control fields finished immediately without publishing
+      // winners prematurely before officialFinalRanks are computed & attached.
       await quizRef.update({
         'status': 'finished',
         'isFinished': true,
-        'publishedWinners': true,
         'countdownActive': false,
         'readyCheckActive': false,
         'manuallyPaused': false,
@@ -4022,12 +4029,6 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       // published by FinalTallyScreen._executeFinishQuiz (which writes exact
       // bracket-scoped / shared officialFinalRanks).
       try {
-        final existingOfficial = CanonicalRankingService.parseOfficialRanks(
-          data['officialFinalRanks'] ?? data['officialRanks'],
-        );
-        final bool alreadyPublishedCanonical =
-            data['publishedWinners'] == true && existingOfficial.isNotEmpty;
-
         if (!alreadyPublishedCanonical) {
           final scoresSnap = await quizRef.collection('scores').get();
           final requestsSnap = await quizRef.collection('join_requests').get();
@@ -4153,10 +4154,23 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
               'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
             }, SetOptions(merge: true));
             await batch.commit();
+          } else {
+            await quizRef.set({
+              'publishedWinners': true,
+              'publishedWinnersAt': FieldValue.serverTimestamp(),
+              'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
+            }, SetOptions(merge: true));
           }
         }
       } catch (e) {
         debugPrint('UPDATE FINAL RANKS ON FINISH ERROR: $e');
+        if (!alreadyPublishedCanonical) {
+          await quizRef.set({
+            'publishedWinners': true,
+            'publishedWinnersAt': FieldValue.serverTimestamp(),
+            'publishedWinnersToken': DateTime.now().millisecondsSinceEpoch,
+          }, SetOptions(merge: true)).catchError((_) {});
+        }
       }
 
       try {

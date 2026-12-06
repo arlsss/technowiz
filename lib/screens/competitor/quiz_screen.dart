@@ -113,6 +113,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   bool _quizFinishedForContestant = false;
   int _finishedCongratulationsTabIndex = 0; // 0: My Result, 1: Overall Tally
   bool _hasCelebrationPopperPlayed = false;
+  int _lastPublishedCelebrationToken = 0;
   int _tieBreakerSpectatorTabIndex = 0; // 0: Live Showdown, 1: Standings
   bool _showTieBreakerOverallTally = false;
   bool _tieBreakerNextQuestionConfirmed = false;
@@ -12780,12 +12781,27 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                               rawOfficialRanks is Map
                               ? rawOfficialRanks[uid]
                               : null;
+                          if (officialRankRaw == null &&
+                              !scoresSnap.hasData &&
+                              !requestsSnap.hasData) {
+                            return const TechCircuitBackground(
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: primaryGreen,
+                                ),
+                              ),
+                            );
+                          }
                           final rawRank =
                               officialRankRaw ??
                               jData['finalRank'] ??
                               jData['rank'];
-                          final int finalRank = (rawRank is num && rawRank > 0)
+                          final int? parsedRawRank = rawRank is num
                               ? rawRank.toInt()
+                              : int.tryParse(rawRank?.toString() ?? '');
+                          final int finalRank =
+                              (parsedRawRank != null && parsedRawRank > 0)
+                              ? parsedRawRank
                               : computedRank;
 
                           final int publishedToken =
@@ -12799,6 +12815,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                             as Timestamp)
                                         .millisecondsSinceEpoch
                                   : 1);
+                          if (publishedToken > 0 &&
+                              _lastPublishedCelebrationToken !=
+                                  publishedToken) {
+                            _lastPublishedCelebrationToken = publishedToken;
+                            _finishedCongratulationsTabIndex = 0;
+                            _hasCelebrationPopperPlayed = false;
+                          }
                           PublishedWinnersTracker.markSeen(
                             widget.quizCode,
                             publishedToken,
@@ -13626,22 +13649,22 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                   ),
                                 ),
                               ),
-                              if (!_hasCelebrationPopperPlayed)
+                              if (!_hasCelebrationPopperPlayed &&
+                                  _finishedCongratulationsTabIndex == 0 &&
+                                  (ModalRoute.of(context)?.isCurrent ?? true))
                                 Positioned.fill(
-                                  child: Visibility(
-                                    visible:
-                                        _finishedCongratulationsTabIndex == 0,
-                                    maintainState: true,
-                                    child: CelebrationPartyPoppers(
-                                      loop: false,
-                                      onFinished: () {
-                                        if (mounted) {
-                                          setState(() {
-                                            _hasCelebrationPopperPlayed = true;
-                                          });
-                                        }
-                                      },
+                                  child: CelebrationPartyPoppers(
+                                    key: ValueKey(
+                                      'celebration_poppers_$_lastPublishedCelebrationToken',
                                     ),
+                                    loop: false,
+                                    onFinished: () {
+                                      if (mounted) {
+                                        setState(() {
+                                          _hasCelebrationPopperPlayed = true;
+                                        });
+                                      }
+                                    },
                                   ),
                                 ),
                             ],
@@ -14796,6 +14819,25 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                   sessionStatus == 'completed';
               final bool isPublishedWinners =
                   sessionData?['publishedWinners'] == true;
+              if (isPublishedWinners && !_hasAutoNavigated) {
+                _hasAutoNavigated = true;
+                WidgetsBinding.instance.addPostFrameCallback((_) async {
+                  await CompetitorNavPersistence.savePage(
+                    'quiz_screen',
+                    quizCode: quizCode,
+                  );
+                  if (!context.mounted) return;
+                  if (Navigator.canPop(context)) {
+                    Navigator.pop(context);
+                  } else {
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute(
+                        builder: (_) => QuizScreen(quizCode: quizCode),
+                      ),
+                    );
+                  }
+                });
+              }
               final officialRanks = isPublishedWinners
                   ? (sessionData?['officialFinalRanks'] ??
                         sessionData?['officialRanks'])

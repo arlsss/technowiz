@@ -134,7 +134,9 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
 
             // On initial Dashboard load, ignore old quizzes published more than
             // 10 minutes ago so historical quizzes do not pop up on login.
+            // Guard against pending null serverTimestamps (year <= 2000).
             if (isInitialSnapshot &&
+                publishedAt.year > 2000 &&
                 _dashboardOpenedAt.difference(publishedAt).inMinutes > 10) {
               await PublishedWinnersTracker.markSeen(quizCode, token);
               continue;
@@ -276,9 +278,14 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                   : fallbackName;
 
               if (myRank >= 1 && myRank <= 5) {
-                // Rank 1 to Rank 5: open the full Winners Celebration & Final Tally screen!
+                // Rank 1 to Rank 5: open the full Winners Celebration & Party
+                // Popper screen immediately (even over nested dashboard tabs).
+                await CompetitorNavPersistence.savePage(
+                  'quiz_screen',
+                  quizCode: quizCode,
+                );
                 if (mounted) {
-                  Navigator.of(context).push(
+                  Navigator.of(context, rootNavigator: true).push(
                     MaterialPageRoute(
                       builder: (_) => QuizScreen(quizCode: quizCode),
                     ),

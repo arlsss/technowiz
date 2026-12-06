@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'quiz_screen.dart';
+import 'published_winners_dialog.dart';
+import '../../navigation_persistence.dart';
 
 class MyResultScreen extends StatefulWidget {
   final String quizCode;
@@ -13,6 +16,7 @@ class MyResultScreen extends StatefulWidget {
 
 class _MyResultScreenState extends State<MyResultScreen> {
   bool _showRanking = false;
+  bool _navigatedToPublishedWinners = false;
 
   String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
 
@@ -123,6 +127,37 @@ class _MyResultScreenState extends State<MyResultScreen> {
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: _sessionStream,
         builder: (context, sessionSnap) {
+          final sessData = sessionSnap.data?.data();
+          if (sessData != null &&
+              sessData['publishedWinners'] == true &&
+              !_navigatedToPublishedWinners) {
+            final rawAt =
+                sessData['publishedWinnersAt'] ?? sessData['finishedAt'];
+            final int token =
+                int.tryParse(
+                  sessData['publishedWinnersToken']?.toString() ?? '',
+                ) ??
+                (rawAt is Timestamp ? rawAt.millisecondsSinceEpoch : 1);
+            PublishedWinnersTracker.hasSeen(widget.quizCode, token).then((
+              seen,
+            ) {
+              if (!seen &&
+                  mounted &&
+                  context.mounted &&
+                  !_navigatedToPublishedWinners) {
+                _navigatedToPublishedWinners = true;
+                CompetitorNavPersistence.savePage(
+                  'quiz_screen',
+                  quizCode: widget.quizCode,
+                );
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => QuizScreen(quizCode: widget.quizCode),
+                  ),
+                );
+              }
+            });
+          }
           if (!sessionSnap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
