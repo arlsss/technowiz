@@ -4207,7 +4207,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                                 ),
                                 DropdownMenuItem(
                                   value: 'Mixed',
-                                  child: Text('Mixed / All'),
+                                  child: Text('Randomize'),
                                 ),
                               ],
                               onChanged: (val) {
@@ -5576,7 +5576,9 @@ String _normalizeLevelQuestionTypeKey(String? raw) {
       value == 'all' ||
       value == 'mixed' ||
       value == 'mixed / all' ||
-      value == 'mixed/all') {
+      value == 'mixed/all' ||
+      value == 'randomize' ||
+      value == 'randomized') {
     return 'all';
   }
   if (value == 'multiple choice' ||
@@ -5621,7 +5623,7 @@ String _questionTypeDisplayLabel(String normalizedKey) {
     case 'fillBlank':
       return 'Fill in the Blank';
     default:
-      return 'Mixed / All';
+      return 'Randomize';
   }
 }
 

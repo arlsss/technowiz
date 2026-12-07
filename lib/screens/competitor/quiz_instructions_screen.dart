@@ -178,8 +178,10 @@ class _QuizInstructionsScreenState extends State<QuizInstructionsScreen> {
     if (normalized.contains('enumeration') || normalized == 'enum') {
       return 'Enumeration';
     }
-    if (normalized.contains('mixed') || normalized == 'all') {
-      return 'Mixed';
+    if (normalized.contains('mixed') ||
+        normalized == 'all' ||
+        normalized.contains('random')) {
+      return 'Randomize';
     }
     return original;
   }

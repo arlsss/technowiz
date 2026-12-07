@@ -4645,7 +4645,13 @@ class ParticipantReadinessPage extends StatelessWidget {
           if (lower == 'truefalse' || lower == 'tf' || lower == 'true/false') return 'True/False';
           if (lower == 'fillintheblank' || lower == 'fillblank' || lower == 'fitb') return 'Fill in the Blank';
           if (lower == 'enumeration' || lower == 'enum') return 'Enumeration';
-          if (lower == 'mixed' || lower == 'all') return 'Mixed / All';
+          if (lower == 'mixed' ||
+              lower == 'all' ||
+              lower == 'mixed/all' ||
+              lower == 'randomize' ||
+              lower == 'randomized') {
+            return 'Randomize';
+          }
           return clean;
         }
 
