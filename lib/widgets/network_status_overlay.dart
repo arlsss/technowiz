@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -87,27 +85,11 @@ class _NetworkStatusOverlayState extends State<NetworkStatusOverlay> {
       fit: StackFit.expand,
       children: [
         // Freeze the active screen right where connection was lost without
-        // unmounting or losing visual context.
+        // blurring or unmounting the page so everything stays crisp and clear.
         AbsorbPointer(
           absorbing: isFrozen && !isSplashHolding,
           child: widget.child,
         ),
-
-        // Subtle frosted freeze layer so the user immediately sees the page
-        // is paused in place while reconnecting. Skipped while SplashScreen
-        // itself displays its crisp continuous "No Connection" loading view.
-        if (isFrozen && !isSplashHolding)
-          Positioned.fill(
-            child: AbsorbPointer(
-              absorbing: true,
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
-                child: const ColoredBox(
-                  color: Color(0x380F172A),
-                ),
-              ),
-            ),
-          ),
 
         // Top floating status banner ("Unstable Network" / green "Stable Network")
         Positioned(
@@ -213,7 +195,7 @@ class _NetworkStatusOverlayState extends State<NetworkStatusOverlay> {
                         const SizedBox(height: 2),
                         Text(
                           isUnstable
-                              ? 'Connection lost. Waiting to reconnect...'
+                              ? 'No connection. Waiting to reconnect...'
                               : 'Back online. Syncing latest screen...',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.92),
