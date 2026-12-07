@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:technowiz/navigation_persistence.dart';
 import 'package:technowiz/screens/login_screen.dart';
 import 'package:technowiz/services/browser_navigation_service.dart';
+import 'package:technowiz/utils/refresh_blocker.dart';
 
 void main() {
   setUp(() {
@@ -80,5 +81,23 @@ void main() {
     expect(find.byType(LoginScreen), findsOneWidget);
     expect(find.text('Simulated Admin Manage Users Page'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('RefreshBlocker blocks back and refresh attempts during ongoing quiz and releases on unblock', () {
+    final List<String> blockedReasons = [];
+    RefreshBlocker.unblock();
+    expect(RefreshBlocker.isBlocked, isFalse);
+
+    RefreshBlocker.block(onBlockedAttempt: blockedReasons.add);
+    expect(RefreshBlocker.isBlocked, isTrue);
+
+    RefreshBlocker.debugSimulateBlockedAttempt('back');
+    RefreshBlocker.debugSimulateBlockedAttempt('refresh');
+    expect(blockedReasons, ['back', 'refresh']);
+
+    RefreshBlocker.unblock();
+    expect(RefreshBlocker.isBlocked, isFalse);
+    RefreshBlocker.debugSimulateBlockedAttempt('back');
+    expect(blockedReasons, ['back', 'refresh']);
   });
 }

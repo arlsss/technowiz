@@ -532,6 +532,9 @@
 
         window.addEventListener('pageshow', function (event) {
           if (event && event.persisted) {
+            if (window.technowizQuizLock && window.technowizQuizLock.isLocked()) {
+              return;
+            }
             navType = 'back_forward';
             backForwardPending = true;
             window.dispatchEvent(new CustomEvent('technowiz-back-forward'));
@@ -549,6 +552,109 @@
             var was = backForwardPending;
             backForwardPending = false;
             return was;
+          }
+        };
+      })();
+
+      // Strict Live Quiz Lockdown (active only while Quiz Master or Contestant
+      // is inside an ongoing quiz): blocks browser Back (<-), keyboard Refresh
+      // (F5/Ctrl+R/Cmd+R), Alt+Left/Right, right-click Reload/Back, and guards
+      // browser toolbar Refresh/Close via beforeunload.
+      window.technowizQuizLock = (function () {
+        var locked = false;
+
+        function notifyBlocked(reason) {
+          try {
+            window.dispatchEvent(
+              new CustomEvent('technowiz-quiz-nav-blocked', { detail: reason })
+            );
+          } catch (_) {}
+        }
+
+        function pushGuardState() {
+          try {
+            window.history.pushState(
+              { technowizQuizLock: true },
+              '',
+              window.location.href
+            );
+          } catch (_) {}
+        }
+
+        function onBeforeUnload(event) {
+          if (!locked) return;
+          event.preventDefault();
+          event.returnValue = '';
+          return '';
+        }
+
+        function onPopState() {
+          if (!locked) return;
+          pushGuardState();
+          notifyBlocked('back');
+        }
+
+        function onKeyDown(event) {
+          if (!locked) return;
+          var key = (event.key || '').toLowerCase();
+          var code = event.keyCode || 0;
+          var ctrlOrMeta = !!(event.ctrlKey || event.metaKey);
+
+          var isRefreshKey =
+            code === 116 ||
+            key === 'f5' ||
+            key === 'browserrefresh' ||
+            (ctrlOrMeta && (key === 'r' || code === 82));
+
+          var isBackForwardKey =
+            key === 'browserback' ||
+            key === 'browserforward' ||
+            (event.altKey && (key === 'arrowleft' || key === 'arrowright' || code === 37 || code === 39)) ||
+            (event.metaKey && (key === '[' || key === ']'));
+
+          if (isRefreshKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            notifyBlocked('refresh');
+          } else if (isBackForwardKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            notifyBlocked('back');
+          }
+        }
+
+        function onContextMenu(event) {
+          if (!locked) return;
+          // Allow normal right-click inside text inputs (copy/paste), block
+          // page-level Back/Reload browser context menu elsewhere.
+          var tag = event.target && event.target.tagName
+            ? String(event.target.tagName).toUpperCase()
+            : '';
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          event.preventDefault();
+        }
+
+        return {
+          enable: function () {
+            if (locked) return;
+            locked = true;
+            pushGuardState();
+            pushGuardState();
+            window.addEventListener('beforeunload', onBeforeUnload);
+            window.addEventListener('popstate', onPopState);
+            window.addEventListener('keydown', onKeyDown, true);
+            window.addEventListener('contextmenu', onContextMenu, true);
+          },
+          disable: function () {
+            if (!locked) return;
+            locked = false;
+            window.removeEventListener('beforeunload', onBeforeUnload);
+            window.removeEventListener('popstate', onPopState);
+            window.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('contextmenu', onContextMenu, true);
+          },
+          isLocked: function () {
+            return locked;
           }
         };
       })();

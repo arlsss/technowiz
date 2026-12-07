@@ -18,6 +18,7 @@ import '../../services/network_connection_service.dart';
 import '../../services/server_clock_service.dart';
 import '../../services/tie_breaker_engine.dart';
 import '../../widgets/celebration_party_poppers.dart';
+import '../../utils/refresh_blocker.dart';
 import '../../widgets/urgent_timer_edge_flash.dart';
 
 class QuizScreen extends StatefulWidget {
@@ -224,6 +225,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void _handleQuizFinishedAndExit() {
     if (_hasExitedToDashboard) return;
     _hasExitedToDashboard = true;
+    RefreshBlocker.unblock();
     timer?.cancel();
     answered = true;
     submitting = false;
@@ -281,6 +283,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   Future<void> _handleQuizDeletedByAdmin() async {
     if (_isExitingDueToDeletion) return;
     _isExitingDueToDeletion = true;
+    RefreshBlocker.unblock();
     timer?.cancel();
     answered = true;
     submitting = false;
@@ -306,9 +309,34 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     );
   }
 
+  DateTime? _lastBlockedNavNoticeAt;
+
+  void _onBlockedQuizNavigation(String reason) {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (_lastBlockedNavNoticeAt != null &&
+        now.difference(_lastBlockedNavNoticeAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastBlockedNavNoticeAt = now;
+    showTopSnackBar(
+      context,
+      SnackBar(
+        content: Text(
+          reason == 'refresh'
+              ? 'Page refresh is blocked while the quiz is ongoing.'
+              : 'Back navigation is blocked while the quiz is ongoing.',
+        ),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    RefreshBlocker.block(onBlockedAttempt: _onBlockedQuizNavigation);
     PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.addObserver(this);
     ServerClockService.instance.addSyncListener(_syncTimerFromEndsAt);
@@ -10835,6 +10863,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
               isTiedContestant &&
               !_showTieBreakerOverallTally) {
             _quizFinishedForContestant = false;
+            RefreshBlocker.block(onBlockedAttempt: _onBlockedQuizNavigation);
           }
 
           if (isTieBreakerEnded) {
@@ -10847,6 +10876,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
           // When Quiz Master publishes winners, immediately show the Congratulations & Trophy screen!
           if (publishedWinners) {
+            RefreshBlocker.unblock();
             timer?.cancel();
             return _buildFinishedCongratulationsScreen(context, currentUid);
           }
@@ -11283,6 +11313,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           }
 
           if (_contestantDecision == 'eliminated') {
+            RefreshBlocker.unblock();
             return _contestantDecisionScreen(
               eliminated: true,
               nextLevel: (_contestantDecisionLevel ?? currentLevel) + 1,
@@ -11716,6 +11747,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           // ==================================================
 
           if (status == "finished") {
+            RefreshBlocker.unblock();
             return finishedScreen();
           }
 
@@ -14941,6 +14973,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.removeObserver(this);
     ServerClockService.instance.removeSyncListener(_syncTimerFromEndsAt);
+    RefreshBlocker.unblock();
     NetworkConnectionService.instance.removeReconnectListener(
       _handleNetworkReconnected,
     );

@@ -195,10 +195,27 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
       _sessionDeletionSubscription;
   bool _isExitingDueToDeletion = false;
 
+  DateTime? _lastBlockedNavNoticeAt;
+
+  void _onBlockedQuizNavigation(String reason) {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (_lastBlockedNavNoticeAt != null &&
+        now.difference(_lastBlockedNavNoticeAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastBlockedNavNoticeAt = now;
+    _showMessage(
+      reason == 'refresh'
+          ? 'Page refresh is blocked while the quiz is ongoing.'
+          : 'Back navigation is blocked while the quiz is ongoing.',
+    );
+  }
+
   @override
   void initState() {
     super.initState();
-    RefreshBlocker.block();
+    RefreshBlocker.block(onBlockedAttempt: _onBlockedQuizNavigation);
     ServerClockService.instance.sync();
     NetworkConnectionService.instance.addReconnectListener(
       _handleNetworkReconnected,

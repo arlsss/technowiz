@@ -1,45 +1,68 @@
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'dart:js_interop';
 
-html.EventListener? _beforeUnloadListener;
-html.EventListener? _keyDownListener;
+@JS('technowizQuizLock')
+extension type _TechNoWizQuizLockJS(JSObject _) implements JSObject {
+  external void enable();
+  external void disable();
+  external bool isLocked();
+}
 
-void enableRefreshBlocker() {
-  disableRefreshBlocker();
+@JS('technowizQuizLock')
+external _TechNoWizQuizLockJS? get _quizLockBridge;
 
-  // Intercept browser refresh/reload attempts (like reload button)
-  _beforeUnloadListener = (html.Event event) {
-    event.preventDefault();
-    if (event is html.BeforeUnloadEvent) {
-      event.returnValue = '';
-    }
-  };
-  html.window.addEventListener('beforeunload', _beforeUnloadListener);
+@JS('window.addEventListener')
+external void _addWindowEventListener(String type, JSFunction listener);
 
-  // Intercept keyboard reload shortcuts: F5, Ctrl+R, Command+R
-  _keyDownListener = (html.Event event) {
-    if (event is html.KeyboardEvent) {
-      final isF5 = event.keyCode == 116 || event.key == 'F5';
-      final isCtrlOrCmd = event.ctrlKey || event.metaKey;
-      final isR = event.keyCode == 82 || event.key == 'r' || event.key == 'R';
+bool _listenerAttached = false;
+void Function(String reason)? _activeCallback;
 
-      if (isF5 || (isCtrlOrCmd && isR)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }
-  };
-  html.window.addEventListener('keydown', _keyDownListener, true);
+void _ensureListenerAttached() {
+  if (_listenerAttached) return;
+  _listenerAttached = true;
+  try {
+    _addWindowEventListener(
+      'technowiz-quiz-nav-blocked',
+      ((JSAny? event) {
+        String reason = 'navigation';
+        try {
+          if (event != null && event.isA<JSObject>()) {
+            final obj = event as JSObject;
+            final detail = _getEventDetail(obj);
+            if (detail != null && detail.isNotEmpty) {
+              reason = detail;
+            }
+          }
+        } catch (_) {}
+        try {
+          _activeCallback?.call(reason);
+        } catch (_) {}
+      }).toJS,
+    );
+  } catch (_) {}
+}
+
+@JS('Reflect.get')
+external JSAny? _reflectGet(JSObject target, JSString key);
+
+String? _getEventDetail(JSObject event) {
+  final raw = _reflectGet(event, 'detail'.toJS);
+  if (raw != null && raw.isA<JSString>()) {
+    return (raw as JSString).toDart;
+  }
+  return null;
+}
+
+void enableRefreshBlocker({void Function(String reason)? onBlockedAttempt}) {
+  _activeCallback = onBlockedAttempt;
+  _ensureListenerAttached();
+  try {
+    _quizLockBridge?.enable();
+  } catch (_) {}
 }
 
 void disableRefreshBlocker() {
-  if (_beforeUnloadListener != null) {
-    html.window.removeEventListener('beforeunload', _beforeUnloadListener);
-    _beforeUnloadListener = null;
-  }
-  if (_keyDownListener != null) {
-    html.window.removeEventListener('keydown', _keyDownListener, true);
-    _keyDownListener = null;
-  }
+  _activeCallback = null;
+  try {
+    _quizLockBridge?.disable();
+  } catch (_) {}
 }
-
