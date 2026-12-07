@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'services/browser_navigation_service.dart';
 import 'services/network_connection_service.dart';
 import 'services/user_presence_service.dart';
 
@@ -175,6 +176,29 @@ class _SplashScreenState extends State<SplashScreen> {
 
   Future<void> _goToNextScreen() async {
     final DateTime startTime = DateTime.now();
+
+    // 0. If the user navigated back out of the website and clicked Forward
+    //    (browser back/forward history), sign out cleanly and open LoginScreen
+    //    (preserving Remember Me). Browser Refresh (reload) skips this and
+    //    restores the exact last page where the user stopped.
+    if (BrowserNavigationService.instance.consumePendingBackForward()) {
+      debugPrint('🔁 BROWSER BACK/FORWARD DETECTED → REDIRECTING TO LOGIN');
+      await BrowserNavigationService.instance.handleBackForwardToLogin(
+        navigate: false,
+      );
+      if (!mounted) return;
+      _hasNavigatedAway = true;
+      NetworkConnectionService.instance.splashHoldingOffline.value = false;
+      Navigator.pushReplacement(
+        context,
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => const LoginScreen(fromLogout: true),
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+        ),
+      );
+      return;
+    }
 
     // 1. Check whether a previous authenticated session exists locally.
     final String? cachedUid = await AuthNavPersistence.getUid();

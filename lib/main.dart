@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'firebase_options.dart';
 import 'splash_screen.dart';
+import 'services/browser_navigation_service.dart';
 import 'services/network_connection_service.dart';
 import 'services/user_presence_service.dart';
 import 'widgets/network_status_overlay.dart';
@@ -29,6 +30,10 @@ Future<void> main() async {
 
   // Initialize global network connectivity monitor (Unstable / Stable Network)
   NetworkConnectionService.instance.init();
+
+  // Initialize web Back/Forward BFCache guard -> LoginScreen while keeping
+  // Refresh restoring the user's exact last page.
+  BrowserNavigationService.instance.init(navigatorKey: MyApp.navigatorKey);
 
   // Configure web persistence before creating the app's auth listener.
   if (kIsWeb) {
@@ -65,6 +70,9 @@ class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   static final ThemeData _appTheme = ThemeData(
     useMaterial3: true,
     pageTransitionsTheme: PageTransitionsTheme(
@@ -78,6 +86,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'TechNoWiz',
       theme: _appTheme,

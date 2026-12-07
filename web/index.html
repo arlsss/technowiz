@@ -500,6 +500,58 @@
           return tryUrl(0);
         }
       };
+
+      // Browser Back/Forward vs Refresh detection bridge:
+      // - Refresh (reload): keeps the user on their exact last page.
+      // - Back (leaving site) -> Forward (returning to site) or BFCache restore:
+      //   signals Flutter to sign out and land cleanly on LoginScreen.
+      window.technowizBrowserNav = (function () {
+        var backForwardPending = false;
+        var navType = 'navigate';
+
+        function detectInitialNavType() {
+          try {
+            var entries = performance.getEntriesByType
+              ? performance.getEntriesByType('navigation')
+              : null;
+            if (entries && entries.length > 0 && entries[0].type) {
+              return String(entries[0].type);
+            }
+            if (performance.navigation) {
+              if (performance.navigation.type === 2) return 'back_forward';
+              if (performance.navigation.type === 1) return 'reload';
+            }
+          } catch (_) {}
+          return 'navigate';
+        }
+
+        navType = detectInitialNavType();
+        if (navType === 'back_forward') {
+          backForwardPending = true;
+        }
+
+        window.addEventListener('pageshow', function (event) {
+          if (event && event.persisted) {
+            navType = 'back_forward';
+            backForwardPending = true;
+            window.dispatchEvent(new CustomEvent('technowiz-back-forward'));
+          }
+        });
+
+        return {
+          getNavigationType: function () {
+            return navType;
+          },
+          isBackForwardPending: function () {
+            return backForwardPending;
+          },
+          consumeBackForward: function () {
+            var was = backForwardPending;
+            backForwardPending = false;
+            return was;
+          }
+        };
+      })();
     })();
   </script>
 </head>
