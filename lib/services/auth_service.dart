@@ -9,9 +9,9 @@ class AuthService {
   Future registerUser(
     String name,
     String email,
-    String password,
-    String role,
-  ) async {
+    String password, [
+    String? ignoredRole,
+  ]) async {
     UserCredential result = await auth.createUserWithEmailAndPassword(
       email: email,
       password: password,
@@ -19,11 +19,12 @@ class AuthService {
 
     User? user = result.user;
 
+    // Public self-registration is strictly restricted to 'contestant'.
     await firestore.collection("users").doc(user!.uid).set({
       "uid": user.uid,
       "name": name,
       "email": email,
-      "role": role,
+      "role": "contestant",
     });
   }
 

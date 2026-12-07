@@ -35,8 +35,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   static const FlutterSecureStorage secureStorage = FlutterSecureStorage();
   static const String savedAccountsKey = 'saved_login_accounts';
+  static const String _publicRegistrationRole = 'contestant';
 
-  String selectedRole = "Contestant";
   String contestantType = "Solo";
 
   final TextEditingController teamNameController = TextEditingController();
@@ -154,7 +154,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    if (selectedRole == "Contestant" && contestantType == "Team") {
+    if (contestantType == "Team") {
       final teamName = teamNameController.text.trim();
       final teamSize = int.tryParse(teamSizeController.text.trim());
 
@@ -207,7 +207,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       }
 
       final String uid = registeredUser.uid;
-      final String role = selectedRole;
+      const String role = _publicRegistrationRole;
 
       final Map<String, dynamic> userData = {
         "uid": uid,
@@ -223,44 +223,40 @@ class _RegisterScreenState extends State<RegisterScreen> {
         "createdAt": FieldValue.serverTimestamp(),
       };
 
-      if (role == "Contestant") {
-        if (contestantType == "Team") {
-          final String teamName = teamNameController.text.trim();
-          final List<String> teamMembers = memberNameControllers
-              .map((c) => c.text.trim())
-              .where((s) => s.isNotEmpty)
-              .toList();
-          final int teamSize = teamMembers.isNotEmpty
-              ? teamMembers.length
-              : (int.tryParse(teamSizeController.text.trim()) ?? 1);
+      if (contestantType == "Team") {
+        final String teamName = teamNameController.text.trim();
+        final List<String> teamMembers = memberNameControllers
+            .map((c) => c.text.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+        final int teamSize = teamMembers.isNotEmpty
+            ? teamMembers.length
+            : (int.tryParse(teamSizeController.text.trim()) ?? 1);
 
-          userData["contestantType"] = "team";
-          userData["isTeam"] = true;
-          userData["teamName"] = teamName;
-          userData["teamSize"] = teamSize;
-          userData["teamMembers"] = teamMembers;
-          userData["members"] = teamMembers;
-          userData["teamLeader"] = name;
-          userData["leaderName"] = name;
-          userData["name"] = teamName;
-          userData["displayName"] = teamName;
-          userData["fullName"] = teamName;
+        userData["contestantType"] = "team";
+        userData["isTeam"] = true;
+        userData["teamName"] = teamName;
+        userData["teamSize"] = teamSize;
+        userData["teamMembers"] = teamMembers;
+        userData["members"] = teamMembers;
+        userData["teamLeader"] = name;
+        userData["leaderName"] = name;
+        userData["name"] = teamName;
+        userData["displayName"] = teamName;
+        userData["fullName"] = teamName;
 
-          await registeredUser.updateDisplayName(teamName);
-        } else {
-          userData["contestantType"] = "solo";
-          userData["isTeam"] = false;
-          userData["teamName"] = "";
-          userData["teamMembers"] = <String>[];
-          userData["members"] = <String>[];
-          userData["teamSize"] = 1;
-          userData["name"] = name;
-          userData["displayName"] = name;
-          userData["fullName"] = name;
-
-          await registeredUser.updateDisplayName(name);
-        }
+        await registeredUser.updateDisplayName(teamName);
       } else {
+        userData["contestantType"] = "solo";
+        userData["isTeam"] = false;
+        userData["teamName"] = "";
+        userData["teamMembers"] = <String>[];
+        userData["members"] = <String>[];
+        userData["teamSize"] = 1;
+        userData["name"] = name;
+        userData["displayName"] = name;
+        userData["fullName"] = name;
+
         await registeredUser.updateDisplayName(name);
       }
 
@@ -271,14 +267,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       await saveRegisteredAccountLocally(email: email, password: password);
 
-      final String notifUserName =
-          (role == "Contestant" && contestantType == "Team")
-              ? teamNameController.text.trim()
-              : name;
-      final String notifMessage =
-          (role == "Contestant" && contestantType == "Team")
-              ? "${teamNameController.text.trim()} registered as Team Contestant with ${memberNameControllers.length} members in TechNoWiz."
-              : "$name registered as ${role == 'Contestant' ? 'Solo Contestant' : role} in TechNoWiz.";
+      final String notifUserName = contestantType == "Team"
+          ? teamNameController.text.trim()
+          : name;
+      final String notifMessage = contestantType == "Team"
+          ? "${teamNameController.text.trim()} registered as Team Contestant with ${memberNameControllers.length} members in TechNoWiz."
+          : "$name registered as Solo Contestant in TechNoWiz.";
 
       await FirebaseFirestore.instance.collection("notifications").add({
         "type": "new_user",
@@ -351,7 +345,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   // REGISTER / CONTINUE WITH GOOGLE
   // =========================================================
   Future<void> registerWithGoogle() async {
-    if (selectedRole == "Contestant" && contestantType == "Team") {
+    if (contestantType == "Team") {
       final teamName = teamNameController.text.trim();
       final teamSize = int.tryParse(teamSizeController.text.trim());
       if (teamName.isEmpty || teamSize == null || teamSize < 2) {
@@ -425,12 +419,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ? googleUser.displayName!.trim()
           : (nameController.text.trim().isNotEmpty
               ? nameController.text.trim()
-              : (email.isNotEmpty ? email.split('@').first : selectedRole));
+              : (email.isNotEmpty ? email.split('@').first : 'Contestant'));
 
       final DocumentSnapshot<Map<String, dynamic>> userDoc =
           await FirebaseFirestore.instance.collection("users").doc(uid).get();
 
-      String role = selectedRole;
+      String role = _publicRegistrationRole;
 
       if (userDoc.exists) {
         // User already registered: check block status first, then retain existing role
@@ -452,7 +446,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           }
           return;
         }
-        role = userData["role"]?.toString() ?? selectedRole;
+        role = userData["role"]?.toString() ?? _publicRegistrationRole;
 
         final dynamic existingLoginCount = userData["loginCount"];
         final Map<String, dynamic> updateData = {
@@ -474,14 +468,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
             .doc(uid)
             .update(updateData);
       } else {
-        // First-time Google user: Register using the selected role on this screen
+        // First-time public Google registration is always assigned 'contestant'.
         final Map<String, dynamic> userData = {
           "uid": uid,
           "name": name,
           "fullName": name,
           "displayName": name,
           "email": email,
-          "role": selectedRole,
+          "role": _publicRegistrationRole,
+          "authProvider": "google",
+          "hasPassword": false,
           "photoUrl": googleUser.photoURL ?? "",
           "score": 0,
           "isOnline": true,
@@ -492,49 +488,47 @@ class _RegisterScreenState extends State<RegisterScreen> {
           "lastLogin": FieldValue.serverTimestamp(),
         };
 
-        if (selectedRole == "Contestant") {
-          if (contestantType == "Team") {
-            final String teamName = teamNameController.text.trim().isNotEmpty
-                ? teamNameController.text.trim()
-                : "$name's Team";
-            final List<String> teamMembers = memberNameControllers
-                .map((c) => c.text.trim())
-                .where((s) => s.isNotEmpty)
-                .toList();
-            final int teamSize = teamMembers.isNotEmpty
-                ? teamMembers.length
-                : (int.tryParse(teamSizeController.text.trim()) ?? 2);
+        if (contestantType == "Team") {
+          final String teamName = teamNameController.text.trim().isNotEmpty
+              ? teamNameController.text.trim()
+              : "$name's Team";
+          final List<String> teamMembers = memberNameControllers
+              .map((c) => c.text.trim())
+              .where((s) => s.isNotEmpty)
+              .toList();
+          final int teamSize = teamMembers.isNotEmpty
+              ? teamMembers.length
+              : (int.tryParse(teamSizeController.text.trim()) ?? 2);
 
-            userData["contestantType"] = "team";
-            userData["isTeam"] = true;
-            userData["teamName"] = teamName;
-            userData["teamSize"] = teamSize;
-            userData["teamMembers"] = teamMembers;
-            userData["members"] = teamMembers;
-            userData["teamLeader"] = name;
-            userData["leaderName"] = name;
-            userData["name"] = teamName;
-            userData["displayName"] = teamName;
-            userData["fullName"] = teamName;
+          userData["contestantType"] = "team";
+          userData["isTeam"] = true;
+          userData["teamName"] = teamName;
+          userData["teamSize"] = teamSize;
+          userData["teamMembers"] = teamMembers;
+          userData["members"] = teamMembers;
+          userData["teamLeader"] = name;
+          userData["leaderName"] = name;
+          userData["name"] = teamName;
+          userData["displayName"] = teamName;
+          userData["fullName"] = teamName;
 
-            try {
-              await googleUser.updateDisplayName(teamName);
-            } catch (_) {}
-          } else {
-            userData["contestantType"] = "solo";
-            userData["isTeam"] = false;
-            userData["teamName"] = "";
-            userData["teamMembers"] = <String>[];
-            userData["members"] = <String>[];
-            userData["teamSize"] = 1;
-            userData["name"] = name;
-            userData["displayName"] = name;
-            userData["fullName"] = name;
+          try {
+            await googleUser.updateDisplayName(teamName);
+          } catch (_) {}
+        } else {
+          userData["contestantType"] = "solo";
+          userData["isTeam"] = false;
+          userData["teamName"] = "";
+          userData["teamMembers"] = <String>[];
+          userData["members"] = <String>[];
+          userData["teamSize"] = 1;
+          userData["name"] = name;
+          userData["displayName"] = name;
+          userData["fullName"] = name;
 
-            try {
-              await googleUser.updateDisplayName(name);
-            } catch (_) {}
-          }
+          try {
+            await googleUser.updateDisplayName(name);
+          } catch (_) {}
         }
 
         await FirebaseFirestore.instance
@@ -542,14 +536,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             .doc(uid)
             .set(userData);
 
-        final String notifUserName =
-            (selectedRole == "Contestant" && contestantType == "Team")
+        final String notifUserName = contestantType == "Team"
+            ? (teamNameController.text.trim().isNotEmpty
                 ? teamNameController.text.trim()
-                : name;
-        final String notifMessage =
-            (selectedRole == "Contestant" && contestantType == "Team")
-                ? "${teamNameController.text.trim()} registered via Google as Team Contestant with ${memberNameControllers.length} members in TechNoWiz."
-                : "$name registered via Google as ${selectedRole == 'Contestant' ? 'Solo Contestant' : selectedRole} in TechNoWiz.";
+                : "$name's Team")
+            : name;
+        final String notifMessage = contestantType == "Team"
+            ? "$notifUserName registered via Google as Team Contestant with ${memberNameControllers.length} members in TechNoWiz."
+            : "$name registered via Google as Solo Contestant in TechNoWiz.";
 
         try {
           await FirebaseFirestore.instance.collection("notifications").add({
@@ -558,7 +552,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             "message": notifMessage,
             "userName": notifUserName,
             "userEmail": email,
-            "role": selectedRole,
+            "role": _publicRegistrationRole,
             "createdAt": FieldValue.serverTimestamp(),
             "isRead": false,
           });
@@ -1032,62 +1026,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                 const SizedBox(height: 16),
 
-                // 3. SELECT ROLE SECTION
+                // 3. CONTESTANT PARTICIPATION TYPE (Public sign-up is Contestant-only)
                 const Row(
                   children: [
-                    Icon(Icons.workspace_premium_rounded,
+                    Icon(Icons.sports_esports_rounded,
                         color: Color(0xFF2563EB), size: 16),
                     SizedBox(width: 6),
                     Text(
-                      "SELECT ROLE",
+                      "CONTESTANT PARTICIPATION TYPE",
                       style: TextStyle(
                         color: Color(0xFF1E3A8A),
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
+                        letterSpacing: 0.9,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
 
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildRoleCard(
-                        title: "Contestant",
-                        subtitle: "Compete",
-                        icon: Icons.sports_esports_rounded,
-                        selected: selectedRole == "Contestant",
-                        onTap: () => setState(() => selectedRole = "Contestant"),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildRoleCard(
-                        title: "Quizmaster",
-                        subtitle: "Host & Manage",
-                        icon: Icons.school_rounded,
-                        selected: selectedRole == "Quizmaster",
-                        onTap: () => setState(() => selectedRole = "Quizmaster"),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildRoleCard(
-                        title: "Admin",
-                        subtitle: "Control",
-                        icon: Icons.admin_panel_settings_rounded,
-                        selected: selectedRole == "Admin",
-                        onTap: () => setState(() => selectedRole = "Admin"),
-                      ),
-                    ),
-                  ],
-                ),
-
-                // 4. SOLO / TEAM SELECTION (If Contestant)
-                if (selectedRole == "Contestant") ...[
-                  const SizedBox(height: 14),
+                // 4. SOLO / TEAM SELECTION
+                ...[
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
@@ -1321,88 +1280,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // =========================================================
-  // ROLE CARD CHIP
-  // =========================================================
-  Widget _buildRoleCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: selected
-            ? const Color(0xFFEFF6FF)
-            : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: selected
-              ? const Color(0xFF2563EB)
-              : const Color(0xFFCBD5E1),
-          width: selected ? 1.8 : 1.0,
-        ),
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.18),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ]
-            : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            child: Column(
-              children: [
-                Icon(
-                  icon,
-                  color: selected ? const Color(0xFF2563EB) : const Color(0xFF64748B),
-                  size: 24,
-                ),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      color: selected ? const Color(0xFF1E3A8A) : const Color(0xFF334155),
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    subtitle,
-                    style: TextStyle(
-                      color: selected
-                          ? const Color(0xFF2563EB)
-                          : const Color(0xFF64748B),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

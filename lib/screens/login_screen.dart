@@ -770,8 +770,7 @@ class _LoginScreenState extends State<LoginScreen> {
           return;
         }
 
-        final String chosenRole =
-            roleSelection["role"]?.toString() ?? "Contestant";
+        const String chosenRole = "contestant";
         final String chosenPassword =
             roleSelection["password"]?.toString().trim() ?? "";
 
@@ -829,50 +828,48 @@ class _LoginScreenState extends State<LoginScreen> {
           "lastLogin": FieldValue.serverTimestamp(),
         };
 
-        if (chosenRole == "Contestant") {
-          final String cType =
-              roleSelection["contestantType"]?.toString() ?? "Solo";
-          if (cType == "Team") {
-            final String teamName =
-                roleSelection["teamName"]?.toString() ?? displayName;
-            final List<String> teamMembers = List<String>.from(
-              roleSelection["teamMembers"] ?? [],
-            );
-            final int teamSize = teamMembers.isNotEmpty
-                ? teamMembers.length
-                : (int.tryParse(roleSelection["teamSize"]?.toString() ?? "2") ??
-                      2);
+        final String cType =
+            roleSelection["contestantType"]?.toString() ?? "Solo";
+        if (cType == "Team") {
+          final String teamName =
+              roleSelection["teamName"]?.toString() ?? displayName;
+          final List<String> teamMembers = List<String>.from(
+            roleSelection["teamMembers"] ?? [],
+          );
+          final int teamSize = teamMembers.isNotEmpty
+              ? teamMembers.length
+              : (int.tryParse(roleSelection["teamSize"]?.toString() ?? "2") ??
+                    2);
 
-            newUserData["contestantType"] = "team";
-            newUserData["isTeam"] = true;
-            newUserData["teamName"] = teamName;
-            newUserData["teamSize"] = teamSize;
-            newUserData["teamMembers"] = teamMembers;
-            newUserData["members"] = teamMembers;
-            newUserData["teamLeader"] = displayName;
-            newUserData["leaderName"] = displayName;
-            newUserData["name"] = teamName;
-            newUserData["displayName"] = teamName;
-            newUserData["fullName"] = teamName;
+          newUserData["contestantType"] = "team";
+          newUserData["isTeam"] = true;
+          newUserData["teamName"] = teamName;
+          newUserData["teamSize"] = teamSize;
+          newUserData["teamMembers"] = teamMembers;
+          newUserData["members"] = teamMembers;
+          newUserData["teamLeader"] = displayName;
+          newUserData["leaderName"] = displayName;
+          newUserData["name"] = teamName;
+          newUserData["displayName"] = teamName;
+          newUserData["fullName"] = teamName;
 
-            try {
-              await googleUser.updateDisplayName(teamName);
-            } catch (_) {}
-          } else {
-            newUserData["contestantType"] = "solo";
-            newUserData["isTeam"] = false;
-            newUserData["teamName"] = "";
-            newUserData["teamMembers"] = <String>[];
-            newUserData["members"] = <String>[];
-            newUserData["teamSize"] = 1;
-            newUserData["name"] = displayName;
-            newUserData["displayName"] = displayName;
-            newUserData["fullName"] = displayName;
+          try {
+            await googleUser.updateDisplayName(teamName);
+          } catch (_) {}
+        } else {
+          newUserData["contestantType"] = "solo";
+          newUserData["isTeam"] = false;
+          newUserData["teamName"] = "";
+          newUserData["teamMembers"] = <String>[];
+          newUserData["members"] = <String>[];
+          newUserData["teamSize"] = 1;
+          newUserData["name"] = displayName;
+          newUserData["displayName"] = displayName;
+          newUserData["fullName"] = displayName;
 
-            try {
-              await googleUser.updateDisplayName(displayName);
-            } catch (_) {}
-          }
+          try {
+            await googleUser.updateDisplayName(displayName);
+          } catch (_) {}
         }
 
         await FirebaseFirestore.instance
@@ -881,16 +878,12 @@ class _LoginScreenState extends State<LoginScreen> {
             .set(newUserData);
 
         // Add welcome notification
-        final String notifUserName =
-            (chosenRole == "Contestant" &&
-                roleSelection["contestantType"] == "Team")
+        final String notifUserName = roleSelection["contestantType"] == "Team"
             ? (roleSelection["teamName"] ?? displayName)
             : displayName;
-        final String notifMessage =
-            (chosenRole == "Contestant" &&
-                roleSelection["contestantType"] == "Team")
+        final String notifMessage = roleSelection["contestantType"] == "Team"
             ? "$notifUserName registered via Google as Team Contestant with ${roleSelection["teamMembers"]?.length ?? 2} members."
-            : "$displayName registered via Google as $chosenRole in TechNoWiz.";
+            : "$displayName registered via Google as Solo Contestant in TechNoWiz.";
 
         try {
           await FirebaseFirestore.instance.collection("notifications").add({
@@ -2435,7 +2428,6 @@ class _GoogleRoleDialog extends StatefulWidget {
 }
 
 class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
-  String selectedRole = "Contestant";
   String contestantType = "Solo";
 
   final TextEditingController teamNameController = TextEditingController();
@@ -2500,7 +2492,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
       return;
     }
 
-    if (selectedRole == "Contestant" && contestantType == "Team") {
+    if (contestantType == "Team") {
       final tName = teamNameController.text.trim();
       final size = int.tryParse(teamSizeController.text.trim()) ?? 2;
       if (tName.isEmpty) {
@@ -2527,7 +2519,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
       }
 
       Navigator.of(context).pop({
-        "role": "Contestant",
+        "role": "contestant",
         "contestantType": "Team",
         "teamName": tName,
         "teamSize": size,
@@ -2538,7 +2530,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
     }
 
     Navigator.of(context).pop({
-      "role": selectedRole,
+      "role": "contestant",
       "contestantType": contestantType,
       "password": pwd,
     });
@@ -2620,72 +2612,14 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
               const Divider(color: Color(0xFFE2E8F0), height: 1),
               const SizedBox(height: 16),
 
-              // Title: SELECT YOUR ROLE
-              const Row(
-                children: [
-                  Icon(
-                    Icons.workspace_premium_rounded,
-                    color: Color(0xFF2563EB),
-                    size: 16,
-                  ),
-                  SizedBox(width: 6),
-                  Text(
-                    "CHOOSE YOUR ROLE",
-                    style: TextStyle(
-                      color: Color(0xFF1E3A8A),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // 3 Role Cards (Contestant, Quizmaster, Admin)
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildRoleCard(
-                      title: "Contestant",
-                      subtitle: "Compete",
-                      icon: Icons.sports_esports_rounded,
-                      selected: selectedRole == "Contestant",
-                      onTap: () => setState(() => selectedRole = "Contestant"),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _buildRoleCard(
-                      title: "Quizmaster",
-                      subtitle: "Host",
-                      icon: Icons.school_rounded,
-                      selected: selectedRole == "Quizmaster",
-                      onTap: () => setState(() => selectedRole = "Quizmaster"),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _buildRoleCard(
-                      title: "Admin",
-                      subtitle: "Control",
-                      icon: Icons.admin_panel_settings_rounded,
-                      selected: selectedRole == "Admin",
-                      onTap: () => setState(() => selectedRole = "Admin"),
-                    ),
-                  ),
-                ],
-              ),
-
-              // Contestant Type (Solo / Team)
-              if (selectedRole == "Contestant") ...[
-                const SizedBox(height: 16),
+              // Contestant Participation Type (Solo / Team — public Google sign-up is Contestant-only)
+              ...[
                 const Row(
                   children: [
                     Icon(
-                      Icons.category_rounded,
+                      Icons.sports_esports_rounded,
                       color: Color(0xFF2563EB),
-                      size: 15,
+                      size: 16,
                     ),
                     SizedBox(width: 6),
                     Text(
@@ -3087,71 +3021,6 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRoleCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFFEFF6FF) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? const Color(0xFF2563EB) : const Color(0xFFE2E8F0),
-            width: selected ? 1.8 : 1.0,
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF2563EB).withValues(alpha: 0.12),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : [],
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: selected
-                  ? const Color(0xFF2563EB)
-                  : const Color(0xFF64748B),
-              size: 24,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              title,
-              style: TextStyle(
-                color: selected
-                    ? const Color(0xFF1E3A8A)
-                    : const Color(0xFF1E293B),
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              subtitle,
-              style: TextStyle(
-                color: selected
-                    ? const Color(0xFF3B82F6)
-                    : const Color(0xFF94A3B8),
-                fontSize: 9.5,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
         ),
       ),
     );

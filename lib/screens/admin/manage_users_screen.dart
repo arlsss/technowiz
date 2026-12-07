@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import 'admin_dashboard.dart';
 
@@ -103,6 +105,497 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
   Future<void> deleteUser(String uid) async {
     await FirebaseFirestore.instance.collection('users').doc(uid).delete();
+  }
+
+  // =========================================================
+  // ADMIN ROLE MANAGEMENT (PROMOTE / CHANGE USER ROLE)
+  // =========================================================
+  Future<void> _showChangeRoleDialog(
+    BuildContext context, {
+    required String uid,
+    required String name,
+    required String currentRole,
+  }) async {
+    final String? currentAdminUid = FirebaseAuth.instance.currentUser?.uid;
+    final String normalizedCurrent =
+        currentRole.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    String selectedRole = normalizedCurrent == 'admin'
+        ? 'admin'
+        : (normalizedCurrent == 'quizmaster' ||
+                normalizedCurrent.contains('quiz'))
+            ? 'quizmaster'
+            : 'contestant';
+
+    final String? chosen = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Widget roleOption({
+              required String value,
+              required String title,
+              required String subtitle,
+              required IconData icon,
+              required Color color,
+            }) {
+              final bool isSelected = selectedRole == value;
+              return InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => setDialogState(() => selectedRole = value),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? color.withValues(alpha: 0.08)
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isSelected ? color : const Color(0xFFE2E8F0),
+                      width: isSelected ? 1.8 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(icon, color: color, size: 22),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                color: textDark,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: const TextStyle(
+                                color: textGrey,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        isSelected
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_off_rounded,
+                        color: isSelected ? color : textGrey,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              title: Row(
+                children: [
+                  const Icon(
+                    Icons.manage_accounts_rounded,
+                    color: primaryPurple,
+                    size: 24,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      "Change Role — $name",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: textDark,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 400,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      "Assign an access role for this account. Privileged roles (Quiz Master & Admin) can only be granted by an Admin.",
+                      style: TextStyle(
+                        color: textGrey,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    roleOption(
+                      value: 'contestant',
+                      title: 'Contestant',
+                      subtitle: 'Can join published quizzes and compete',
+                      icon: Icons.sports_esports_rounded,
+                      color: green,
+                    ),
+                    roleOption(
+                      value: 'quizmaster',
+                      title: 'Quiz Master',
+                      subtitle: 'Can host live rounds, monitor readiness & tally',
+                      icon: Icons.school_rounded,
+                      color: primaryPurple,
+                    ),
+                    roleOption(
+                      value: 'admin',
+                      title: 'Admin',
+                      subtitle: 'Full system control, users, question bank & reports',
+                      icon: Icons.admin_panel_settings_rounded,
+                      color: blue,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogCtx),
+                  child: const Text(
+                    "Cancel",
+                    style: TextStyle(
+                      color: textGrey,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(dialogCtx, selectedRole),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primaryPurple,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    "Save Role",
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (chosen == null || !context.mounted) return;
+
+    if (uid == currentAdminUid && chosen != 'admin') {
+      AdminNotification.error(
+        context,
+        "You cannot demote your own currently signed-in Admin account.",
+      );
+      return;
+    }
+
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(uid).update({
+        'role': chosen,
+        'roleUpdatedAt': FieldValue.serverTimestamp(),
+        'roleUpdatedBy': ?currentAdminUid,
+      });
+      if (!context.mounted) return;
+      final label = chosen == 'admin'
+          ? 'Admin'
+          : (chosen == 'quizmaster' ? 'Quiz Master' : 'Contestant');
+      AdminNotification.success(
+        context,
+        "$name role updated to $label.",
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      AdminNotification.error(context, "Failed to update role: $e");
+    }
+  }
+
+  // =========================================================
+  // ADMIN STAFF PROVISIONING (CREATE QUIZ MASTER / ADMIN)
+  // =========================================================
+  Future<void> _showProvisionStaffDialog(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final passwordCtrl = TextEditingController();
+    String selectedStaffRole = 'quizmaster';
+    bool obscurePwd = true;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> submit() async {
+              final name = nameCtrl.text.trim();
+              final email = emailCtrl.text.trim().toLowerCase();
+              final password = passwordCtrl.text;
+
+              if (name.isEmpty || email.isEmpty || password.length < 6) {
+                AdminNotification.error(
+                  context,
+                  "Please enter full name, valid email, and password (min 6 characters).",
+                );
+                return;
+              }
+
+              setDialogState(() => saving = true);
+              FirebaseApp? tempApp;
+              try {
+                // Use a temporary secondary FirebaseApp so creating a new Auth
+                // user never signs out the currently signed-in Admin.
+                final tempName =
+                    'admin_provision_${DateTime.now().millisecondsSinceEpoch}';
+                tempApp = await Firebase.initializeApp(
+                  name: tempName,
+                  options: Firebase.app().options,
+                );
+                final tempAuth = FirebaseAuth.instanceFor(app: tempApp);
+                final cred = await tempAuth.createUserWithEmailAndPassword(
+                  email: email,
+                  password: password,
+                );
+                final newUser = cred.user;
+                if (newUser == null) {
+                  throw Exception('Unable to create staff account.');
+                }
+                await newUser.updateDisplayName(name);
+                final newUid = newUser.uid;
+                await tempAuth.signOut();
+
+                // Write profile using the primary Admin session (passes isAdmin()).
+                await FirebaseFirestore.instance
+                    .collection('users')
+                    .doc(newUid)
+                    .set({
+                      'uid': newUid,
+                      'name': name,
+                      'fullName': name,
+                      'displayName': name,
+                      'email': email,
+                      'role': selectedStaffRole,
+                      'hasPassword': true,
+                      'isOnline': false,
+                      'status': 'Offline',
+                      'loginCount': 0,
+                      'createdByAdmin': FirebaseAuth.instance.currentUser?.uid,
+                      'createdAt': FieldValue.serverTimestamp(),
+                    });
+
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                if (context.mounted) {
+                  final roleLabel =
+                      selectedStaffRole == 'admin' ? 'Admin' : 'Quiz Master';
+                  AdminNotification.success(
+                    context,
+                    "$roleLabel account created for $name.",
+                  );
+                }
+              } on FirebaseAuthException catch (e) {
+                if (context.mounted) {
+                  AdminNotification.error(
+                    context,
+                    e.message ?? "Could not create staff account.",
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  AdminNotification.error(
+                    context,
+                    "Failed to create staff account: $e",
+                  );
+                }
+              } finally {
+                try {
+                  await tempApp?.delete();
+                } catch (_) {}
+                if (dialogCtx.mounted) {
+                  setDialogState(() => saving = false);
+                }
+              }
+            }
+
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              title: const Row(
+                children: [
+                  Icon(
+                    Icons.person_add_alt_1_rounded,
+                    color: primaryPurple,
+                    size: 24,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      "Add Quiz Master / Admin",
+                      style: TextStyle(
+                        color: textDark,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        "Provision a privileged staff account directly. Public registration is restricted to Contestants only.",
+                        style: TextStyle(
+                          color: textGrey,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              selected: selectedStaffRole == 'quizmaster',
+                              label: const Text("Quiz Master"),
+                              selectedColor: primaryPurple.withValues(
+                                alpha: 0.16,
+                              ),
+                              onSelected: saving
+                                  ? null
+                                  : (_) => setDialogState(
+                                      () => selectedStaffRole = 'quizmaster',
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ChoiceChip(
+                              selected: selectedStaffRole == 'admin',
+                              label: const Text("Admin"),
+                              selectedColor: blue.withValues(alpha: 0.16),
+                              onSelected: saving
+                                  ? null
+                                  : (_) => setDialogState(
+                                      () => selectedStaffRole = 'admin',
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: nameCtrl,
+                        enabled: !saving,
+                        decoration: InputDecoration(
+                          labelText: "Full Name",
+                          prefixIcon: const Icon(Icons.person_outline_rounded),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: emailCtrl,
+                        enabled: !saving,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: "Email Address",
+                          prefixIcon: const Icon(Icons.alternate_email_rounded),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: passwordCtrl,
+                        enabled: !saving,
+                        obscureText: obscurePwd,
+                        decoration: InputDecoration(
+                          labelText: "Password (min 6 characters)",
+                          prefixIcon: const Icon(Icons.lock_outline_rounded),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              obscurePwd
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                            ),
+                            onPressed: () =>
+                                setDialogState(() => obscurePwd = !obscurePwd),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(dialogCtx),
+                  child: const Text(
+                    "Cancel",
+                    style: TextStyle(color: textGrey),
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: saving ? null : submit,
+                  icon: saving
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_rounded, size: 17),
+                  label: Text(saving ? "Creating..." : "Create Account"),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primaryPurple,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    nameCtrl.dispose();
+    emailCtrl.dispose();
+    passwordCtrl.dispose();
   }
 
   // =========================================================
@@ -1003,6 +1496,41 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                             spacing: 10,
                             runSpacing: 10,
                             children: [
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  await _showChangeRoleDialog(
+                                    context,
+                                    uid: uid,
+                                    name: name,
+                                    currentRole: role,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.manage_accounts_rounded,
+                                  size: 16,
+                                  color: primaryPurple,
+                                ),
+                                label: const Text(
+                                  "Change Role",
+                                  style: TextStyle(
+                                    color: primaryPurple,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  side: BorderSide(
+                                    color: primaryPurple.withValues(alpha: 0.45),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
                               OutlinedButton.icon(
                                 onPressed: () {
                                   Navigator.pop(dialogCtx);
@@ -2552,6 +3080,38 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                             ],
                                           ),
                                         ),
+
+                                        ElevatedButton.icon(
+                                          onPressed: () =>
+                                              _showProvisionStaffDialog(
+                                                context,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.person_add_alt_1_rounded,
+                                            size: 15,
+                                          ),
+                                          label: const Text(
+                                            "Add Staff",
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: primaryPurple,
+                                            foregroundColor: Colors.white,
+                                            elevation: 0,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
 
                                         if (_selectedFilter != 'ALL') ...[
                                           InkWell(

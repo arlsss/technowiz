@@ -40,11 +40,15 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isSignedIn() || (request.query.limit != null && request.query.limit <= 1);
 
-      // Users can create their own profile during registration / Google sign-in.
-      allow create: if isOwner(uid);
+      // Public self-registration is strictly restricted to role == 'contestant'.
+      // Authenticated Admins may also provision privileged staff accounts.
+      allow create: if isAdmin() || (
+        isOwner(uid) &&
+        request.resource.data.role == 'contestant'
+      );
 
-      // Users can update their own profile (but CANNOT escalate their role).
-      // Admins can update or delete any user account.
+      // Users can update their own profile (but CANNOT modify their role field).
+      // Authenticated Admins can update or delete any user account (including role).
       allow update: if isAdmin() || (
         isOwner(uid) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
