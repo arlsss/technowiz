@@ -18,6 +18,7 @@ import '../../services/network_connection_service.dart';
 import '../../services/server_clock_service.dart';
 import '../../services/tie_breaker_engine.dart';
 import '../../widgets/celebration_party_poppers.dart';
+import '../../widgets/urgent_timer_edge_flash.dart';
 
 class QuizScreen extends StatefulWidget {
   final String quizCode;
@@ -12112,8 +12113,16 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
 
               final bool inTieBreaker =
                   isTieBreakerActive || _isCurrentlyInTieBreaker();
+              final bool isUrgentFiveSeconds =
+                  !answered &&
+                  !resultRevealed &&
+                  !wasPaused &&
+                  timeLeft > 0 &&
+                  timeLeft <= 5;
 
-              return Scaffold(
+              return UrgentTimerEdgeFlash(
+                active: isUrgentFiveSeconds,
+                child: Scaffold(
                 backgroundColor: lightGreen,
                 endDrawer: inTieBreaker ? null : _buildQuizSideMenuDrawer(),
                 appBar: AppBar(
@@ -12513,6 +12522,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                         ),
                       ),
                   ],
+                ),
                 ),
               );
             },
