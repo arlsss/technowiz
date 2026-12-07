@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../services/network_connection_service.dart';
 
@@ -29,6 +30,28 @@ class _NetworkStatusOverlayState extends State<NetworkStatusOverlay> {
   void initState() {
     super.initState();
     NetworkConnectionService.instance.visualState.addListener(_onStateChanged);
+    NetworkConnectionService.instance.splashHoldingOffline.addListener(
+      _onSplashHoldingChanged,
+    );
+  }
+
+  void _safeRebuild() {
+    if (!mounted) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.transientCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {});
+        }
+      });
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _onSplashHoldingChanged() {
+    _safeRebuild();
   }
 
   void _onStateChanged() {
@@ -39,14 +62,15 @@ class _NetworkStatusOverlayState extends State<NetworkStatusOverlay> {
       FocusManager.instance.primaryFocus?.unfocus();
     }
     _lastState = next;
-    if (mounted) {
-      setState(() {});
-    }
+    _safeRebuild();
   }
 
   @override
   void dispose() {
     NetworkConnectionService.instance.visualState.removeListener(_onStateChanged);
+    NetworkConnectionService.instance.splashHoldingOffline.removeListener(
+      _onSplashHoldingChanged,
+    );
     super.dispose();
   }
 
@@ -55,6 +79,8 @@ class _NetworkStatusOverlayState extends State<NetworkStatusOverlay> {
     final NetworkVisualState state =
         NetworkConnectionService.instance.visualState.value;
     final bool isFrozen = state == NetworkVisualState.unstable;
+    final bool isSplashHolding =
+        NetworkConnectionService.instance.splashHoldingOffline.value;
     final bool showBanner = state != NetworkVisualState.online;
 
     return Stack(
@@ -63,13 +89,14 @@ class _NetworkStatusOverlayState extends State<NetworkStatusOverlay> {
         // Freeze the active screen right where connection was lost without
         // unmounting or losing visual context.
         AbsorbPointer(
-          absorbing: isFrozen,
+          absorbing: isFrozen && !isSplashHolding,
           child: widget.child,
         ),
 
         // Subtle frosted freeze layer so the user immediately sees the page
-        // is paused in place while reconnecting.
-        if (isFrozen)
+        // is paused in place while reconnecting. Skipped while SplashScreen
+        // itself displays its crisp continuous "No Connection" loading view.
+        if (isFrozen && !isSplashHolding)
           Positioned.fill(
             child: AbsorbPointer(
               absorbing: true,

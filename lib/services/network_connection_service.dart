@@ -47,6 +47,11 @@ class NetworkConnectionService with WidgetsBindingObserver {
   /// Increments every time the device recovers from an unstable/offline state.
   final ValueNotifier<int> reconnectEpoch = ValueNotifier<int>(0);
 
+  /// True while [SplashScreen] is intentionally holding on the splash loading
+  /// screen with a "No Connection" state at app startup so the splash UI stays
+  /// sharp without a dark blur scrim over its own loading indicator.
+  final ValueNotifier<bool> splashHoldingOffline = ValueNotifier<bool>(false);
+
   bool _initialized = false;
   bool _observerRegistered = false;
   bool _probeInFlight = false;
@@ -103,6 +108,27 @@ class NetworkConnectionService with WidgetsBindingObserver {
       // Confirm real reachability right away before declaring Stable Network.
       unawaited(checkNow(forceConfirmOnline: true));
     }
+  }
+
+  /// Performs a strict startup reachability check used by [SplashScreen].
+  /// If the device has no internet (or is attached to a dead router), marks
+  /// the app unstable right away so SplashScreen stays loading with
+  /// "No Connection" until connectivity returns.
+  Future<bool> verifyStartupConnection() async {
+    if (isOffline || !platformIsNavigatorOnline()) {
+      _markUnstable();
+      return false;
+    }
+    final bool firstTry = await checkNow(forceConfirmOnline: true);
+    if (firstTry) return true;
+    if (isOffline) return false;
+
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+    final bool secondTry = await checkNow(forceConfirmOnline: true);
+    if (!secondTry) {
+      _markUnstable();
+    }
+    return secondTry;
   }
 
   /// Runs an immediate connectivity probe (e.g., on app resume or manual check).
@@ -283,5 +309,6 @@ class NetworkConnectionService with WidgetsBindingObserver {
     _reconnectListeners.clear();
     visualState.value = NetworkVisualState.online;
     reconnectEpoch.value = 0;
+    splashHoldingOffline.value = false;
   }
 }

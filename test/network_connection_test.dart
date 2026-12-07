@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:technowiz/services/network_connection_service.dart';
+import 'package:technowiz/splash_screen.dart';
 import 'package:technowiz/widgets/network_status_overlay.dart';
 
 void main() {
@@ -102,5 +103,49 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Stable Network'), findsNothing);
     expect(service.visualState.value, NetworkVisualState.online);
+  });
+
+  test('verifyStartupConnection detects offline startup immediately and marks unstable', () async {
+    final service = NetworkConnectionService.instance;
+    service.init(customProbe: ({timeout = const Duration(seconds: 3)}) async => false);
+
+    final online = await service.verifyStartupConnection();
+    expect(online, isFalse);
+    expect(service.isOffline, isTrue);
+    expect(service.visualState.value, NetworkVisualState.unstable);
+  });
+
+  testWidgets('SplashScreen stays continuously loading with No Connection when launched offline', (tester) async {
+    final service = NetworkConnectionService.instance;
+    service.init(customProbe: ({timeout = const Duration(seconds: 3)}) async => false);
+    service.debugSetOfflineForTest();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => NetworkStatusOverlay(
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: const SplashScreen(),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Must stay on SplashScreen continuously loading with "No Connection" visible
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.text('No Connection'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Unstable Network'), findsOneWidget);
+    expect(service.splashHoldingOffline.value, isTrue);
+
+    // Even after 4 seconds (longer than normal 2.5s splash), must STILL remain on SplashScreen
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.text('No Connection'), findsOneWidget);
+
+    // Unmount SplashScreen before resetting singleton timers
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.resetForTest();
   });
 }

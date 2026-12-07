@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'services/network_connection_service.dart';
 import 'services/user_presence_service.dart';
 
 import 'screens/login_screen.dart';
@@ -77,13 +78,99 @@ class _SplashScreenState extends State<SplashScreen> {
 
   static const String _contestantQuizLevelKey = 'contestant_current_quiz_level';
 
+  bool _waitingForConnection = false;
+  bool _bootInProgress = false;
+  bool _hasNavigatedAway = false;
+
   @override
   void initState() {
     super.initState();
 
     debugPrint('🔥 SPLASH STARTED (2.5 SECONDS DURATION)');
 
-    _goToNextScreen();
+    NetworkConnectionService.instance.visualState.addListener(
+      _onNetworkVisualStateChanged,
+    );
+    NetworkConnectionService.instance.addReconnectListener(
+      _onNetworkReconnected,
+    );
+
+    if (NetworkConnectionService.instance.isOffline) {
+      _waitingForConnection = true;
+      NetworkConnectionService.instance.splashHoldingOffline.value = true;
+    }
+
+    _startBootFlow();
+  }
+
+  @override
+  void dispose() {
+    NetworkConnectionService.instance.visualState.removeListener(
+      _onNetworkVisualStateChanged,
+    );
+    NetworkConnectionService.instance.removeReconnectListener(
+      _onNetworkReconnected,
+    );
+    NetworkConnectionService.instance.splashHoldingOffline.value = false;
+    super.dispose();
+  }
+
+  void _onNetworkVisualStateChanged() {
+    if (!mounted || _hasNavigatedAway) return;
+    final bool offline = NetworkConnectionService.instance.isOffline;
+    if (offline != _waitingForConnection) {
+      NetworkConnectionService.instance.splashHoldingOffline.value = offline;
+      setState(() {
+        _waitingForConnection = offline;
+      });
+    }
+    if (!offline && !_bootInProgress && !_hasNavigatedAway) {
+      _startBootFlow();
+    }
+  }
+
+  void _onNetworkReconnected() {
+    if (!mounted || _hasNavigatedAway) return;
+    NetworkConnectionService.instance.splashHoldingOffline.value = false;
+    if (_waitingForConnection) {
+      setState(() {
+        _waitingForConnection = false;
+      });
+    }
+    if (!_bootInProgress) {
+      _startBootFlow();
+    }
+  }
+
+  Future<void> _startBootFlow() async {
+    if (_bootInProgress || _hasNavigatedAway || !mounted) return;
+    _bootInProgress = true;
+    try {
+      final bool online =
+          await NetworkConnectionService.instance.verifyStartupConnection();
+      if (!mounted || _hasNavigatedAway) return;
+
+      if (!online || NetworkConnectionService.instance.isOffline) {
+        NetworkConnectionService.instance.splashHoldingOffline.value = true;
+        if (!_waitingForConnection) {
+          setState(() {
+            _waitingForConnection = true;
+          });
+        }
+        return;
+      }
+
+      NetworkConnectionService.instance.splashHoldingOffline.value = false;
+      if (_waitingForConnection) {
+        setState(() {
+          _waitingForConnection = false;
+        });
+      }
+
+      await _goToNextScreen();
+    } finally {
+      _bootInProgress = false;
+    }
   }
 
   Future<void> _goToNextScreen() async {
@@ -216,7 +303,20 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (!mounted) return;
 
+    // If connection dropped during the splash loading window, keep the user
+    // on the Splash Screen continuously loading with "No Connection" until
+    // internet recovers instead of navigating into a broken offline screen.
+    if (NetworkConnectionService.instance.isOffline) {
+      NetworkConnectionService.instance.splashHoldingOffline.value = true;
+      setState(() {
+        _waitingForConnection = true;
+      });
+      return;
+    }
+
     // 4. Execute navigation to destination
+    _hasNavigatedAway = true;
+    NetworkConnectionService.instance.splashHoldingOffline.value = false;
     try {
       await navigateAction();
     } catch (e) {
@@ -1289,7 +1389,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
                           SizedBox(height: verticalSpacing),
 
-                          // Clean Light Glass Loading Card (2.5s Duration)
+                          // Clean Light Glass Loading Card (2.5s Duration / Continuous No Connection State)
                           Container(
                             width: double.infinity,
                             padding: EdgeInsets.symmetric(
@@ -1300,14 +1400,17 @@ class _SplashScreenState extends State<SplashScreen> {
                               color: Colors.white.withValues(alpha: 0.95),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
-                                color: const Color(0xFFBFDBFE),
+                                color: _waitingForConnection
+                                    ? const Color(0xFFFCA5A5)
+                                    : const Color(0xFFBFDBFE),
                                 width: 1.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(
-                                    0xFF1E40AF,
-                                  ).withValues(alpha: 0.09),
+                                  color: (_waitingForConnection
+                                          ? const Color(0xFFDC2626)
+                                          : const Color(0xFF1E40AF))
+                                      .withValues(alpha: 0.09),
                                   blurRadius: 30,
                                   offset: const Offset(0, 10),
                                 ),
@@ -1323,24 +1426,67 @@ class _SplashScreenState extends State<SplashScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                if (_waitingForConnection) ...[
+                                  const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.wifi_off_rounded,
+                                        color: Color(0xFFDC2626),
+                                        size: 18,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Text(
+                                        "No Connection",
+                                        style: TextStyle(
+                                          color: Color(0xFFDC2626),
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.3,
+                                        ),
+                                      ),
+                                      SizedBox(width: 8),
+                                      SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                            Color(0xFFDC2626),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: const SizedBox(
+                                  child: SizedBox(
                                     height: 6,
                                     child: LinearProgressIndicator(
-                                      backgroundColor: Color(0xFFE2E8F0),
+                                      backgroundColor: _waitingForConnection
+                                          ? const Color(0xFFFEE2E2)
+                                          : const Color(0xFFE2E8F0),
                                       valueColor: AlwaysStoppedAnimation<Color>(
-                                        Color(0xFF2563EB),
+                                        _waitingForConnection
+                                            ? const Color(0xFFDC2626)
+                                            : const Color(0xFF2563EB),
                                       ),
                                     ),
                                   ),
                                 ),
                                 const SizedBox(height: 12),
-                                const Text(
-                                  "A Multi-level Technology Competition",
+                                Text(
+                                  _waitingForConnection
+                                      ? "No internet connection. Waiting to reconnect..."
+                                      : "A Multi-level Technology Competition",
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    color: Color(0xFF64748B),
+                                    color: _waitingForConnection
+                                        ? const Color(0xFF991B1B)
+                                        : const Color(0xFF64748B),
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: 0.2,
