@@ -590,7 +590,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
 
     navigator.pushAndRemoveUntil(
       PageRouteBuilder(
-        pageBuilder: (_, _, _) => const LoginScreen(clearCredentials: true),
+        pageBuilder: (_, _, _) => const LoginScreen(fromLogout: true),
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
       ),
@@ -598,8 +598,8 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
     );
 
     try {
+      await AuthNavPersistence.clearSession();
       await CompetitorNavPersistence.clearAll();
-      await LoginScreen.clearSavedCredentials();
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
   }

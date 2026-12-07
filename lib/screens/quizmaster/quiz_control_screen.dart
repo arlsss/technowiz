@@ -13,6 +13,7 @@ import 'contestant_readiness_page.dart';
 import 'quizmaster_dashboard.dart';
 import 'quizmaster_theme.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../services/network_connection_service.dart';
 import '../../services/server_clock_service.dart';
 import '../../services/tie_breaker_engine.dart';
 import '../../utils/refresh_blocker.dart';
@@ -199,10 +200,112 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     super.initState();
     RefreshBlocker.block();
     ServerClockService.instance.sync();
+    NetworkConnectionService.instance.addReconnectListener(
+      _handleNetworkReconnected,
+    );
     _rememberQuizControlPage();
     _listenForSessionDeletion();
     _listenForScores();
     _loadQuiz();
+  }
+
+  Future<void> _handleNetworkReconnected() async {
+    if (!mounted || _isExitingDueToDeletion) return;
+    try {
+      await ServerClockService.instance.sync(force: true);
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      final snap = await FirebaseFirestore.instance
+          .collection('quiz_sessions')
+          .doc(widget.quizCode)
+          .get(const GetOptions(source: Source.server));
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      final snapData = snap.data();
+      final isDeleted = !snap.exists ||
+          snapData?['deleted'] == true ||
+          snapData?['isDeleted'] == true ||
+          snapData?['status'] == 'deleted';
+      if (isDeleted) {
+        await _handleQuizDeletedByAdmin();
+        return;
+      }
+      if (snapData == null) return;
+
+      final String rawStatus =
+          (snapData['status'] ?? 'waiting').toString().trim().toLowerCase();
+      final bool isPaused =
+          rawStatus == 'paused' || snapData['manuallyPaused'] == true;
+      final int serverQuestion =
+          _asInt(snapData['currentQuestion']) ?? _currentQuestion;
+      final int serverLevel =
+          _asInt(snapData['currentLevel']) ?? _currentLevel;
+      final int? authEndsAt =
+          ServerClockService.resolveAuthoritativeEndsAtMs(snapData);
+      final int? serverDuration = _asInt(snapData['questionDurationSeconds']);
+      final int activeDur = (serverDuration != null && serverDuration > 0)
+          ? serverDuration
+          : (_activeQuestionDurationSeconds > 0
+              ? _activeQuestionDurationSeconds
+              : _configuredTimerSeconds);
+
+      int syncedSeconds = _secondsLeft;
+      if (isPaused) {
+        final int pausedRem =
+            _asInt(snapData['pausedRemainingSeconds']) ??
+            _asInt(snapData['timer']) ??
+            _secondsLeft;
+        syncedSeconds = pausedRem > 0 ? pausedRem : 0;
+      } else if (rawStatus == 'active' && authEndsAt != null && authEndsAt > 0) {
+        syncedSeconds = ServerClockService.instance.computeRemainingSeconds(
+          endsAtServerMs: authEndsAt,
+          maxSeconds: activeDur > 0 ? activeDur : null,
+        );
+      } else if (rawStatus == 'finished' ||
+          rawStatus == 'waiting' ||
+          rawStatus == 'level_pause') {
+        syncedSeconds = 0;
+      }
+
+      setState(() {
+        _quizData = snapData;
+        _status = isPaused ? 'paused' : rawStatus;
+        _isManuallyPaused = isPaused;
+        _currentQuestion = serverQuestion;
+        _currentLevel = serverLevel;
+        _activeQuestionDurationSeconds = activeDur;
+        _questionEndsAtMs = (!isPaused && rawStatus == 'active') ? authEndsAt : null;
+        _secondsLeft = syncedSeconds;
+        _isFinished = rawStatus == 'finished';
+        _isRunning = !isPaused && rawStatus == 'active' && syncedSeconds > 0;
+      });
+
+      if (_isRunning && !_isFinished) {
+        _startTimer();
+      } else {
+        _timer?.cancel();
+        if (!isPaused &&
+            !_isFinished &&
+            rawStatus == 'active' &&
+            authEndsAt != null &&
+            syncedSeconds <= 0) {
+          _updateSession({
+            'timer': 0,
+            'timerAnchorAt': FieldValue.delete(),
+            'timerAnchorDurationMs': FieldValue.delete(),
+            'questionEndsAtServerMs': FieldValue.delete(),
+            'questionEndsAtMs': FieldValue.delete(),
+            'pausedRemainingSeconds': FieldValue.delete(),
+            'pausedRemainingMs': FieldValue.delete(),
+            'manuallyPaused': false,
+          }).catchError((Object e) {
+            debugPrint('RECONNECT TIMER EXPIRY SYNC ERROR: $e');
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('QUIZ CONTROL RECONNECT SYNC ERROR: $e');
+    }
   }
 
   void _listenForScores() {
@@ -965,6 +1068,9 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
 
   @override
   void dispose() {
+    NetworkConnectionService.instance.removeReconnectListener(
+      _handleNetworkReconnected,
+    );
     RefreshBlocker.unblock();
     _sessionDeletionSubscription?.cancel();
     _scoresSubscription?.cancel();
@@ -2429,6 +2535,12 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
     _timer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
       if (!_isRunning || _isFinished) {
         timer.cancel();
+        return;
+      }
+
+      // Freeze local countdown ticks while offline so the page stays frozen
+      // in place and never writes offline timer expiry mutations.
+      if (NetworkConnectionService.instance.isOffline) {
         return;
       }
 

@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'register_screen.dart';
 import 'admin/admin_dashboard.dart';
@@ -16,7 +17,16 @@ import '../services/user_presence_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool clearCredentials;
-  const LoginScreen({super.key, this.clearCredentials = false});
+  final bool fromLogout;
+  const LoginScreen({
+    super.key,
+    this.clearCredentials = false,
+    this.fromLogout = false,
+  });
+
+  static const String _prefRememberEnabledKey = 'remember_me_enabled';
+  static const String _prefRememberEmailKey = 'remember_me_email';
+  static const String _prefRememberPasswordKey = 'remember_me_password';
 
   static Future<void> clearSavedCredentials() async {
     try {
@@ -26,6 +36,14 @@ class LoginScreen extends StatefulWidget {
       await storage.delete(key: 'saved_login_password');
     } catch (e) {
       debugPrint("Error clearing saved login credentials: $e");
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefRememberEnabledKey);
+      await prefs.remove(_prefRememberEmailKey);
+      await prefs.remove(_prefRememberPasswordKey);
+    } catch (e) {
+      debugPrint("Error clearing remembered preferences: $e");
     }
   }
 
@@ -69,8 +87,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     // If Firebase finishes restoring a persisted local session after landing on
     // LoginScreen (e.g., slow mobile PWA cold start), restore the user straight
-    // back into their signed-in account automatically.
-    if (!widget.clearCredentials) {
+    // back into their signed-in account automatically. Never auto-restore when
+    // arriving directly from an explicit Logout tap.
+    if (!widget.clearCredentials && !widget.fromLogout) {
       _authRestoreSub = FirebaseAuth.instance.authStateChanges().listen((user) {
         if (user != null && !isLoading && !_isRestoringSession && mounted) {
           _restoreExistingSignedInUser(user);
@@ -153,41 +172,70 @@ class _LoginScreenState extends State<LoginScreen> {
   // =========================================================
   Future<void> loadSavedCredentials() async {
     try {
-      final savedAccountsJson = await secureStorage.read(
-        key: 'saved_login_accounts',
-      );
-
       final loadedAccounts = <String, String>{};
+      String latestEmail = '';
+      String latestPassword = '';
 
-      if (savedAccountsJson != null && savedAccountsJson.isNotEmpty) {
-        try {
-          final decoded = jsonDecode(savedAccountsJson);
-          if (decoded is Map) {
-            for (final entry in decoded.entries) {
-              final email = entry.key.toString().trim();
-              final password = entry.value?.toString() ?? '';
-              if (email.isNotEmpty && password.isNotEmpty) {
-                loadedAccounts[email] = password;
+      try {
+        final savedAccountsJson = await secureStorage.read(
+          key: 'saved_login_accounts',
+        );
+
+        if (savedAccountsJson != null && savedAccountsJson.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(savedAccountsJson);
+            if (decoded is Map) {
+              for (final entry in decoded.entries) {
+                final email = entry.key.toString().trim();
+                final password = entry.value?.toString() ?? '';
+                if (email.isNotEmpty && password.isNotEmpty) {
+                  loadedAccounts[email] = password;
+                }
               }
             }
+          } catch (e) {
+            debugPrint("Error decoding saved login accounts: $e");
+          }
+        }
+
+        final secEmail =
+            (await secureStorage.read(key: 'saved_login_email'))?.trim() ?? '';
+        final secPassword =
+            await secureStorage.read(key: 'saved_login_password') ?? '';
+
+        if (secEmail.isNotEmpty && secPassword.isNotEmpty) {
+          loadedAccounts[secEmail] = secPassword;
+          latestEmail = secEmail;
+          latestPassword = secPassword;
+        }
+      } catch (e) {
+        debugPrint("SecureStorage read warning (falling back to prefs): $e");
+      }
+
+      // Reliable fallback for browsers/contexts where SubtleCrypto/SecureStorage
+      // is unavailable or cleared across reloads.
+      if (latestEmail.isEmpty || latestPassword.isEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final enabled =
+              prefs.getBool(LoginScreen._prefRememberEnabledKey) ?? false;
+          final prefEmail =
+              prefs.getString(LoginScreen._prefRememberEmailKey)?.trim() ?? '';
+          final prefPassword =
+              prefs.getString(LoginScreen._prefRememberPasswordKey) ?? '';
+          if (enabled && prefEmail.isNotEmpty && prefPassword.isNotEmpty) {
+            loadedAccounts[prefEmail] = prefPassword;
+            latestEmail = prefEmail;
+            latestPassword = prefPassword;
           }
         } catch (e) {
-          debugPrint("Error decoding saved login accounts: $e");
+          debugPrint("SharedPreferences remember-me read warning: $e");
         }
       }
 
-      final oldEmail = await secureStorage.read(key: 'saved_login_email');
-      final oldPassword = await secureStorage.read(key: 'saved_login_password');
-
-      if (oldEmail != null &&
-          oldEmail.trim().isNotEmpty &&
-          oldPassword != null &&
-          oldPassword.isNotEmpty) {
-        loadedAccounts[oldEmail.trim()] = oldPassword;
-        await secureStorage.write(
-          key: 'saved_login_accounts',
-          value: jsonEncode(loadedAccounts),
-        );
+      if (latestEmail.isEmpty && loadedAccounts.isNotEmpty) {
+        latestEmail = loadedAccounts.keys.last;
+        latestPassword = loadedAccounts[latestEmail] ?? '';
       }
 
       if (!mounted) return;
@@ -196,10 +244,11 @@ class _LoginScreenState extends State<LoginScreen> {
         _savedAccounts
           ..clear()
           ..addAll(loadedAccounts);
-        if (_savedAccounts.isNotEmpty && !widget.clearCredentials) {
-          final firstEmail = _savedAccounts.keys.first;
-          emailController.text = firstEmail;
-          passwordController.text = _savedAccounts[firstEmail] ?? '';
+        if (latestEmail.isNotEmpty &&
+            latestPassword.isNotEmpty &&
+            !widget.clearCredentials) {
+          emailController.text = latestEmail;
+          passwordController.text = latestPassword;
           rememberMe = true;
         } else {
           emailController.clear();
@@ -222,8 +271,10 @@ class _LoginScreenState extends State<LoginScreen> {
     required String email,
     required String password,
   }) async {
+    final String normalizedEmail = email.trim();
+    if (normalizedEmail.isEmpty || password.isEmpty) return;
+
     try {
-      final String normalizedEmail = email.trim();
       final String savedAccountsJson =
           await secureStorage.read(key: 'saved_login_accounts') ?? '';
 
@@ -252,6 +303,18 @@ class _LoginScreenState extends State<LoginScreen> {
       await secureStorage.write(key: 'saved_login_password', value: password);
     } catch (e) {
       debugPrint("Could not securely save login credentials: $e");
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(LoginScreen._prefRememberEnabledKey, true);
+      await prefs.setString(
+        LoginScreen._prefRememberEmailKey,
+        normalizedEmail,
+      );
+      await prefs.setString(LoginScreen._prefRememberPasswordKey, password);
+    } catch (e) {
+      debugPrint("Could not mirror remembered credentials to prefs: $e");
     }
   }
 

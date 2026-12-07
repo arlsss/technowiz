@@ -15,6 +15,7 @@ import 'competitor_dashboard.dart';
 import 'published_winners_dialog.dart';
 import 'technowiz_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../services/network_connection_service.dart';
 import '../../services/server_clock_service.dart';
 
 class WaitingRoomScreen extends StatefulWidget {
@@ -182,6 +183,9 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
     super.initState();
     PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     ServerClockService.instance.sync();
+    NetworkConnectionService.instance.addReconnectListener(
+      _handleNetworkReconnected,
+    );
     _saveWaitingRoomPage();
     _listenForSessionDeletion();
 
@@ -911,6 +915,11 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                   return;
                 }
 
+                // Freeze readiness countdown in place while connection is lost.
+                if (NetworkConnectionService.instance.isOffline) {
+                  return;
+                }
+
                 if (secondsRemaining <= 1) {
                   timer.cancel();
                   countdownTimer = null;
@@ -1302,8 +1311,77 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
   // ============================================================
 
+  Future<void> _handleNetworkReconnected() async {
+    if (!mounted || _isExitingDueToDeletion) return;
+    try {
+      await ServerClockService.instance.sync(force: true);
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      final snap = await FirebaseFirestore.instance
+          .collection('quiz_sessions')
+          .doc(widget.quizCode)
+          .get(const GetOptions(source: Source.server));
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      if (!snap.exists || snap.data() == null) {
+        await _handleQuizDeletedByAdmin();
+        return;
+      }
+
+      final data = snap.data()!;
+      final rawStatus = (data['status'] ?? '').toString().trim().toLowerCase();
+      final bool isPublishedWinners = data['publishedWinners'] == true;
+      final bool isTieBreakerActive = data['tieBreakerActive'] == true;
+      final bool isCountdownActive =
+          data['countdownActive'] == true || rawStatus == 'countdown';
+      final bool hasMovedPastWaiting =
+          isPublishedWinners ||
+          isTieBreakerActive ||
+          isCountdownActive ||
+          rawStatus == 'active' ||
+          rawStatus == 'paused' ||
+          rawStatus == 'level_pause' ||
+          rawStatus == 'level_ended' ||
+          rawStatus == 'finished' ||
+          rawStatus == 'ended';
+
+      if (hasMovedPastWaiting && !_navigatedToQuiz) {
+        _navigatedToQuiz = true;
+        _hasObservedCountdownForThisVisit = true;
+        await _saveQuizScreenPage();
+        if (!mounted) return;
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) => QuizScreen(quizCode: widget.quizCode),
+          ),
+          (route) => route.isFirst,
+        );
+        return;
+      }
+
+      // If a ready check started while offline, surface it right away.
+      final bool readyCheckActive = data['readyCheckActive'] == true;
+      final String readyCheckId =
+          (data['readyCheckId'] ?? '').toString().trim();
+      if (!isTieBreakerActive &&
+          readyCheckActive &&
+          readyCheckId.isNotEmpty &&
+          _lastReadyCheckShown != readyCheckId &&
+          !_readyDialogBusy) {
+        _showReadyCheckDialog(readyCheckId);
+      }
+
+      setState(() {});
+    } catch (e) {
+      debugPrint('WAITING ROOM RECONNECT SYNC ERROR: $e');
+    }
+  }
+
   @override
   void dispose() {
+    NetworkConnectionService.instance.removeReconnectListener(
+      _handleNetworkReconnected,
+    );
     PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
     _joinConfirmationTimer?.cancel();
     _participantRemovalSubscription?.cancel();

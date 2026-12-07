@@ -131,7 +131,7 @@ class _QuizMasterProfilePanelState extends State<QuizMasterProfilePanel> {
 
     navigator.pushAndRemoveUntil(
       PageRouteBuilder<void>(
-        pageBuilder: (_, _, _) => const LoginScreen(clearCredentials: true),
+        pageBuilder: (_, _, _) => const LoginScreen(fromLogout: true),
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
       ),
@@ -139,8 +139,8 @@ class _QuizMasterProfilePanelState extends State<QuizMasterProfilePanel> {
     );
 
     try {
+      await AuthNavPersistence.clearSession();
       await QuizMasterNavPersistence.clearAll();
-      await LoginScreen.clearSavedCredentials();
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
   }

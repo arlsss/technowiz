@@ -457,7 +457,7 @@ class AdminTopBar extends StatelessWidget {
 
           navigator.pushAndRemoveUntil(
             PageRouteBuilder(
-              pageBuilder: (_, _, _) => const LoginScreen(clearCredentials: true),
+              pageBuilder: (_, _, _) => const LoginScreen(fromLogout: true),
               transitionDuration: Duration.zero,
               reverseTransitionDuration: Duration.zero,
             ),
@@ -465,8 +465,8 @@ class AdminTopBar extends StatelessWidget {
           );
 
           try {
+            await AuthNavPersistence.clearSession();
             await AdminNavPersistence.clear();
-            await LoginScreen.clearSavedCredentials();
             await FirebaseAuth.instance.signOut();
           } catch (_) {}
         }

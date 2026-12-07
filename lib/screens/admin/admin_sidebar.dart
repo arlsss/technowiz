@@ -379,7 +379,7 @@ Future<void> _performLogout(BuildContext context) async {
   // 3. Immediately route to LoginScreen with zero transition delay
   navigator.pushAndRemoveUntil<void>(
     PageRouteBuilder<void>(
-      pageBuilder: (_, _, _) => const LoginScreen(clearCredentials: true),
+      pageBuilder: (_, _, _) => const LoginScreen(fromLogout: true),
       transitionDuration: Duration.zero,
       reverseTransitionDuration: Duration.zero,
     ),
@@ -390,7 +390,6 @@ Future<void> _performLogout(BuildContext context) async {
   try {
     await AuthNavPersistence.clearSession();
     await AdminNavPersistence.clear();
-    await LoginScreen.clearSavedCredentials();
     await FirebaseAuth.instance.signOut();
   } catch (e) {
     debugPrint('Logout cleanup error: $e');

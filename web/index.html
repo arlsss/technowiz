@@ -450,6 +450,56 @@
             });
         }
       };
+
+      // Lightweight zero-CORS internet reachability bridge for global
+      // Unstable Network / Stable Network detection across all roles.
+      window.technowizNetwork = {
+        isOnline: function () {
+          try {
+            return navigator.onLine !== false;
+          } catch (_) {
+            return true;
+          }
+        },
+        probe: function (timeoutMs) {
+          if (navigator.onLine === false) {
+            return Promise.resolve(false);
+          }
+          var ms = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 3500;
+          var urls = [
+            'https://www.gstatic.com/generate_204?tw_t=' + Date.now(),
+            'https://firestore.googleapis.com/?tw_t=' + Date.now()
+          ];
+
+          function tryUrl(index) {
+            if (index >= urls.length) {
+              return Promise.resolve(false);
+            }
+            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timerId = setTimeout(function () {
+              try {
+                if (controller) controller.abort();
+              } catch (_) {}
+            }, ms);
+            return fetch(urls[index], {
+              method: 'GET',
+              mode: 'no-cors',
+              cache: 'no-store',
+              signal: controller ? controller.signal : undefined
+            })
+              .then(function () {
+                clearTimeout(timerId);
+                return true;
+              })
+              .catch(function () {
+                clearTimeout(timerId);
+                return tryUrl(index + 1);
+              });
+          }
+
+          return tryUrl(0);
+        }
+      };
     })();
   </script>
 </head>

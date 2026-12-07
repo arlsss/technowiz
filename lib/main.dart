@@ -6,7 +6,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'firebase_options.dart';
 import 'splash_screen.dart';
+import 'services/network_connection_service.dart';
 import 'services/user_presence_service.dart';
+import 'widgets/network_status_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +26,9 @@ Future<void> main() async {
 
   // Initialize presence tracking for online/offline status
   UserPresenceService.instance.init();
+
+  // Initialize global network connectivity monitor (Unstable / Stable Network)
+  NetworkConnectionService.instance.init();
 
   // Configure web persistence before creating the app's auth listener.
   if (kIsWeb) {
@@ -76,6 +81,11 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'TechNoWiz',
       theme: _appTheme,
+      builder: (context, child) {
+        return NetworkStatusOverlay(
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const SplashScreen(),
     );
   }

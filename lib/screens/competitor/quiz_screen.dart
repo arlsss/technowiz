@@ -14,6 +14,7 @@ import 'contestant_overall_tally_screen.dart';
 import 'published_winners_dialog.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../services/network_connection_service.dart';
 import '../../services/server_clock_service.dart';
 import '../../services/tie_breaker_engine.dart';
 import '../../widgets/celebration_party_poppers.dart';
@@ -74,7 +75,12 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   }
 
   void _syncTimerFromEndsAt() {
-    if (!mounted || wasPaused || _hasExitedToDashboard) return;
+    if (!mounted ||
+        wasPaused ||
+        _hasExitedToDashboard ||
+        NetworkConnectionService.instance.isOffline) {
+      return;
+    }
     final int? endsAt = _questionEndsAtMs;
     if (endsAt == null) return;
     final int computed = ServerClockService.instance.computeRemainingSeconds(
@@ -105,6 +111,75 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ServerClockService.instance.sync().then((_) => _syncTimerFromEndsAt());
+    }
+  }
+
+  /// Called automatically when the user recovers from an Unstable Network state.
+  /// Re-syncs the authoritative server clock and pulls the freshest session and
+  /// decision docs straight from Cloud Firestore server so the contestant
+  /// immediately catches up to wherever the Quiz Master and other contestants
+  /// currently are (and locks any question whose timer expired while offline as
+  /// No Answer).
+  Future<void> _handleNetworkReconnected() async {
+    if (!mounted || _isExitingDueToDeletion) return;
+    try {
+      await ServerClockService.instance.sync(force: true);
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      final sessionSnap = await FirebaseFirestore.instance
+          .collection('quiz_sessions')
+          .doc(widget.quizCode)
+          .get(const GetOptions(source: Source.server));
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      if (!sessionSnap.exists || sessionSnap.data() == null) {
+        await _handleQuizDeletedByAdmin();
+        return;
+      }
+
+      final freshQuizData = sessionSnap.data()!;
+      _latestQuizData = freshQuizData;
+
+      if (!_hasLoadedSessionQuestions || _sortedSessionQuestions.isEmpty) {
+        _loadSessionQuestions();
+      }
+
+      // Also refresh this contestant's join_requests doc from server so any
+      // proceeding / eliminated / quizFinished decision made while offline
+      // takes effect immediately.
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        try {
+          final joinSnap = await _joinRequestRef(user.uid).get(
+            const GetOptions(source: Source.server),
+          );
+          if (!mounted) return;
+          final jData = joinSnap.data();
+          if (jData != null) {
+            if (jData['quizFinished'] == true ||
+                jData['quizEnded'] == true ||
+                jData['status'] == 'finished') {
+              _handleQuizFinishedAndExit();
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // Recompute remaining seconds against the fresh server deadline.
+      final int? freshEndsAt = ServerClockService.resolveAuthoritativeEndsAtMs(
+        freshQuizData,
+      );
+      if (freshEndsAt != null && freshEndsAt > 0) {
+        _questionEndsAtMs = freshEndsAt;
+      }
+
+      if (mounted) {
+        setState(() {});
+        _syncTimerFromEndsAt();
+      }
+    } catch (e) {
+      debugPrint('QUIZ SCREEN RECONNECT SYNC ERROR: ');
     }
   }
 
@@ -236,6 +311,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     PublishedWinnersTracker.registerActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.addObserver(this);
     ServerClockService.instance.addSyncListener(_syncTimerFromEndsAt);
+    NetworkConnectionService.instance.addReconnectListener(
+      _handleNetworkReconnected,
+    );
     ServerClockService.instance.sync().then((_) => _syncTimerFromEndsAt());
     _localLevelPoints.clear();
     _scoredQuestionKeys.clear();
@@ -2067,6 +2145,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         return;
       }
 
+      // Freeze local countdown ticks right where connection dropped; on
+      // reconnect, ServerClockService recalculates exact remaining seconds so
+      // any question whose timer elapsed while offline locks as No Answer.
+      if (NetworkConnectionService.instance.isOffline) {
+        return;
+      }
+
       final int targetEndsAt = _questionEndsAtMs ?? 0;
       final int computedLeft = ServerClockService.instance
           .computeRemainingSeconds(
@@ -2989,6 +3074,21 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   }) async {
     if (answered || submitting) {
       return;
+    }
+
+    // Never submit or queue an answer while offline.
+    if (NetworkConnectionService.instance.isOffline) {
+      return;
+    }
+
+    // If the authoritative server deadline has already passed (e.g., timer
+    // finished while the contestant was disconnected), enforce No Answer.
+    if (!timedOut &&
+        _questionEndsAtMs != null &&
+        _questionEndsAtMs! > 0 &&
+        ServerClockService.instance.nowMs > _questionEndsAtMs! + 400) {
+      timedOut = true;
+      answer = "";
     }
 
     if (timedOut &&
@@ -11303,28 +11403,44 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           // contestant has actually started, reveal the result immediately.
           // Never auto-timeout on a transition frame before the question's
           // synchronized timer has even started.
+          final bool serverDeadlineAlreadyExpired =
+              status == 'active' &&
+              !isManuallyPaused &&
+              !justResumed &&
+              !readyCheckActive &&
+              !countdownActive &&
+              rawQuestionEndsAtMs != null &&
+              rawQuestionEndsAtMs > 0 &&
+              sessionTimer <= 0;
+
           if (status == 'active' &&
               !isManuallyPaused &&
               !justResumed &&
               sessionTimer <= 0 &&
               !readyCheckActive &&
               !countdownActive &&
-              previousQuestion == currentQuestion &&
-              timerStartedForQuestion == currentQuestion) {
+              (serverDeadlineAlreadyExpired ||
+                  (previousQuestion == currentQuestion &&
+                      timerStartedForQuestion == currentQuestion))) {
             if (answered && !resultRevealed) {
               resultRevealed = true;
-            } else if (!answered && !submitting) {
+            } else if (!answered &&
+                !submitting &&
+                !NetworkConnectionService.instance.isOffline) {
+              final int expiredQuestionIdx = currentQuestion;
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted &&
                     !answered &&
                     !submitting &&
                     !wasPaused &&
-                    previousQuestion == currentQuestion &&
-                    timerStartedForQuestion == currentQuestion &&
+                    !NetworkConnectionService.instance.isOffline &&
                     _latestQuizData['status']?.toString().toLowerCase() ==
                         'active' &&
                     _latestQuizData['manuallyPaused'] != true) {
-                  saveAnswer(currentQuestion, "", timedOut: true);
+                  previousQuestion = expiredQuestionIdx;
+                  timerStartedForQuestion = expiredQuestionIdx;
+                  timeLeft = 0;
+                  saveAnswer(expiredQuestionIdx, "", timedOut: true);
                 }
               });
             }
@@ -11683,6 +11799,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           // the initial ready check is being closed. Once the ready check is
           // off, continue directly to the question UI instead of returning to
           // Waiting Room just because status/timer snapshots are not in sync.
+          if (serverDeadlineAlreadyExpired) {
+            _firstQuestionCountdownHandoff = false;
+            _countdownWasActive = false;
+          }
+
           if (_firstQuestionCountdownHandoff &&
               currentQuestion == 0 &&
               (readyCheckActive || status != "active" || sessionTimer <= 0)) {
@@ -14810,6 +14931,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     PublishedWinnersTracker.unregisterActiveQuizScreen(widget.quizCode);
     WidgetsBinding.instance.removeObserver(this);
     ServerClockService.instance.removeSyncListener(_syncTimerFromEndsAt);
+    NetworkConnectionService.instance.removeReconnectListener(
+      _handleNetworkReconnected,
+    );
     _scheduledRevealTimer?.cancel();
     timer?.cancel();
     _contestantDecisionSubscription?.cancel();

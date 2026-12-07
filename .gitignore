@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local demo recordings, manuscripts, and temporary demo assets
+demo_guide/
+assets/demo_backgrounds/
+*.mp4
+*.docx

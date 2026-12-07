@@ -491,7 +491,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
     navigator.pushAndRemoveUntil(
       PageRouteBuilder(
-        pageBuilder: (_, _, _) => const LoginScreen(clearCredentials: true),
+        pageBuilder: (_, _, _) => const LoginScreen(fromLogout: true),
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
       ),
@@ -502,7 +502,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
       await AuthNavPersistence.clearSession();
       await AdminNavPersistence.clear();
       await _clearLastAdminPage();
-      await LoginScreen.clearSavedCredentials();
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
   }

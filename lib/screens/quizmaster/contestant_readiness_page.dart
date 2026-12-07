@@ -5,6 +5,7 @@ import 'quizmaster_theme.dart';
 import 'quizmaster_dashboard.dart';
 import 'quiz_control_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../services/network_connection_service.dart';
 import '../../services/server_clock_service.dart';
 
 class ContestantReadinessPage extends StatefulWidget {
@@ -52,8 +53,60 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
   void initState() {
     super.initState();
     ServerClockService.instance.sync();
+    NetworkConnectionService.instance.addReconnectListener(
+      _handleNetworkReconnected,
+    );
     _saveCurrentPage();
     _listenForSessionDeletion();
+  }
+
+  Future<void> _handleNetworkReconnected() async {
+    if (!mounted || _isExitingDueToDeletion) return;
+    try {
+      await ServerClockService.instance.sync(force: true);
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      final snap = await FirebaseFirestore.instance
+          .collection('quiz_sessions')
+          .doc(widget.quizCode)
+          .get(const GetOptions(source: Source.server));
+      if (!mounted || _isExitingDueToDeletion) return;
+
+      final data = snap.data();
+      final isDeleted = !snap.exists ||
+          data?['deleted'] == true ||
+          data?['isDeleted'] == true ||
+          data?['status'] == 'deleted';
+      if (isDeleted) {
+        await _handleQuizDeletedByAdmin();
+        return;
+      }
+
+      final status = (data?['status'] ?? '').toString().trim().toLowerCase();
+      final bool alreadyInQuiz =
+          status == 'countdown' ||
+          status == 'active' ||
+          status == 'paused' ||
+          status == 'tie_breaker_active' ||
+          status == 'finished';
+      if (alreadyInQuiz && !_isStarting) {
+        _isStarting = true;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => QuizControlScreen(
+              quizCode: widget.quizCode,
+              startImmediately: false,
+              isTieBreaker: data?['tieBreakerActive'] == true,
+            ),
+          ),
+        );
+        return;
+      }
+
+      setState(() {});
+    } catch (e) {
+      debugPrint('READINESS PAGE RECONNECT SYNC ERROR: $e');
+    }
   }
 
   void _listenForSessionDeletion() {
@@ -124,6 +177,9 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
 
   @override
   void dispose() {
+    NetworkConnectionService.instance.removeReconnectListener(
+      _handleNetworkReconnected,
+    );
     _sessionDeletionSubscription?.cancel();
     super.dispose();
   }
