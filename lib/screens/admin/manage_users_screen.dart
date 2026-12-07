@@ -117,14 +117,16 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
     required String currentRole,
   }) async {
     final String? currentAdminUid = FirebaseAuth.instance.currentUser?.uid;
-    final String normalizedCurrent =
-        currentRole.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    final String normalizedCurrent = currentRole
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s_-]+'), '');
     String selectedRole = normalizedCurrent == 'admin'
         ? 'admin'
         : (normalizedCurrent == 'quizmaster' ||
-                normalizedCurrent.contains('quiz'))
-            ? 'quizmaster'
-            : 'contestant';
+              normalizedCurrent.contains('quiz'))
+        ? 'quizmaster'
+        : 'contestant';
 
     final String? chosen = await showDialog<String>(
       context: context,
@@ -250,14 +252,16 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                     roleOption(
                       value: 'quizmaster',
                       title: 'Quiz Master',
-                      subtitle: 'Can host live rounds, monitor readiness & tally',
+                      subtitle:
+                          'Can host live rounds, monitor readiness & tally',
                       icon: Icons.school_rounded,
                       color: primaryPurple,
                     ),
                     roleOption(
                       value: 'admin',
                       title: 'Admin',
-                      subtitle: 'Full system control, users, question bank & reports',
+                      subtitle:
+                          'Full system control, users, question bank & reports',
                       icon: Icons.admin_panel_settings_rounded,
                       color: blue,
                     ),
@@ -317,10 +321,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       final label = chosen == 'admin'
           ? 'Admin'
           : (chosen == 'quizmaster' ? 'Quiz Master' : 'Contestant');
-      AdminNotification.success(
-        context,
-        "$name role updated to $label.",
-      );
+      AdminNotification.success(context, "$name role updated to $label.");
     } catch (e) {
       if (!context.mounted) return;
       AdminNotification.error(context, "Failed to update role: $e");
@@ -402,8 +403,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
                 if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                 if (context.mounted) {
-                  final roleLabel =
-                      selectedStaffRole == 'admin' ? 'Admin' : 'Quiz Master';
+                  final roleLabel = selectedStaffRole == 'admin'
+                      ? 'Admin'
+                      : 'Quiz Master';
                   AdminNotification.success(
                     context,
                     "$roleLabel account created for $name.",
@@ -812,11 +814,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
             willBlock
                 ? "Are you sure you want to block $name? This $roleLabel will be logged out and cannot access TechNoWiz until unblocked."
                 : "Are you sure you want to unblock $name? This $roleLabel will be permitted to log in and use TechNoWiz again.",
-            style: const TextStyle(
-              color: textGrey,
-              fontSize: 13,
-              height: 1.5,
-            ),
+            style: const TextStyle(color: textGrey, fontSize: 13, height: 1.5),
           ),
           actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           actions: [
@@ -886,10 +884,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       decoration: BoxDecoration(
         color: const Color(0xFFFEF2F2),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: const Color(0xFFFCA5A5),
-          width: 1,
-        ),
+        border: Border.all(color: const Color(0xFFFCA5A5), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -938,9 +933,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
             decoration: BoxDecoration(
               color: effectiveColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: effectiveColor.withValues(alpha: 0.22),
-              ),
+              border: Border.all(color: effectiveColor.withValues(alpha: 0.22)),
             ),
             child: Icon(icon, color: effectiveColor, size: 20),
           ),
@@ -1075,15 +1068,17 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                 : initialData;
 
             final String name = (data['name'] ?? 'User').toString().trim();
-            final String email = (data['email'] ?? 'No email').toString().trim();
+            final String email = (data['email'] ?? 'No email')
+                .toString()
+                .trim();
             final String role = (data['role'] ?? 'User').toString().trim();
             final String rawRole = role.toLowerCase();
             final String accountType = getAccountType(data);
-            final bool isQuizMaster = accountType == 'QUIZ MASTER' ||
+            final bool isQuizMaster =
+                accountType == 'QUIZ MASTER' ||
                 rawRole == 'quizmaster' ||
                 rawRole.contains('quiz');
-            final bool isAdmin =
-                accountType == 'ADMIN' || rawRole == 'admin';
+            final bool isAdmin = accountType == 'ADMIN' || rawRole == 'admin';
             final bool isContestant = !isQuizMaster && !isAdmin;
 
             final String roleLabel = isQuizMaster
@@ -1093,14 +1088,14 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
             final String headerBadgeTitle = isQuizMaster
                 ? "QUIZ MASTER PROFILE DETAILS"
                 : (isAdmin
-                    ? "ADMIN PROFILE DETAILS"
-                    : "CONTESTANT PROFILE DETAILS");
+                      ? "ADMIN PROFILE DETAILS"
+                      : "CONTESTANT PROFILE DETAILS");
 
             final String sectionTitle = isQuizMaster
                 ? "Quiz Master Information"
                 : (isAdmin
-                    ? "Administrator Information"
-                    : "Contestant Information");
+                      ? "Administrator Information"
+                      : "Contestant Information");
 
             final bool isTeam = isContestant && accountType == 'TEAM';
             final String teamName = (data['teamName'] ?? '').toString().trim();
@@ -1111,22 +1106,23 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
               docUid: uid,
             );
 
-            final String schoolName = (data['schoolName'] ??
-                    data['address'] ??
-                    data['school'] ??
-                    '')
+            final String schoolName =
+                (data['schoolName'] ?? data['address'] ?? data['school'] ?? '')
+                    .toString()
+                    .trim();
+            final String educationLevel = (data['educationLevel'] ?? '')
                 .toString()
                 .trim();
-            final String educationLevel =
-                (data['educationLevel'] ?? '').toString().trim();
-            final String gradeLevel =
-                (data['gradeLevel'] ?? '').toString().trim();
-            final String contactNumber = (data['contactNumber'] ??
-                    data['phone'] ??
-                    data['contact'] ??
-                    '')
+            final String gradeLevel = (data['gradeLevel'] ?? '')
                 .toString()
                 .trim();
+            final String contactNumber =
+                (data['contactNumber'] ??
+                        data['phone'] ??
+                        data['contact'] ??
+                        '')
+                    .toString()
+                    .trim();
             final String createdAtStr = _formatDate(data['createdAt']);
 
             final Color roleColor = getRoleColor(role);
@@ -1192,10 +1188,12 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                       Container(
                                         padding: const EdgeInsets.all(6),
                                         decoration: BoxDecoration(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.2),
-                                          borderRadius:
-                                              BorderRadius.circular(10),
+                                          color: Colors.white.withValues(
+                                            alpha: 0.2,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
                                         ),
                                         child: const Icon(
                                           Icons.badge_outlined,
@@ -1222,8 +1220,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                     icon: Container(
                                       padding: const EdgeInsets.all(5),
                                       decoration: BoxDecoration(
-                                        color: Colors.white
-                                            .withValues(alpha: 0.2),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.2,
+                                        ),
                                         shape: BoxShape.circle,
                                       ),
                                       child: const Icon(
@@ -1362,7 +1361,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                   _profileInfoTile(
                                     icon: Icons.mail_outline_rounded,
                                     title: "Email Address",
-                                    value: email.isNotEmpty ? email : "No email",
+                                    value: email.isNotEmpty
+                                        ? email
+                                        : "No email",
                                     iconColor: blue,
                                   ),
 
@@ -1520,7 +1521,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   side: BorderSide(
-                                    color: primaryPurple.withValues(alpha: 0.45),
+                                    color: primaryPurple.withValues(
+                                      alpha: 0.45,
+                                    ),
                                   ),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 14,
@@ -1630,7 +1633,8 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
         .trim()
         .toLowerCase();
 
-    final isTeam = data['isTeam'] == true ||
+    final isTeam =
+        data['isTeam'] == true ||
         contestantType == 'team' ||
         (data['teamName'] != null &&
             data['teamName'].toString().trim().isNotEmpty);
@@ -1693,7 +1697,10 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
   // =========================================================
 
   Color getAccountTypeColor(String accountType) {
-    final cleanType = accountType.toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    final cleanType = accountType.toUpperCase().replaceAll(
+      RegExp(r'[\s_-]+'),
+      '',
+    );
     if (cleanType == 'ADMIN') {
       return blue;
     }
@@ -1716,7 +1723,10 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
   // =========================================================
 
   IconData getAccountTypeIcon(String accountType) {
-    final cleanType = accountType.toUpperCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    final cleanType = accountType.toUpperCase().replaceAll(
+      RegExp(r'[\s_-]+'),
+      '',
+    );
     if (cleanType == 'ADMIN') {
       return Icons.admin_panel_settings_outlined;
     }
@@ -1752,7 +1762,8 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       initial = name.trim()[0].toUpperCase();
     }
 
-    final bool hasValidPhoto = photoUrl != null &&
+    final bool hasValidPhoto =
+        photoUrl != null &&
         photoUrl.trim().isNotEmpty &&
         (photoUrl.startsWith('http://') || photoUrl.startsWith('https://'));
 
@@ -1952,11 +1963,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
               width: 1,
             ),
           ),
-          child: Icon(
-            icon,
-            color: color,
-            size: 18,
-          ),
+          child: Icon(icon, color: color, size: 18),
         ),
       ),
     );
@@ -2071,8 +2078,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                         style: TextStyle(
                           color: isSelected ? color : const Color(0xFF64748B),
                           fontSize: 11,
-                          fontWeight:
-                              isSelected ? FontWeight.w800 : FontWeight.w600,
+                          fontWeight: isSelected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
                           letterSpacing: 0.1,
                         ),
                       ),
@@ -2505,7 +2513,8 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                   ),
                 ],
               ),
-              if (isTeam) teamInfo(teamName: teamName, teamMembers: teamMembers),
+              if (isTeam)
+                teamInfo(teamName: teamName, teamMembers: teamMembers),
               const SizedBox(height: 12),
               Container(
                 height: 1,
@@ -2707,9 +2716,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
         return;
     }
 
-    Navigator.of(
-      context,
-    ).pushReplacement(adminPageRoute<void>(page));
+    Navigator.of(context).pushReplacement(adminPageRoute<void>(page));
   }
 
   void _showProfileMenu(BuildContext context) {
@@ -2744,455 +2751,544 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
       endDrawer: _buildNavigationDrawer(context),
       endDrawerEnableOpenDragGesture: true,
       body: AdminCircuitBackground(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final double width = constraints.maxWidth;
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final double width = constraints.maxWidth;
 
-              final bool isMobile = width < 900;
+            final bool isMobile = width < 900;
 
-              final double horizontalPadding = width < 360
-                  ? 8
-                  : width < 600
-                  ? 12
-                  : width < 900
-                  ? 16
-                  : width < 1200
-                  ? 22
-                  : 28;
+            final double horizontalPadding = width < 360
+                ? 8
+                : width < 600
+                ? 12
+                : width < 900
+                ? 16
+                : width < 1200
+                ? 22
+                : 28;
 
-              return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: _usersStream,
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _usersStream,
 
-                builder: (context, snapshot) {
-                  // =================================================
+              builder: (context, snapshot) {
+                // =================================================
 
-                  // LOADING
+                // LOADING
 
-                  // =================================================
+                // =================================================
 
-                  if (snapshot.connectionState == ConnectionState.waiting &&
-                      !snapshot.hasData) {
-                    return const Center(
-                      child: CircularProgressIndicator(
-                        color: primaryPurple,
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(
+                      color: primaryPurple,
 
-                        strokeWidth: 2.5,
-                      ),
-                    );
-                  }
-
-                  // =================================================
-
-                  // ERROR
-
-                  // =================================================
-
-                  if (snapshot.hasError) {
-                    return errorView(snapshot.error!);
-                  }
-
-                  final users = snapshot.data?.docs ?? [];
-
-                  // =================================================
-
-                  // EMPTY
-
-                  // =================================================
-
-                  if (users.isEmpty) {
-                    return emptyUsers();
-                  }
-
-                  // =================================================
-
-                  // USER COUNTS
-
-                  // =================================================
-
-                  int soloUsers = 0;
-
-                  int teamUsers = 0;
-
-                  int quizMasters = 0;
-
-                  int admins = 0;
-
-                  for (final user in users) {
-                    final data = user.data();
-
-                    final accountType = getAccountType(data);
-
-                    if (accountType == "SOLO") {
-                      soloUsers++;
-                    } else if (accountType == "TEAM") {
-                      teamUsers++;
-                    } else if (accountType == "QUIZ MASTER") {
-                      quizMasters++;
-                    } else if (accountType == "ADMIN") {
-                      admins++;
-                    }
-                  }
-
-                  final filteredUsers = users.where((user) {
-                    if (_selectedFilter == 'ALL') return true;
-                    final accType = getAccountType(user.data());
-                    return accType == _selectedFilter;
-                  }).toList();
-
-                  // =================================================
-
-                  // MAIN
-
-                  // =================================================
-
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      horizontalPadding,
-
-                      isMobile ? 10 : 14,
-
-                      horizontalPadding,
-
-                      30,
+                      strokeWidth: 2.5,
                     ),
+                  );
+                }
 
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1200),
+                // =================================================
 
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                // ERROR
 
-                          children: [
-                            // =================================================
+                // =================================================
 
-                            // STATISTICS
+                if (snapshot.hasError) {
+                  return errorView(snapshot.error!);
+                }
 
-                            // =================================================
-                            if (isMobile)
-                              Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      statCard(
-                                        icon: Icons.person_outline,
-                                        value: soloUsers,
-                                        label: "Solo",
-                                        color: green,
-                                        filterKey: "SOLO",
-                                        isSelected: _selectedFilter == "SOLO",
-                                        onTap: () => _toggleFilter("SOLO"),
-                                      ),
+                final users = snapshot.data?.docs ?? [];
 
-                                      const SizedBox(width: 9),
+                // =================================================
 
-                                      statCard(
-                                        icon: Icons.groups_outlined,
-                                        value: teamUsers,
-                                        label: "Teams",
-                                        color: const Color(0xFFE67E22),
-                                        filterKey: "TEAM",
-                                        isSelected: _selectedFilter == "TEAM",
-                                        onTap: () => _toggleFilter("TEAM"),
-                                      ),
-                                    ],
-                                  ),
+                // EMPTY
 
-                                  const SizedBox(height: 9),
+                // =================================================
 
-                                  Row(
-                                    children: [
-                                      statCard(
-                                        icon: Icons.school_outlined,
-                                        value: quizMasters,
-                                        label: "Quiz Masters",
-                                        color: primaryPurple,
-                                        filterKey: "QUIZ MASTER",
-                                        isSelected:
-                                            _selectedFilter == "QUIZ MASTER",
-                                        onTap: () =>
-                                            _toggleFilter("QUIZ MASTER"),
-                                      ),
+                if (users.isEmpty) {
+                  return emptyUsers();
+                }
 
-                                      const SizedBox(width: 9),
+                // =================================================
 
-                                      statCard(
-                                        icon:
-                                            Icons.admin_panel_settings_outlined,
-                                        value: admins,
-                                        label: "Admins",
-                                        color: blue,
-                                        filterKey: "ADMIN",
-                                        isSelected: _selectedFilter == "ADMIN",
-                                        onTap: () => _toggleFilter("ADMIN"),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              )
-                            else
-                              Row(
-                                children: [
-                                  statCard(
-                                    icon: Icons.person_outline,
-                                    value: soloUsers,
-                                    label: "Solo",
-                                    color: green,
-                                    filterKey: "SOLO",
-                                    isSelected: _selectedFilter == "SOLO",
-                                    onTap: () => _toggleFilter("SOLO"),
-                                  ),
+                // USER COUNTS
 
-                                  const SizedBox(width: 12),
+                // =================================================
 
-                                  statCard(
-                                    icon: Icons.groups_outlined,
-                                    value: teamUsers,
-                                    label: "Teams",
-                                    color: const Color(0xFFE67E22),
-                                    filterKey: "TEAM",
-                                    isSelected: _selectedFilter == "TEAM",
-                                    onTap: () => _toggleFilter("TEAM"),
-                                  ),
+                int soloUsers = 0;
 
-                                  const SizedBox(width: 12),
+                int teamUsers = 0;
 
-                                  statCard(
-                                    icon: Icons.school_outlined,
-                                    value: quizMasters,
-                                    label: "Quiz Masters",
-                                    color: primaryPurple,
-                                    filterKey: "QUIZ MASTER",
-                                    isSelected:
-                                        _selectedFilter == "QUIZ MASTER",
-                                    onTap: () =>
-                                        _toggleFilter("QUIZ MASTER"),
-                                  ),
+                int quizMasters = 0;
 
-                                  const SizedBox(width: 12),
+                int admins = 0;
 
-                                  statCard(
-                                    icon: Icons.admin_panel_settings_outlined,
-                                    value: admins,
-                                    label: "Admins",
-                                    color: blue,
-                                    filterKey: "ADMIN",
-                                    isSelected: _selectedFilter == "ADMIN",
-                                    onTap: () => _toggleFilter("ADMIN"),
-                                  ),
-                                ],
-                              ),
+                for (final user in users) {
+                  final data = user.data();
 
-                            const SizedBox(height: 18),
+                  final accountType = getAccountType(data);
 
-                            // =================================================
+                  if (accountType == "SOLO") {
+                    soloUsers++;
+                  } else if (accountType == "TEAM") {
+                    teamUsers++;
+                  } else if (accountType == "QUIZ MASTER") {
+                    quizMasters++;
+                  } else if (accountType == "ADMIN") {
+                    admins++;
+                  }
+                }
 
-                            // USERS CARD
+                final filteredUsers = users.where((user) {
+                  if (_selectedFilter == 'ALL') return true;
+                  final accType = getAccountType(user.data());
+                  return accType == _selectedFilter;
+                }).toList();
 
-                            // =================================================
-                            Container(
-                              width: double.infinity,
+                // =================================================
 
-                              decoration: BoxDecoration(
-                                color: Colors.white,
+                // MAIN
 
-                                borderRadius: BorderRadius.circular(16),
+                // =================================================
 
-                                border: Border.all(
-                                  color: AdminThemeColors.primary.withValues(
-                                    alpha: 0.12,
-                                  ),
-                                  width: 1,
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+
+                    isMobile ? 10 : 14,
+
+                    horizontalPadding,
+
+                    30,
+                  ),
+
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1200),
+
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+
+                        children: [
+                          // =================================================
+
+                          // STATISTICS
+
+                          // =================================================
+                          if (isMobile)
+                            Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    statCard(
+                                      icon: Icons.person_outline,
+                                      value: soloUsers,
+                                      label: "Solo",
+                                      color: green,
+                                      filterKey: "SOLO",
+                                      isSelected: _selectedFilter == "SOLO",
+                                      onTap: () => _toggleFilter("SOLO"),
+                                    ),
+
+                                    const SizedBox(width: 9),
+
+                                    statCard(
+                                      icon: Icons.groups_outlined,
+                                      value: teamUsers,
+                                      label: "Teams",
+                                      color: const Color(0xFFE67E22),
+                                      filterKey: "TEAM",
+                                      isSelected: _selectedFilter == "TEAM",
+                                      onTap: () => _toggleFilter("TEAM"),
+                                    ),
+                                  ],
                                 ),
 
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AdminThemeColors.primary.withValues(
-                                      alpha: 0.05,
+                                const SizedBox(height: 9),
+
+                                Row(
+                                  children: [
+                                    statCard(
+                                      icon: Icons.school_outlined,
+                                      value: quizMasters,
+                                      label: "Quiz Masters",
+                                      color: primaryPurple,
+                                      filterKey: "QUIZ MASTER",
+                                      isSelected:
+                                          _selectedFilter == "QUIZ MASTER",
+                                      onTap: () => _toggleFilter("QUIZ MASTER"),
                                     ),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
+
+                                    const SizedBox(width: 9),
+
+                                    statCard(
+                                      icon: Icons.admin_panel_settings_outlined,
+                                      value: admins,
+                                      label: "Admins",
+                                      color: blue,
+                                      filterKey: "ADMIN",
+                                      isSelected: _selectedFilter == "ADMIN",
+                                      onTap: () => _toggleFilter("ADMIN"),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            )
+                          else
+                            Row(
+                              children: [
+                                statCard(
+                                  icon: Icons.person_outline,
+                                  value: soloUsers,
+                                  label: "Solo",
+                                  color: green,
+                                  filterKey: "SOLO",
+                                  isSelected: _selectedFilter == "SOLO",
+                                  onTap: () => _toggleFilter("SOLO"),
+                                ),
+
+                                const SizedBox(width: 12),
+
+                                statCard(
+                                  icon: Icons.groups_outlined,
+                                  value: teamUsers,
+                                  label: "Teams",
+                                  color: const Color(0xFFE67E22),
+                                  filterKey: "TEAM",
+                                  isSelected: _selectedFilter == "TEAM",
+                                  onTap: () => _toggleFilter("TEAM"),
+                                ),
+
+                                const SizedBox(width: 12),
+
+                                statCard(
+                                  icon: Icons.school_outlined,
+                                  value: quizMasters,
+                                  label: "Quiz Masters",
+                                  color: primaryPurple,
+                                  filterKey: "QUIZ MASTER",
+                                  isSelected: _selectedFilter == "QUIZ MASTER",
+                                  onTap: () => _toggleFilter("QUIZ MASTER"),
+                                ),
+
+                                const SizedBox(width: 12),
+
+                                statCard(
+                                  icon: Icons.admin_panel_settings_outlined,
+                                  value: admins,
+                                  label: "Admins",
+                                  color: blue,
+                                  filterKey: "ADMIN",
+                                  isSelected: _selectedFilter == "ADMIN",
+                                  onTap: () => _toggleFilter("ADMIN"),
+                                ),
+                              ],
+                            ),
+
+                          const SizedBox(height: 18),
+
+                          // =================================================
+
+                          // USERS CARD
+
+                          // =================================================
+                          Container(
+                            width: double.infinity,
+
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+
+                              borderRadius: BorderRadius.circular(16),
+
+                              border: Border.all(
+                                color: AdminThemeColors.primary.withValues(
+                                  alpha: 0.12,
+                                ),
+                                width: 1,
                               ),
 
-                              child: Column(
-                                children: [
-                                  // USERS HEADER
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      17,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AdminThemeColors.primary.withValues(
+                                    alpha: 0.05,
+                                  ),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
 
-                                      15,
+                            child: Column(
+                              children: [
+                                // USERS HEADER
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    17,
 
-                                      17,
+                                    15,
 
-                                      13,
-                                    ),
+                                    17,
 
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 4,
+                                    13,
+                                  ),
 
-                                          height: 23,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 4,
 
-                                          decoration: BoxDecoration(
-                                            color: primaryPurple,
+                                        height: 23,
 
+                                        decoration: BoxDecoration(
+                                          color: primaryPurple,
+
+                                          borderRadius: BorderRadius.circular(
+                                            5,
+                                          ),
+                                        ),
+                                      ),
+
+                                      const SizedBox(width: 9),
+
+                                      const Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+
+                                          children: [
+                                            Text(
+                                              "Users",
+
+                                              style: TextStyle(
+                                                color: textDark,
+
+                                                fontSize: 16,
+
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+
+                                            SizedBox(height: 2),
+
+                                            Text(
+                                              "Manage registered users and account types",
+
+                                              style: TextStyle(
+                                                color: textGrey,
+
+                                                fontSize: 10,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+
+                                      ElevatedButton.icon(
+                                        onPressed: () =>
+                                            _showProvisionStaffDialog(context),
+                                        icon: const Icon(
+                                          Icons.person_add_alt_1_rounded,
+                                          size: 15,
+                                        ),
+                                        label: const Text(
+                                          "Add Staff",
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: primaryPurple,
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          shape: RoundedRectangleBorder(
                                             borderRadius: BorderRadius.circular(
-                                              5,
+                                              10,
                                             ),
                                           ),
                                         ),
+                                      ),
+                                      const SizedBox(width: 8),
 
-                                        const SizedBox(width: 9),
-
-                                        const Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-
-                                            children: [
-                                              Text(
-                                                "Users",
-
-                                                style: TextStyle(
-                                                  color: textDark,
-
-                                                  fontSize: 16,
-
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-
-                                              SizedBox(height: 2),
-
-                                              Text(
-                                                "Manage registered users and account types",
-
-                                                style: TextStyle(
-                                                  color: textGrey,
-
-                                                  fontSize: 10,
-                                                ),
-                                              ),
-                                            ],
+                                      if (_selectedFilter != 'ALL') ...[
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            20,
                                           ),
-                                        ),
-
-                                        ElevatedButton.icon(
-                                          onPressed: () =>
-                                              _showProvisionStaffDialog(
-                                                context,
-                                              ),
-                                          icon: const Icon(
-                                            Icons.person_add_alt_1_rounded,
-                                            size: 15,
+                                          onTap: () => setState(
+                                            () => _selectedFilter = 'ALL',
                                           ),
-                                          label: const Text(
-                                            "Add Staff",
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: primaryPurple,
-                                            foregroundColor: Colors.white,
-                                            elevation: 0,
+                                          child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 8,
+                                              horizontal: 9,
+                                              vertical: 5,
                                             ),
-                                            shape: RoundedRectangleBorder(
+                                            decoration: BoxDecoration(
+                                              color: primaryPurple.withValues(
+                                                alpha: 0.1,
+                                              ),
                                               borderRadius:
-                                                  BorderRadius.circular(10),
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: primaryPurple.withValues(
+                                                  alpha: 0.4,
+                                                ),
+                                                width: 1,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  "Filter: $_selectedFilter",
+                                                  style: const TextStyle(
+                                                    color: primaryPurple,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                const Icon(
+                                                  Icons.close_rounded,
+                                                  size: 13,
+                                                  color: primaryPurple,
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 8),
+                                      ],
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
 
-                                        if (_selectedFilter != 'ALL') ...[
-                                          InkWell(
-                                            borderRadius:
-                                                BorderRadius.circular(20),
-                                            onTap: () => setState(
-                                                () => _selectedFilter = 'ALL'),
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 9,
-                                                vertical: 5,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: primaryPurple.withValues(
-                                                    alpha: 0.1),
-                                                borderRadius:
-                                                    BorderRadius.circular(20),
-                                                border: Border.all(
-                                                  color: primaryPurple
-                                                      .withValues(alpha: 0.4),
-                                                  width: 1,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Text(
-                                                    "Filter: $_selectedFilter",
-                                                    style: const TextStyle(
-                                                      color: primaryPurple,
-                                                      fontSize: 10,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  const Icon(
-                                                    Icons.close_rounded,
-                                                    size: 13,
-                                                    color: primaryPurple,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                        ],
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
+                                          vertical: 6,
+                                        ),
 
-                                            vertical: 6,
+                                        decoration: BoxDecoration(
+                                          color: lightPurple,
+
+                                          borderRadius: BorderRadius.circular(
+                                            20,
                                           ),
 
-                                          decoration: BoxDecoration(
-                                            color: lightPurple,
-
-                                            borderRadius: BorderRadius.circular(
-                                              20,
+                                          border: Border.all(
+                                            color: primaryPurple.withValues(
+                                              alpha: 0.22,
                                             ),
-
-                                            border: Border.all(
-                                              color: primaryPurple.withValues(
-                                                alpha: 0.22,
-                                              ),
-                                              width: 1,
-                                            ),
+                                            width: 1,
                                           ),
+                                        ),
+
+                                        child: Text(
+                                          _selectedFilter == 'ALL'
+                                              ? "${users.length} Users"
+                                              : "${filteredUsers.length} of ${users.length} Users",
+
+                                          style: const TextStyle(
+                                            color: primaryPurple,
+
+                                            fontSize: 10.5,
+
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                                // =================================================
+
+                                // DESKTOP TABLE HEADER
+
+                                // =================================================
+                                if (!isMobile)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+
+                                      vertical: 10,
+                                    ),
+
+                                    color: const Color(0xFFF8F9FC),
+
+                                    child: const Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 4,
 
                                           child: Text(
-                                            _selectedFilter == 'ALL'
-                                                ? "${users.length} Users"
-                                                : "${filteredUsers.length} of ${users.length} Users",
+                                            "USER / TEAM",
 
-                                            style: const TextStyle(
-                                              color: primaryPurple,
+                                            style: TextStyle(
+                                              color: textGrey,
 
-                                              fontSize: 10.5,
+                                              fontSize: 9,
 
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.bold,
+
+                                              letterSpacing: .7,
+                                            ),
+                                          ),
+                                        ),
+
+                                        Expanded(
+                                          flex: 2,
+
+                                          child: Text(
+                                            "ACCOUNT TYPE",
+
+                                            style: TextStyle(
+                                              color: textGrey,
+
+                                              fontSize: 9,
+
+                                              fontWeight: FontWeight.bold,
+
+                                              letterSpacing: .7,
+                                            ),
+                                          ),
+                                        ),
+
+                                        Expanded(
+                                          flex: 2,
+
+                                          child: Text(
+                                            "STATUS",
+
+                                            style: TextStyle(
+                                              color: textGrey,
+
+                                              fontSize: 9,
+
+                                              fontWeight: FontWeight.bold,
+
+                                              letterSpacing: .7,
+                                            ),
+                                          ),
+                                        ),
+
+                                        Expanded(
+                                          flex: 2,
+
+                                          child: Text(
+                                            "JOINED",
+
+                                            style: TextStyle(
+                                              color: textGrey,
+
+                                              fontSize: 9,
+
+                                              fontWeight: FontWeight.bold,
+
+                                              letterSpacing: .7,
                                             ),
                                           ),
                                         ),
@@ -3200,220 +3296,60 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                     ),
                                   ),
 
-                                  // =================================================
-
-                                  // DESKTOP TABLE HEADER
-
-                                  // =================================================
-                                  if (!isMobile)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 18,
-
-                                        vertical: 10,
-                                      ),
-
-                                      color: const Color(0xFFF8F9FC),
-
-                                      child: const Row(
+                                // =================================================
+                                // FILTERED EMPTY STATE
+                                // =================================================
+                                if (filteredUsers.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 36,
+                                      horizontal: 20,
+                                    ),
+                                    child: Center(
+                                      child: Column(
                                         children: [
-                                          Expanded(
-                                            flex: 4,
-
-                                            child: Text(
-                                              "USER / TEAM",
-
-                                              style: TextStyle(
-                                                color: textGrey,
-
-                                                fontSize: 9,
-
-                                                fontWeight: FontWeight.bold,
-
-                                                letterSpacing: .7,
-                                              ),
+                                          Icon(
+                                            Icons.filter_list_off_rounded,
+                                            size: 42,
+                                            color: textGrey.withValues(
+                                              alpha: 0.45,
                                             ),
                                           ),
-
-                                          Expanded(
-                                            flex: 2,
-
-                                            child: Text(
-                                              "ACCOUNT TYPE",
-
-                                              style: TextStyle(
-                                                color: textGrey,
-
-                                                fontSize: 9,
-
-                                                fontWeight: FontWeight.bold,
-
-                                                letterSpacing: .7,
-                                              ),
+                                          const SizedBox(height: 10),
+                                          Text(
+                                            "No $_selectedFilter users found",
+                                            style: const TextStyle(
+                                              color: textDark,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
-
-                                          Expanded(
-                                            flex: 2,
-
-                                            child: Text(
-                                              "STATUS",
-
-                                              style: TextStyle(
-                                                color: textGrey,
-
-                                                fontSize: 9,
-
-                                                fontWeight: FontWeight.bold,
-
-                                                letterSpacing: .7,
-                                              ),
+                                          const SizedBox(height: 6),
+                                          TextButton.icon(
+                                            onPressed: () => setState(
+                                              () => _selectedFilter = 'ALL',
                                             ),
-                                          ),
-
-                                          Expanded(
-                                            flex: 2,
-
-                                            child: Text(
-                                              "JOINED",
-
-                                              style: TextStyle(
-                                                color: textGrey,
-
-                                                fontSize: 9,
-
-                                                fontWeight: FontWeight.bold,
-
-                                                letterSpacing: .7,
-                                              ),
+                                            icon: const Icon(
+                                              Icons.refresh_rounded,
+                                              size: 15,
+                                            ),
+                                            label: const Text("Show All Users"),
+                                            style: TextButton.styleFrom(
+                                              foregroundColor: primaryPurple,
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
+                                  )
+                                // =================================================
+                                // MOBILE USERS
+                                // =================================================
+                                else if (isMobile)
+                                  Padding(
+                                    padding: const EdgeInsets.all(12),
 
-                                  // =================================================
-                                  // FILTERED EMPTY STATE
-                                  // =================================================
-                                  if (filteredUsers.isEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 36,
-                                        horizontal: 20,
-                                      ),
-                                      child: Center(
-                                        child: Column(
-                                          children: [
-                                            Icon(
-                                              Icons.filter_list_off_rounded,
-                                              size: 42,
-                                              color: textGrey.withValues(
-                                                alpha: 0.45,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 10),
-                                            Text(
-                                              "No $_selectedFilter users found",
-                                              style: const TextStyle(
-                                                color: textDark,
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            TextButton.icon(
-                                              onPressed: () => setState(
-                                                () => _selectedFilter = 'ALL',
-                                              ),
-                                              icon: const Icon(
-                                                Icons.refresh_rounded,
-                                                size: 15,
-                                              ),
-                                              label: const Text(
-                                                "Show All Users",
-                                              ),
-                                              style: TextButton.styleFrom(
-                                                foregroundColor: primaryPurple,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    )
-                                  // =================================================
-                                  // MOBILE USERS
-                                  // =================================================
-                                  else if (isMobile)
-                                    Padding(
-                                      padding: const EdgeInsets.all(12),
-
-                                      child: Column(
-                                        children: filteredUsers.map((user) {
-                                          final data = user.data();
-
-                                          final name =
-                                              (data['name'] ?? 'No Name')
-                                                  .toString();
-
-                                          final email =
-                                              (data['email'] ?? 'No Email')
-                                                  .toString();
-
-                                          final role =
-                                              (data['role'] ?? 'No Role')
-                                                  .toString();
-
-                                          final accountType = getAccountType(
-                                            data,
-                                          );
-
-                                          final isOnline =
-                                              UserPresenceService.isUserActive(
-                                            data,
-                                            docUid: user.id,
-                                          );
-
-                                          final teamName =
-                                              (data['teamName'] ?? '')
-                                                  .toString();
-
-                                          final teamMembers = getTeamMembers(
-                                            data,
-                                          );
-
-                                          final isBlocked = isUserBlocked(data);
-
-                                          return mobileUserCard(
-                                            context: context,
-
-                                            uid: user.id,
-
-                                            name: name,
-
-                                            email: email,
-
-                                            role: role,
-
-                                            accountType: accountType,
-
-                                            isOnline: isOnline,
-
-                                            teamName: teamName,
-
-                                            teamMembers: teamMembers,
-
-                                            isBlocked: isBlocked,
-
-                                            rawData: data,
-                                          );
-                                        }).toList(),
-                                      ),
-                                    )
-                                  // =================================================
-                                  // DESKTOP USERS
-                                  // =================================================
-                                  else
-                                    Column(
+                                    child: Column(
                                       children: filteredUsers.map((user) {
                                         final data = user.data();
 
@@ -3433,9 +3369,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
                                         final isOnline =
                                             UserPresenceService.isUserActive(
-                                          data,
-                                          docUid: user.id,
-                                        );
+                                              data,
+                                              docUid: user.id,
+                                            );
 
                                         final teamName =
                                             (data['teamName'] ?? '').toString();
@@ -3446,7 +3382,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
                                         final isBlocked = isUserBlocked(data);
 
-                                        return desktopUserRow(
+                                        return mobileUserCard(
                                           context: context,
 
                                           uid: user.id,
@@ -3471,82 +3407,141 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                         );
                                       }).toList(),
                                     ),
+                                  )
+                                // =================================================
+                                // DESKTOP USERS
+                                // =================================================
+                                else
+                                  Column(
+                                    children: filteredUsers.map((user) {
+                                      final data = user.data();
 
-                                  // =================================================
+                                      final name = (data['name'] ?? 'No Name')
+                                          .toString();
 
-                                  // FOOTER
+                                      final email =
+                                          (data['email'] ?? 'No Email')
+                                              .toString();
 
-                                  // =================================================
-                                  Container(
-                                    width: double.infinity,
+                                      final role = (data['role'] ?? 'No Role')
+                                          .toString();
 
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 17,
+                                      final accountType = getAccountType(data);
 
-                                      vertical: 11,
+                                      final isOnline =
+                                          UserPresenceService.isUserActive(
+                                            data,
+                                            docUid: user.id,
+                                          );
+
+                                      final teamName = (data['teamName'] ?? '')
+                                          .toString();
+
+                                      final teamMembers = getTeamMembers(data);
+
+                                      final isBlocked = isUserBlocked(data);
+
+                                      return desktopUserRow(
+                                        context: context,
+
+                                        uid: user.id,
+
+                                        name: name,
+
+                                        email: email,
+
+                                        role: role,
+
+                                        accountType: accountType,
+
+                                        isOnline: isOnline,
+
+                                        teamName: teamName,
+
+                                        teamMembers: teamMembers,
+
+                                        isBlocked: isBlocked,
+
+                                        rawData: data,
+                                      );
+                                    }).toList(),
+                                  ),
+
+                                // =================================================
+
+                                // FOOTER
+
+                                // =================================================
+                                Container(
+                                  width: double.infinity,
+
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 17,
+
+                                    vertical: 11,
+                                  ),
+
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFAFBFE),
+
+                                    border: Border(
+                                      top: BorderSide(color: border),
                                     ),
+                                  ),
 
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFFFAFBFE),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _selectedFilter == 'ALL'
+                                              ? "Showing ${users.length} registered user${users.length == 1 ? '' : 's'}"
+                                              : "Showing ${filteredUsers.length} of ${users.length} registered user${users.length == 1 ? '' : 's'} ($_selectedFilter)",
 
-                                      border: Border(
-                                        top: BorderSide(color: border),
-                                      ),
-                                    ),
-
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            _selectedFilter == 'ALL'
-                                                ? "Showing ${users.length} registered user${users.length == 1 ? '' : 's'}"
-                                                : "Showing ${filteredUsers.length} of ${users.length} registered user${users.length == 1 ? '' : 's'} ($_selectedFilter)",
-
-                                            style: const TextStyle(
-                                              color: textGrey,
-
-                                              fontSize: 10,
-                                            ),
-                                          ),
-                                        ),
-
-                                        const Text(
-                                          "TechNoWiz",
-
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             color: textGrey,
 
                                             fontSize: 10,
-
-                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+
+                                      const Text(
+                                        "TechNoWiz",
+
+                                        style: TextStyle(
+                                          color: textGrey,
+
+                                          fontSize: 10,
+
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
+                          ),
 
-                            const SizedBox(height: 18),
+                          const SizedBox(height: 18),
 
-                            const Center(
-                              child: Text(
-                                "TechNoWiz Quiz System",
+                          const Center(
+                            child: Text(
+                              "TechNoWiz Quiz System",
 
-                                style: TextStyle(color: textGrey, fontSize: 9),
-                              ),
+                              style: TextStyle(color: textGrey, fontSize: 9),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
-                  );
-                },
-              );
-            },
-          ),
+                  ),
+                );
+              },
+            );
+          },
         ),
+      ),
     );
   }
 }
