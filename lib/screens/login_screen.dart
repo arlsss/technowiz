@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInput;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -450,6 +451,9 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         await LoginScreen.clearSavedCredentials();
       }
+      try {
+        TextInput.finishAutofillContext(shouldSave: rememberMe);
+      } catch (_) {}
 
       final String? name =
           userData["name"]?.toString() ??
@@ -518,9 +522,17 @@ class _LoginScreenState extends State<LoginScreen> {
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       String message = e.message ?? "Login Failed";
-      if (e.code == 'user-not-found' || e.code == 'invalid-credential') {
+      if (e.code == 'user-not-found' ||
+          e.code == 'wrong-password' ||
+          e.code == 'invalid-credential') {
+        final String candidateEmail = emailController.text.trim().toLowerCase();
+        final bool handledGoogleOnly = await _checkAndPromptGoogleOnlyAccount(
+          candidateEmail,
+        );
+        if (!mounted || handledGoogleOnly) return;
         message = "Incorrect email/username or password.";
       }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
       );
@@ -535,6 +547,133 @@ class _LoginScreenState extends State<LoginScreen> {
           isLoading = false;
         });
       }
+    }
+  }
+
+  /// Checks whether a failed email/password login belongs to an existing
+  /// Google-registered account that does not yet have a TechNoWiz password
+  /// linked, and offers one-tap "Continue with Google" (which lets them link a
+  /// password immediately) or "Send Password Setup Email".
+  Future<bool> _checkAndPromptGoogleOnlyAccount(String candidateEmail) async {
+    if (candidateEmail.isEmpty || !candidateEmail.contains('@')) return false;
+    try {
+      QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore
+          .instance
+          .collection('users')
+          .where('email', isEqualTo: candidateEmail)
+          .limit(1)
+          .get();
+
+      if (snap.docs.isEmpty) {
+        snap = await FirebaseFirestore.instance
+            .collection('users')
+            .where('email', isEqualTo: emailController.text.trim())
+            .limit(1)
+            .get();
+      }
+
+      if (snap.docs.isEmpty) return false;
+      final data = snap.docs.first.data();
+      final bool hasPassword = data['hasPassword'] == true;
+      final String authProvider =
+          (data['authProvider'] ?? '').toString().trim().toLowerCase();
+      final String photoUrl = (data['photoUrl'] ?? '').toString().trim();
+      final bool looksGoogleOnly =
+          !hasPassword &&
+          (authProvider == 'google' ||
+              photoUrl.contains('googleusercontent.com'));
+
+      if (!looksGoogleOnly || !mounted) return false;
+
+      final String resolvedEmail =
+          (data['email']?.toString().trim().isNotEmpty == true)
+          ? data['email'].toString().trim()
+          : candidateEmail;
+
+      final String? action = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Google Account Detected',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            '$resolvedEmail was registered using Continue with Google and does not have a TechNoWiz password set yet.\n\n'
+            'Note: For security, Google does not share your Gmail password with third-party apps. '
+            'Sign in with Google once to set a TechNoWiz password, or send a password setup link to your Gmail so you can log in with Email & Password anytime.',
+            style: const TextStyle(fontSize: 13.5, height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('reset'),
+              child: const Text(
+                'Set Password via Email',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => Navigator.of(ctx).pop('google'),
+              child: const Text(
+                'Continue with Google',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return true;
+
+      if (action == 'google') {
+        unawaited(signInWithGoogle());
+      } else if (action == 'reset') {
+        try {
+          await FirebaseAuth.instance.sendPasswordResetEmail(
+            email: resolvedEmail,
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Password setup link sent to $resolvedEmail. Check your Gmail inbox (or Spam) to set your TechNoWiz password.',
+                ),
+                backgroundColor: const Color(0xFF16A34A),
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          }
+        } catch (err) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Could not send password setup email: $err'),
+                backgroundColor: Colors.redAccent,
+              ),
+            );
+          }
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -633,6 +772,40 @@ class _LoginScreenState extends State<LoginScreen> {
 
         final String chosenRole =
             roleSelection["role"]?.toString() ?? "Contestant";
+        final String chosenPassword =
+            roleSelection["password"]?.toString().trim() ?? "";
+
+        bool passwordLinked = googleUser.providerData.any(
+          (p) => p.providerId == 'password',
+        );
+        if (chosenPassword.length >= 6 &&
+            email.isNotEmpty &&
+            !passwordLinked) {
+          try {
+            final emailCred = EmailAuthProvider.credential(
+              email: email,
+              password: chosenPassword,
+            );
+            await googleUser.linkWithCredential(emailCred);
+            passwordLinked = true;
+          } on FirebaseAuthException catch (linkErr) {
+            if (linkErr.code == 'provider-already-linked' ||
+                linkErr.code == 'credential-already-in-use') {
+              passwordLinked = true;
+            } else {
+              debugPrint(
+                'GOOGLE PASSWORD LINK WARNING: ${linkErr.code} - ${linkErr.message}',
+              );
+            }
+          } catch (linkErr) {
+            debugPrint('GOOGLE PASSWORD LINK WARNING: $linkErr');
+          }
+        }
+
+        if (passwordLinked && chosenPassword.length >= 6 && email.isNotEmpty) {
+          await saveLoginCredentials(email: email, password: chosenPassword);
+        }
+
         final String displayName =
             (googleUser.displayName != null &&
                 googleUser.displayName!.trim().isNotEmpty)
@@ -646,6 +819,8 @@ class _LoginScreenState extends State<LoginScreen> {
           "displayName": displayName,
           "email": email,
           "role": chosenRole,
+          "authProvider": "google",
+          "hasPassword": passwordLinked,
           "photoUrl": googleUser.photoURL ?? "",
           "score": 0,
           "status": "Online",
@@ -746,9 +921,57 @@ class _LoginScreenState extends State<LoginScreen> {
         role = userData["role"]?.toString() ?? "Contestant";
 
         // Update online status, loginCount, and photo if available
+        final bool alreadyHasPasswordProvider = googleUser.providerData.any(
+          (p) => p.providerId == 'password',
+        );
+        bool linkedPasswordNow = alreadyHasPasswordProvider;
+
+        // If an existing Google-registered user has not linked a TechNoWiz
+        // password yet, let them set one right away so Email + Password login
+        // works smoothly after logging out.
+        if (!alreadyHasPasswordProvider &&
+            email.isNotEmpty &&
+            userData["skippedPasswordSetup"] != true &&
+            mounted) {
+          final Map<String, dynamic>? pwdResult =
+              await showDialog<Map<String, dynamic>>(
+                context: context,
+                barrierDismissible: true,
+                builder: (_) => _LinkGooglePasswordDialog(email: email),
+              );
+          final String newPwd = pwdResult?["password"]?.toString().trim() ?? "";
+          if (newPwd.length >= 6) {
+            try {
+              final emailCred = EmailAuthProvider.credential(
+                email: email,
+                password: newPwd,
+              );
+              await googleUser.linkWithCredential(emailCred);
+              linkedPasswordNow = true;
+              await saveLoginCredentials(email: email, password: newPwd);
+            } on FirebaseAuthException catch (linkErr) {
+              if (linkErr.code == 'provider-already-linked') {
+                linkedPasswordNow = true;
+              } else {
+                debugPrint(
+                  'LINK EXISTING GOOGLE PASSWORD WARNING: ${linkErr.code}',
+                );
+              }
+            } catch (_) {}
+          } else if (pwdResult?["skip"] == true) {
+            try {
+              await FirebaseFirestore.instance
+                  .collection("users")
+                  .doc(uid)
+                  .update({"skippedPasswordSetup": true});
+            } catch (_) {}
+          }
+        }
+
         final dynamic existingLoginCount = userData["loginCount"];
         final Map<String, dynamic> updateData = {
           "status": "Online",
+          "hasPassword": linkedPasswordNow,
           "loginCount": existingLoginCount is num
               ? existingLoginCount.toInt() + 1
               : 2,
@@ -1455,39 +1678,50 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 const SizedBox(height: 20),
 
-                // 1. Email Address or Username Input
-                _buildLightInputField(
-                  controller: emailController,
-                  focusNode: emailFocusNode,
-                  hintText: "Email Address or Username",
-                  icon: Icons.person_rounded,
-                  keyboardType: TextInputType.emailAddress,
-                ),
+                // 1 & 2. Email Address or Username + Password Inputs (AutofillGroup)
+                AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildLightInputField(
+                        controller: emailController,
+                        focusNode: emailFocusNode,
+                        hintText: "Email Address or Username",
+                        icon: Icons.person_rounded,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [
+                          AutofillHints.email,
+                          AutofillHints.username,
+                        ],
+                      ),
 
-                const SizedBox(height: 14),
+                      const SizedBox(height: 14),
 
-                // 2. Password Input
-                _buildLightInputField(
-                  controller: passwordController,
-                  focusNode: passwordFocusNode,
-                  hintText: "Password",
-                  icon: Icons.lock_rounded,
-                  obscureText: obscurePassword,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      obscurePassword
-                          ? Icons.visibility_off_rounded
-                          : Icons.visibility_rounded,
-                      color: passwordFocusNode.hasFocus
-                          ? const Color(0xFF2563EB)
-                          : const Color(0xFF64748B),
-                      size: 20,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        obscurePassword = !obscurePassword;
-                      });
-                    },
+                      _buildLightInputField(
+                        controller: passwordController,
+                        focusNode: passwordFocusNode,
+                        hintText: "Password",
+                        icon: Icons.lock_rounded,
+                        obscureText: obscurePassword,
+                        autofillHints: const [AutofillHints.password],
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscurePassword
+                                ? Icons.visibility_off_rounded
+                                : Icons.visibility_rounded,
+                            color: passwordFocusNode.hasFocus
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF64748B),
+                            size: 20,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              obscurePassword = !obscurePassword;
+                            });
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
 
@@ -1721,6 +1955,7 @@ class _LoginScreenState extends State<LoginScreen> {
     bool obscureText = false,
     Widget? suffixIcon,
     TextInputType keyboardType = TextInputType.text,
+    Iterable<String>? autofillHints,
   }) {
     final bool isFocused = focusNode.hasFocus;
     final bool hasText = controller.text.isNotEmpty;
@@ -1767,6 +2002,7 @@ class _LoginScreenState extends State<LoginScreen> {
               focusNode: focusNode,
               obscureText: obscureText,
               keyboardType: keyboardType,
+              autofillHints: autofillHints,
               style: const TextStyle(
                 color: Color(0xFF0F172A),
                 fontSize: 14,
@@ -2210,11 +2446,18 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
     TextEditingController(),
     TextEditingController(),
   ];
+  final TextEditingController passwordController = TextEditingController();
+  final TextEditingController confirmPasswordController =
+      TextEditingController();
+  bool obscurePassword = true;
+  bool obscureConfirmPassword = true;
 
   @override
   void dispose() {
     teamNameController.dispose();
     teamSizeController.dispose();
+    passwordController.dispose();
+    confirmPasswordController.dispose();
     for (final c in memberNameControllers) {
       c.dispose();
     }
@@ -2234,6 +2477,29 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
   }
 
   void _confirm() {
+    final pwd = passwordController.text.trim();
+    final confirmPwd = confirmPasswordController.text.trim();
+    if (pwd.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Please set a TechNoWiz password (at least 6 characters) so you can also log in with Email & Password.",
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (pwd != confirmPwd) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Passwords do not match."),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
     if (selectedRole == "Contestant" && contestantType == "Team") {
       final tName = teamNameController.text.trim();
       final size = int.tryParse(teamSizeController.text.trim()) ?? 2;
@@ -2266,13 +2532,16 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
         "teamName": tName,
         "teamSize": size,
         "teamMembers": validMembers,
+        "password": pwd,
       });
       return;
     }
 
-    Navigator.of(
-      context,
-    ).pop({"role": selectedRole, "contestantType": contestantType});
+    Navigator.of(context).pop({
+      "role": selectedRole,
+      "contestantType": contestantType,
+      "password": pwd,
+    });
   }
 
   @override
@@ -2628,6 +2897,115 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
                 ],
               ],
 
+              const SizedBox(height: 16),
+              const Row(
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    color: Color(0xFF2563EB),
+                    size: 15,
+                  ),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      "SET TECHNOWIZ PASSWORD (FOR EMAIL LOGIN)",
+                      style: TextStyle(
+                        color: Color(0xFF1E3A8A),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                "Create a password so you can also sign in using your Gmail & Password after logging out.",
+                style: TextStyle(
+                  color: Color(0xFF64748B),
+                  fontSize: 11.5,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: passwordController,
+                obscureText: obscurePassword,
+                decoration: InputDecoration(
+                  hintText: "Password (min. 6 characters)",
+                  prefixIcon: const Icon(
+                    Icons.lock_rounded,
+                    color: Color(0xFF2563EB),
+                    size: 18,
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscurePassword
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 18,
+                      color: const Color(0xFF64748B),
+                    ),
+                    onPressed: () =>
+                        setState(() => obscurePassword = !obscurePassword),
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: confirmPasswordController,
+                obscureText: obscureConfirmPassword,
+                decoration: InputDecoration(
+                  hintText: "Confirm Password",
+                  prefixIcon: const Icon(
+                    Icons.verified_user_outlined,
+                    color: Color(0xFF2563EB),
+                    size: 18,
+                  ),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscureConfirmPassword
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 18,
+                      color: const Color(0xFF64748B),
+                    ),
+                    onPressed: () => setState(
+                      () => obscureConfirmPassword = !obscureConfirmPassword,
+                    ),
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFF8FAFC),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 20),
 
               // Action buttons
@@ -2827,6 +3205,177 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
           ],
         ),
       ),
+    );
+  }
+}
+
+// =========================================================
+// LINK PASSWORD DIALOG (For existing Google-only users)
+// =========================================================
+class _LinkGooglePasswordDialog extends StatefulWidget {
+  final String email;
+  const _LinkGooglePasswordDialog({required this.email});
+
+  @override
+  State<_LinkGooglePasswordDialog> createState() =>
+      _LinkGooglePasswordDialogState();
+}
+
+class _LinkGooglePasswordDialogState extends State<_LinkGooglePasswordDialog> {
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmController = TextEditingController();
+  bool _obscure1 = true;
+  bool _obscure2 = true;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final pwd = _passwordController.text.trim();
+    final confirm = _confirmController.text.trim();
+    if (pwd.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password must be at least 6 characters.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (pwd != confirm) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Passwords do not match.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).pop({'password': pwd});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      backgroundColor: Colors.white,
+      title: const Row(
+        children: [
+          Icon(Icons.lock_reset_rounded, color: Color(0xFF2563EB)),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Set TechNoWiz Password',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Link a password to ${widget.email} so next time you log out, you can sign in directly using your Gmail & Password.',
+              style: const TextStyle(
+                color: Color(0xFF475569),
+                fontSize: 13,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _passwordController,
+              obscureText: _obscure1,
+              decoration: InputDecoration(
+                hintText: 'Password (min. 6 characters)',
+                prefixIcon: const Icon(
+                  Icons.lock_rounded,
+                  color: Color(0xFF2563EB),
+                  size: 18,
+                ),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscure1
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_rounded,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() => _obscure1 = !_obscure1),
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _confirmController,
+              obscureText: _obscure2,
+              decoration: InputDecoration(
+                hintText: 'Confirm Password',
+                prefixIcon: const Icon(
+                  Icons.verified_user_outlined,
+                  color: Color(0xFF2563EB),
+                  size: 18,
+                ),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscure2
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_rounded,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() => _obscure2 = !_obscure2),
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop({'skip': true}),
+          child: const Text(
+            'Skip for now',
+            style: TextStyle(color: Color(0xFF64748B)),
+          ),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF2563EB),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: _save,
+          child: const Text(
+            'Save Password',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }
