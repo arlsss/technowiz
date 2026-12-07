@@ -134,7 +134,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted || isLoading) return;
 
-      if (role == 'admin') {
+      if (role == 'admin' || role == 'administrator') {
         UserPresenceService.instance.setOnline(user.uid);
         await AuthNavPersistence.saveSession(uid: user.uid, role: 'admin');
         if (!mounted) return;
@@ -421,16 +421,47 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final String uid = loggedInUser.uid;
-      final String email = loggedInUser.email ?? emailToUse;
+      final String email = (loggedInUser.email ?? emailToUse).trim();
 
-      final DocumentSnapshot<Map<String, dynamic>> userDoc =
+      DocumentSnapshot<Map<String, dynamic>>? resolvedUserDoc;
+      final DocumentSnapshot<Map<String, dynamic>> uidDoc =
           await FirebaseFirestore.instance.collection("users").doc(uid).get();
 
-      if (!userDoc.exists) {
-        throw Exception("User account information not found.");
+      if (uidDoc.exists && uidDoc.data() != null) {
+        resolvedUserDoc = uidDoc;
+      } else {
+        // Support Admin/QuizMaster accounts created manually in Firebase Console
+        // where Firestore's users doc was given an Auto-ID instead of the Auth UID.
+        final emailCandidates = <String>{
+          email,
+          email.toLowerCase(),
+          emailToUse.trim(),
+          emailToUse.trim().toLowerCase(),
+        }..removeWhere((e) => e.isEmpty);
+
+        for (final candidate in emailCandidates) {
+          final emailSnap = await FirebaseFirestore.instance
+              .collection("users")
+              .where("email", isEqualTo: candidate)
+              .limit(1)
+              .get();
+          if (emailSnap.docs.isNotEmpty) {
+            resolvedUserDoc = emailSnap.docs.first;
+            break;
+          }
+        }
       }
 
-      final Map<String, dynamic> userData = userDoc.data() ?? {};
+      if (resolvedUserDoc == null || !resolvedUserDoc.exists) {
+        await FirebaseAuth.instance.signOut();
+        throw Exception(
+          "No Firestore profile found in 'users' for $email (UID: $uid). "
+          "In Firebase Console > Firestore > users, add a document with Document ID '$uid' and field role = 'admin'.",
+        );
+      }
+
+      final String profileDocId = resolvedUserDoc.id;
+      final Map<String, dynamic> userData = resolvedUserDoc.data() ?? {};
       final bool isBlocked =
           userData["isBlocked"] == true ||
           (userData["status"]?.toString().trim().toLowerCase() == "blocked");
@@ -462,12 +493,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
       final dynamic existingLoginCount = userData["loginCount"];
       try {
-        await FirebaseFirestore.instance.collection("users").doc(uid).update({
-          "loginCount": existingLoginCount is num
-              ? existingLoginCount.toInt() + 1
-              : 2,
-          "lastLogin": FieldValue.serverTimestamp(),
-        });
+        await FirebaseFirestore.instance
+            .collection("users")
+            .doc(profileDocId)
+            .update({
+              "loginCount": existingLoginCount is num
+                  ? existingLoginCount.toInt() + 1
+                  : 2,
+              "lastLogin": FieldValue.serverTimestamp(),
+            });
       } catch (_) {}
 
       await setUserOnline(uid);
@@ -480,7 +514,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
 
-      if (normalizedRole == "admin") {
+      if (normalizedRole == "admin" || normalizedRole == "administrator") {
         await AuthNavPersistence.saveSession(uid: uid, role: 'admin');
         await AdminNavPersistence.savePage('dashboard');
         if (!mounted) return;

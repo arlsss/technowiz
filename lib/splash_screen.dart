@@ -258,7 +258,35 @@ class _SplashScreenState extends State<SplashScreen> {
           final String rawRole = data['role']?.toString().trim() ?? '';
           role = rawRole.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
         } else if (!doc.metadata.isFromCache) {
-          confirmedMissingDoc = true;
+          // Fallback: support Firebase-Console-created accounts whose Firestore
+          // users doc used an Auto-ID instead of the Auth UID.
+          bool foundByEmail = false;
+          final String userEmail = (user.email ?? '').trim();
+          if (userEmail.isNotEmpty) {
+            for (final candidate in <String>{userEmail, userEmail.toLowerCase()}) {
+              final emailSnap = await FirebaseFirestore.instance
+                  .collection('users')
+                  .where('email', isEqualTo: candidate)
+                  .limit(1)
+                  .get()
+                  .timeout(const Duration(seconds: 4));
+              if (emailSnap.docs.isNotEmpty) {
+                final data = emailSnap.docs.first.data();
+                final String status =
+                    (data['status'] ?? '').toString().trim().toLowerCase();
+                if (data['isBlocked'] == true || status == 'blocked') {
+                  isBlockedAccount = true;
+                }
+                final String rawRole = data['role']?.toString().trim() ?? '';
+                role = rawRole.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+                foundByEmail = true;
+                break;
+              }
+            }
+          }
+          if (!foundByEmail) {
+            confirmedMissingDoc = true;
+          }
         }
       } catch (e) {
         debugPrint('⚠️ SPLASH FIRESTORE ERROR (trying cache): $e');
@@ -295,7 +323,7 @@ class _SplashScreenState extends State<SplashScreen> {
         await AuthNavPersistence.clearSession();
         await FirebaseAuth.instance.signOut();
         navigateAction = _goToLogin;
-      } else if (role == 'admin') {
+      } else if (role == 'admin' || role == 'administrator') {
         UserPresenceService.instance.setOnline(user.uid);
         await AuthNavPersistence.saveSession(uid: user.uid, role: 'admin');
         navigateAction = _restoreAdminPage;
