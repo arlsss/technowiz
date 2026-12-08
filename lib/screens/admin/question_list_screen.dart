@@ -1616,9 +1616,11 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
 
       backgroundColor: backgroundColor,
 
-      drawer: _buildAdminNavigationDrawer(context),
+      drawerEnableOpenDragGesture: false,
 
       endDrawer: _buildAdminNavigationDrawer(context),
+
+      endDrawerEnableOpenDragGesture: true,
 
       appBar: buildAppBar(context),
 

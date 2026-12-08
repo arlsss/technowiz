@@ -2291,7 +2291,9 @@ class _AddQuestionScreenState extends State<AddQuestionScreen> {
       },
       child: Scaffold(
         key: _scaffoldKey,
-      drawer: _buildAdminDrawer(),
+      drawerEnableOpenDragGesture: false,
+      endDrawer: _buildAdminDrawer(),
+      endDrawerEnableOpenDragGesture: true,
       backgroundColor: backgroundColor,
 
       appBar: AppBar(

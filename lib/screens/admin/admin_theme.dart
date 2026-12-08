@@ -255,7 +255,7 @@ class AdminTopBar extends StatelessWidget {
                 ),
                 onPressed: onMenuPressed ??
                     () {
-                      Scaffold.of(context).openDrawer();
+                      Scaffold.of(context).openEndDrawer();
                     },
                 tooltip: 'Open Menu',
               ),
@@ -1005,13 +1005,15 @@ class AdminScaffold extends StatelessWidget {
 
         return Scaffold(
           backgroundColor: AdminThemeColors.background,
-          drawer: isDesktop
+          drawerEnableOpenDragGesture: false,
+          endDrawer: isDesktop
               ? null
               : AdminSidebar(
                   currentPage: currentPage,
                   onDestinationSelected: (dest) =>
                       _handleNavigation(context, dest),
                 ),
+          endDrawerEnableOpenDragGesture: !isDesktop,
           floatingActionButton: floatingActionButton,
           body: AdminCircuitBackground(
             child: isDesktop

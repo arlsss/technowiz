@@ -2618,8 +2618,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AdminThemeColors.background,
-      drawer: _adminDrawer(),
+      drawerEnableOpenDragGesture: false,
       endDrawer: _adminDrawer(),
+      endDrawerEnableOpenDragGesture: true,
 
       // Unified Admin AppBar
       appBar: AppBar(

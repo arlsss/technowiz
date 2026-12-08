@@ -794,16 +794,13 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
-      drawer: AdminSidebar(
-        currentPage: 'quiz_sessions',
-        onDestinationSelected: _navigateFromAdminSidebar,
-        onProfileTap: () => _showProfileMenu(context),
-      ),
+      drawerEnableOpenDragGesture: false,
       endDrawer: AdminSidebar(
         currentPage: 'quiz_sessions',
         onDestinationSelected: _navigateFromAdminSidebar,
         onProfileTap: () => _showProfileMenu(context),
       ),
+      endDrawerEnableOpenDragGesture: true,
       appBar: buildAdminStandardAppBar(
         context: context,
         badgeText: 'Quiz Sessions',
