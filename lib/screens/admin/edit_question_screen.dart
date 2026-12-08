@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'admin_theme.dart';
 import 'question_list_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../utils/question_answer_resolver.dart';
 
 class EditQuestionScreen extends StatefulWidget {
   final String questionId;
@@ -89,23 +90,9 @@ class _EditQuestionScreenState extends State<EditQuestionScreen> {
   }
 
   String _initialFillBlankAnswer() {
-    final raw = (widget.questionData['correctAnswer'] ??
-            widget.questionData['answer'] ??
-            widget.questionData['acceptedAnswer'] ??
-            '')
-        .toString()
-        .trim();
-    final upper = raw.toUpperCase();
-    if (['A', 'B', 'C', 'D'].contains(upper)) {
-      final opt = (widget.questionData['option$upper'] ?? '').toString().trim();
-      if (opt.isNotEmpty) return opt;
-    }
-    if (raw.isNotEmpty) return raw;
-    final list = widget.questionData['correctAnswers'];
-    if (list is List && list.isNotEmpty) {
-      return list.first.toString().trim();
-    }
-    return '';
+    return QuestionAnswerResolver.resolveFillInTheBlankAnswer(
+      widget.questionData,
+    );
   }
 
   List<String> _initialAcceptedAnswers() {

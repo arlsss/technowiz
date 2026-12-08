@@ -15,6 +15,7 @@ import 'admin_sidebar.dart';
 import 'admin_theme.dart';
 import '../../navigation_persistence.dart';
 import '../../services/quiz_cleanup_service.dart';
+import '../../utils/question_answer_resolver.dart';
 
 // ============================================================================
 // RESPONSIVE UI HELPERS
@@ -67,23 +68,11 @@ String _resolveQuestionAnswer(Map<String, dynamic> data) {
     }
   }
 
-  if (qType.contains('fill')) {
-    final rawFill = (data['correctAnswer'] ?? data['answer'] ?? '')
-        .toString()
-        .trim();
-    final upper = rawFill.toUpperCase();
-    if (['A', 'B', 'C', 'D'].contains(upper)) {
-      final opt = (data['option$upper'] ?? data['option_${upper.toLowerCase()}'])
-          ?.toString()
-          .trim();
-      if (opt != null && opt.isNotEmpty) return opt;
-    }
-    if (rawFill.isNotEmpty) return rawFill;
-    final list = data['correctAnswers'] ?? data['acceptedAnswers'];
-    if (list is List && list.isNotEmpty) {
-      final first = list.first.toString().trim();
-      if (first.isNotEmpty) return first;
-    }
+  if (QuestionAnswerResolver.isFillInTheBlank(data)) {
+    final resolvedFill = QuestionAnswerResolver.resolveFillInTheBlankAnswer(
+      data,
+    );
+    if (resolvedFill.isNotEmpty) return resolvedFill;
   }
 
   final raw = (data['correctAnswer'] ??
@@ -1923,6 +1912,12 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
 
           final data = questionDoc.data() ?? {};
           final target = questionsRef.doc(questionId);
+          final bool isFillBlank = QuestionAnswerResolver.isFillInTheBlank(
+            data,
+          );
+          final String resolvedFillAnswer = isFillBlank
+              ? QuestionAnswerResolver.resolveFillInTheBlankAnswer(data)
+              : '';
 
           batch.set(target, {
             'questionId': questionId,
@@ -1938,53 +1933,64 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                 data['question_type'] ??
                 '',
 
-            'options': (() {
-              if (data['options'] is List) {
-                return (data['options'] as List)
-                    .map((e) => e?.toString().trim() ?? '')
-                    .where((e) => e.isNotEmpty)
-                    .toList();
-              }
-              return [
-                data['optionA'],
-                data['optionB'],
-                data['optionC'],
-                data['optionD'],
-              ]
-                  .map((e) => e?.toString().trim() ?? '')
-                  .where((e) => e.isNotEmpty)
-                  .toList();
-            })(),
+            'options': isFillBlank
+                ? const <String>[]
+                : (() {
+                    if (data['options'] is List) {
+                      return (data['options'] as List)
+                          .map((e) => e?.toString().trim() ?? '')
+                          .where((e) => e.isNotEmpty)
+                          .toList();
+                    }
+                    return [
+                      data['optionA'],
+                      data['optionB'],
+                      data['optionC'],
+                      data['optionD'],
+                    ]
+                        .map((e) => e?.toString().trim() ?? '')
+                        .where((e) => e.isNotEmpty)
+                        .toList();
+                  })(),
 
-            'correctAnswers':
-                data['correctAnswers'] ??
-                data['acceptedAnswers'] ??
-                (data['correctAnswer'] is List
-                    ? data['correctAnswer']
-                    : data['correctAnswer'] != null
-                    ? [data['correctAnswer']]
-                    : data['answer'] is List
-                    ? data['answer']
-                    : data['answer'] != null
-                    ? [data['answer']]
-                    : []),
+            'correctAnswers': isFillBlank
+                ? (resolvedFillAnswer.isNotEmpty
+                    ? [resolvedFillAnswer]
+                    : const <String>[])
+                : (data['correctAnswers'] ??
+                    data['acceptedAnswers'] ??
+                    (data['correctAnswer'] is List
+                        ? data['correctAnswer']
+                        : data['correctAnswer'] != null
+                        ? [data['correctAnswer']]
+                        : data['answer'] is List
+                        ? data['answer']
+                        : data['answer'] != null
+                        ? [data['answer']]
+                        : [])),
 
-            'acceptedAnswers':
-                data['acceptedAnswers'] ??
-                data['correctAnswers'] ??
-                (data['correctAnswer'] is List
-                    ? data['correctAnswer']
-                    : data['correctAnswer'] != null
-                    ? [data['correctAnswer']]
-                    : []),
+            'acceptedAnswers': isFillBlank
+                ? (resolvedFillAnswer.isNotEmpty
+                    ? [resolvedFillAnswer]
+                    : const <String>[])
+                : (data['acceptedAnswers'] ??
+                    data['correctAnswers'] ??
+                    (data['correctAnswer'] is List
+                        ? data['correctAnswer']
+                        : data['correctAnswer'] != null
+                        ? [data['correctAnswer']]
+                        : [])),
 
-            'correctAnswer':
-                data['correctAnswer'] ??
-                data['answer'] ??
-                data['correctOption'] ??
-                '',
+            'correctAnswer': isFillBlank
+                ? resolvedFillAnswer
+                : (data['correctAnswer'] ??
+                    data['answer'] ??
+                    data['correctOption'] ??
+                    ''),
 
-            'answer': data['answer'] ?? data['correctAnswer'] ?? '',
+            'answer': isFillBlank
+                ? resolvedFillAnswer
+                : (data['answer'] ?? data['correctAnswer'] ?? ''),
 
             'level':
                 data['level'] ??
@@ -5335,6 +5341,30 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   // QUESTION TILE
   // =========================================================
 
+  final Map<String, Future<String?>> _bankFillAnswerCache = {};
+
+  Future<String?> _fetchBankFillAnswer(String questionId) {
+    final id = questionId.trim();
+    if (id.isEmpty) return Future.value(null);
+    return _bankFillAnswerCache.putIfAbsent(id, () async {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('questions')
+            .doc(id)
+            .get();
+        if (!snap.exists || snap.data() == null) return null;
+        final resolved = QuestionAnswerResolver.resolveFillInTheBlankAnswer(
+          snap.data()!,
+        );
+        if (resolved.isNotEmpty &&
+            !QuestionAnswerResolver.isBareChoiceLetter(resolved)) {
+          return resolved;
+        }
+      } catch (_) {}
+      return null;
+    });
+  }
+
   Widget _assignedQuestionTile(
     QueryDocumentSnapshot<Map<String, dynamic>> doc, {
     bool isTieBreaker = false,
@@ -5351,6 +5381,10 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
             .toString();
 
     final String answer = _resolveQuestionAnswer(data);
+    final bool needsBankLookup = QuestionAnswerResolver.isFillInTheBlank(data) &&
+        QuestionAnswerResolver.isBareChoiceLetter(answer);
+    final String bankQuestionId =
+        (data['questionId'] ?? doc.id).toString().trim();
 
     final rawQTimer =
         data['timerSeconds'] ?? data['timer'] ?? data['timeLimit'];
@@ -5400,16 +5434,39 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
                           ),
                           const SizedBox(width: 4),
                           Flexible(
-                            child: Text(
-                              'Answer: $answer',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFF15803D),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                            child: needsBankLookup
+                                ? FutureBuilder<String?>(
+                                    future: _fetchBankFillAnswer(
+                                      bankQuestionId,
+                                    ),
+                                    builder: (context, snap) {
+                                      final displayAns =
+                                          (snap.data != null &&
+                                              snap.data!.trim().isNotEmpty)
+                                          ? snap.data!.trim()
+                                          : answer;
+                                      return Text(
+                                        'Answer: $displayAns',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFF15803D),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      );
+                                    },
+                                  )
+                                : Text(
+                                    'Answer: $answer',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFF15803D),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
                           ),
                           if (isTieBreaker) ...[
                             const SizedBox(width: 8),

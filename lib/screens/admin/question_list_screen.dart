@@ -20,6 +20,7 @@ import 'admin_report_screen.dart';
 import 'admin_sidebar.dart';
 import 'admin_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../utils/question_answer_resolver.dart';
 
 class QuestionListScreen extends StatefulWidget {
   const QuestionListScreen({super.key});
@@ -408,26 +409,9 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
   }
 
   List<String> _extractAcceptedAnswers(Map<String, dynamic> data) {
-    final qType = (data['questionType'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
-    if (qType.contains('fill')) {
-      final raw = (data['correctAnswer'] ?? data['answer'] ?? '')
-          .toString()
-          .trim();
-      final upper = raw.toUpperCase();
-      if (['A', 'B', 'C', 'D'].contains(upper)) {
-        final opt = (data['option$upper'] ?? '').toString().trim();
-        if (opt.isNotEmpty) return [opt];
-      }
-      if (raw.isNotEmpty) return [raw];
-      final list = data['correctAnswers'] ?? data['acceptedAnswers'];
-      if (list is List && list.isNotEmpty) {
-        final first = list.first.toString().trim();
-        if (first.isNotEmpty) return [first];
-      }
-      return const [];
+    if (QuestionAnswerResolver.isFillInTheBlank(data)) {
+      final resolved = QuestionAnswerResolver.resolveFillInTheBlankAnswer(data);
+      return resolved.isNotEmpty ? [resolved] : const [];
     }
 
     final result = <String>[];

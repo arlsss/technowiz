@@ -8,6 +8,7 @@ import 'final_ranking_screen.dart';
 import 'contestant_readiness_page.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../utils/question_answer_resolver.dart';
 
 /// Contestant Tally Model
 class ContestantTally {
@@ -1007,10 +1008,14 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                                   qData['text'] ??
                                   '')
                               .toString();
-                          final qAns = (qData['correctAnswer'] ??
-                                  qData['answer'] ??
-                                  '')
-                              .toString();
+                          final qAns =
+                              QuestionAnswerResolver.isFillInTheBlank(qData)
+                              ? QuestionAnswerResolver
+                                    .resolveFillInTheBlankAnswer(qData)
+                              : (qData['correctAnswer'] ??
+                                        qData['answer'] ??
+                                        '')
+                                    .toString();
 
                           return Container(
                             width: double.infinity,
