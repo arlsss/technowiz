@@ -864,69 +864,6 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             ),
                           );
                         }),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            if (hasUnusedTbQuestions)
-                              ElevatedButton.icon(
-                                onPressed: () async {
-                                  Navigator.pop(ctx);
-                                  await _handleQuizAgain(
-                                    [entry],
-                                    allSortedTbDocs: tieBreakerQuestions,
-                                    usedTbQuestionIds: usedTbQuestionIds,
-                                  );
-                                },
-                                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                                label: Text(
-                                  'RUN TB FOR RANK ${group.first.rank}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF15803D),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  minimumSize: const Size(0, 32),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                              ),
-                            if (!isBracketShared)
-                              OutlinedButton.icon(
-                                onPressed: () async {
-                                  await _markBracketShared(ctx, [bracketKey]);
-                                },
-                                icon: const Icon(Icons.handshake_outlined, size: 15),
-                                label: const Text(
-                                  'KEEP SHARED',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: QuizMasterColors.darkBlue,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  minimumSize: const Size(0, 32),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
                       ],
                     ),
                   );

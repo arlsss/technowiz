@@ -239,7 +239,7 @@ Future<void> showFinalTallyModalBox(
                         )
                       : ListView.separated(
                           shrinkWrap: true,
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
                           itemCount: entries.length,
                           separatorBuilder: (_, _) =>
                               const SizedBox(height: 12),
@@ -250,44 +250,6 @@ Future<void> showFinalTallyModalBox(
                             );
                           },
                         ),
-                ),
-
-                // FOOTER
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8FAFC),
-                    border: Border(
-                      top: BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(22),
-                      bottomRight: Radius.circular(22),
-                    ),
-                  ),
-                  child: SizedBox(
-                    height: 44,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF16A34A),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'CLOSE',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                  ),
                 ),
               ],
             ),
