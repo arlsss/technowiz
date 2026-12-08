@@ -5873,6 +5873,7 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
   final TextEditingController optionCController = TextEditingController();
   final TextEditingController optionDController = TextEditingController();
   final TextEditingController answerController = TextEditingController();
+  final TextEditingController secondAnswerController = TextEditingController();
 
   final List<TextEditingController> enumerationControllers = [
     TextEditingController(),
@@ -5919,6 +5920,7 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
     optionCController.dispose();
     optionDController.dispose();
     answerController.dispose();
+    secondAnswerController.dispose();
     for (final controller in enumerationControllers) {
       controller.dispose();
     }
@@ -6010,17 +6012,30 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
         'optionD': '',
       });
     } else if (questionType == 'identification') {
-      final answer = answerController.text.trim();
+      final rawAnswers = [
+        answerController.text.trim(),
+        secondAnswerController.text.trim(),
+      ].where((value) => value.isNotEmpty).toList();
 
-      if (answer.isEmpty) {
-        _showError('Please enter the correct answer.');
+      if (rawAnswers.isEmpty) {
+        _showError('Please enter at least one accepted answer.');
         return;
       }
 
+      final seen = <String>{};
+      final answers = <String>[];
+      for (final ans in rawAnswers) {
+        if (seen.add(ans)) {
+          answers.add(ans);
+        }
+      }
+
       data.addAll({
-        'correctAnswer': answer,
-        'answer': answer,
-        'correctOption': answer,
+        'correctAnswers': answers,
+        'acceptedAnswers': answers,
+        'correctAnswer': answers.first,
+        'answer': answers.first,
+        'correctOption': answers.first,
       });
     } else if (questionType == 'enumeration') {
       final answers = enumerationControllers
@@ -6187,13 +6202,23 @@ class _CreateQuestionDialogState extends State<CreateQuestionDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Correct Answer',
+          'Accepted Answer 1 *',
           style: TextStyle(color: textDark, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 7),
         TextField(
           controller: answerController,
-          decoration: inputDecoration('Enter the correct answer...'),
+          decoration: inputDecoration('Enter first accepted answer...'),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Accepted Answer 2 (Optional)',
+          style: TextStyle(color: textDark, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 7),
+        TextField(
+          controller: secondAnswerController,
+          decoration: inputDecoration('Enter second accepted answer...'),
         ),
       ],
     );

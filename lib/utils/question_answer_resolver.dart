@@ -140,4 +140,98 @@ class QuestionAnswerResolver {
 
     return '';
   }
+
+  /// Extracts all accepted Identification answers for a question while preserving
+  /// exact case-sensitivity.
+  ///
+  /// Supports:
+  /// - Multiple entries in `correctAnswers`, `acceptedAnswers`, `alternateAnswers`,
+  ///   `correctAnswer`, and `answer`.
+  /// - Space-delimited slash alternatives in a single string
+  ///   (e.g. `"CPU / Central Processing Unit"` -> `"CPU"`, `"Central Processing Unit"`),
+  ///   without splitting tight slashes such as `"TCP/IP"` or `"I/O"`.
+  /// - Parenthetical/bracket alternatives such as `"CPU (Central Processing Unit)"`
+  ///   -> `"CPU (Central Processing Unit)"`, `"CPU"`, `"Central Processing Unit"`,
+  ///   and `"Central Processing Unit (CPU)"`.
+  static List<String> resolveIdentificationAcceptedAnswers(
+    Map<String, dynamic> data,
+  ) {
+    final result = <String>[];
+    final seen = <String>{};
+
+    void addCandidate(String raw) {
+      final cleaned = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (cleaned.isNotEmpty && seen.add(cleaned)) {
+        result.add(cleaned);
+      }
+    }
+
+    void addExpanded(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      addCandidate(trimmed);
+
+      // Handle parenthetical or bracketed alternatives, e.g.:
+      // "CPU (Central Processing Unit)" -> "CPU" & "Central Processing Unit"
+      // Avoid breaking plural markers like "(s)" by requiring length >= 2 inside parens.
+      final parenMatch = RegExp(
+        r'^(.+?)\s*[\(\[\{](.+?)[\)\]\}]\s*$',
+      ).firstMatch(trimmed);
+      if (parenMatch != null) {
+        final part1 = parenMatch.group(1)?.trim() ?? '';
+        final part2 = parenMatch.group(2)?.trim() ?? '';
+        if (part1.isNotEmpty && part2.length >= 2) {
+          addCandidate(part1);
+          addCandidate(part2);
+          addCandidate('$part1 ($part2)');
+          addCandidate('$part2 ($part1)');
+        }
+      }
+
+      // Handle space-separated slash alternatives ("A / B") while keeping
+      // compact technical terms like "TCP/IP" or "I/O" intact.
+      if (RegExp(r'\s+/\s+').hasMatch(trimmed)) {
+        for (final piece in trimmed.split(RegExp(r'\s+/\s+'))) {
+          addExpanded(piece);
+        }
+      }
+    }
+
+    void collect(dynamic value) {
+      if (value == null) return;
+      if (value is List) {
+        for (final item in value) {
+          collect(item);
+        }
+        return;
+      }
+      addExpanded(value.toString());
+    }
+
+    collect(data['correctAnswers']);
+    collect(data['acceptedAnswers']);
+    collect(data['alternateAnswers']);
+    collect(data['correctAnswer']);
+    collect(data['answer']);
+
+    return result;
+  }
+
+  /// Checks whether [submittedAnswer] matches any Admin-configured accepted
+  /// answer for an Identification question (strictly case-sensitive).
+  static bool isIdentificationAnswerCorrect(
+    Map<String, dynamic> data,
+    String submittedAnswer,
+  ) {
+    final sub = submittedAnswer.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (sub.isEmpty) return false;
+
+    final accepted = resolveIdentificationAcceptedAnswers(data);
+    for (final candidate in accepted) {
+      if (sub == candidate) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

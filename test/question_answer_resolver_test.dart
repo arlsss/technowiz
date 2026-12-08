@@ -52,4 +52,96 @@ void main() {
       );
     });
   });
+
+  group('QuestionAnswerResolver Identification', () {
+    test('accepts both parts of parenthetical answer "CPU (Central Processing Unit)"', () {
+      final data = <String, dynamic>{
+        'questionType': 'Identification',
+        'correctAnswer': 'CPU (Central Processing Unit)',
+        'correctAnswers': ['CPU (Central Processing Unit)'],
+      };
+
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(data, 'CPU'),
+        isTrue,
+      );
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(
+          data,
+          'Central Processing Unit',
+        ),
+        isTrue,
+      );
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(
+          data,
+          'CPU (Central Processing Unit)',
+        ),
+        isTrue,
+      );
+      // Preserves exact case sensitivity
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(data, 'cpu'),
+        isFalse,
+      );
+    });
+
+    test('accepts both separate entries in correctAnswers/acceptedAnswers', () {
+      final data = <String, dynamic>{
+        'questionType': 'Identification',
+        'correctAnswer': 'CPU',
+        'correctAnswers': ['CPU', 'Central Processing Unit'],
+        'acceptedAnswers': ['CPU', 'Central Processing Unit'],
+      };
+
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(data, 'CPU'),
+        isTrue,
+      );
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(
+          data,
+          'Central Processing Unit',
+        ),
+        isTrue,
+      );
+    });
+
+    test('accepts space-delimited slash alternatives without splitting TCP/IP', () {
+      final slashData = <String, dynamic>{
+        'questionType': 'Identification',
+        'correctAnswer': 'RAM / Random Access Memory',
+      };
+      final tightSlashData = <String, dynamic>{
+        'questionType': 'Identification',
+        'correctAnswer': 'TCP/IP',
+      };
+
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(slashData, 'RAM'),
+        isTrue,
+      );
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(
+          slashData,
+          'Random Access Memory',
+        ),
+        isTrue,
+      );
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(
+          tightSlashData,
+          'TCP',
+        ),
+        isFalse,
+      );
+      expect(
+        QuestionAnswerResolver.isIdentificationAnswerCorrect(
+          tightSlashData,
+          'TCP/IP',
+        ),
+        isTrue,
+      );
+    });
+  });
 }
