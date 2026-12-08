@@ -7078,15 +7078,29 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
         }).toList();
       }
 
-      final confirmed = activeDocs
-          .where((doc) => _isConfirmed(doc.data()))
-          .length;
-      final unconfirmedCount = activeDocs.length - confirmed;
+      final scoreByUid = <String, Map<String, dynamic>>{
+        for (final s in scores.docs) s.id: s.data(),
+      };
+
+      final unconfirmedDocs = activeDocs
+          .where((doc) => !_isConfirmed(doc.data()))
+          .toList();
+      final unconfirmedCount = unconfirmedDocs.length;
 
       if (unconfirmedCount <= 0 || activeDocs.isEmpty) {
         await _nextQuestion(skipReadyCheck: true);
         return;
       }
+
+      final unconfirmedNames = unconfirmedDocs
+          .map(
+            (doc) => CanonicalRankingService.resolveDisplayName(
+              joinData: doc.data(),
+              scoreData: scoreByUid[doc.id],
+              uid: doc.id,
+            ),
+          )
+          .toList();
 
       if (!mounted) return;
 
@@ -7117,13 +7131,39 @@ class _QuizControlScreenState extends State<QuizControlScreen> {
                 ),
               ],
             ),
-            content: Text(
-              'Are you sure you want to proceed to the next question? '
-              '$unconfirmedCount ${unconfirmedCount == 1 ? "contestant is" : "contestants are"} not ready.',
-              style: const TextStyle(
-                fontSize: 14,
-                color: Colors.black87,
-                height: 1.4,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Are you sure you want to proceed to the next question? '
+                      '$unconfirmedCount ${unconfirmedCount == 1 ? "contestant is" : "contestants are"} not ready:',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.black87,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ...unconfirmedNames.map(
+                      (name) => Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '- $name',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: darkBlue,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             actionsPadding: const EdgeInsets.symmetric(
