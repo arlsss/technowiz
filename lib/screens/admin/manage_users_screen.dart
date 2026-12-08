@@ -3106,6 +3106,10 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                   child: Builder(
                                     builder: (context) {
                                       final bool isCompactHeader = width < 640;
+                                      final String countLabel =
+                                          _selectedFilter == 'ALL'
+                                          ? "${users.length} users"
+                                          : "${filteredUsers.length} of ${users.length} users";
 
                                       final Widget titleBlock = Row(
                                         crossAxisAlignment:
@@ -3126,18 +3130,37 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                Text(
-                                                  "Users",
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: textDark,
-                                                    fontSize: isCompactHeader
-                                                        ? 16
-                                                        : 17,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
+                                                Wrap(
+                                                  spacing: 7,
+                                                  runSpacing: 2,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [
+                                                    Text(
+                                                      "Users",
+                                                      style: TextStyle(
+                                                        color: textDark,
+                                                        fontSize:
+                                                            isCompactHeader
+                                                            ? 16
+                                                            : 17,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      countLabel,
+                                                      style: TextStyle(
+                                                        color: textGrey,
+                                                        fontSize:
+                                                            isCompactHeader
+                                                            ? 11
+                                                            : 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                                 const SizedBox(height: 2),
                                                 Text(
@@ -3148,7 +3171,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                                   style: TextStyle(
                                                     color: textGrey,
                                                     fontSize: isCompactHeader
-                                                        ? 11.5
+                                                        ? 11
                                                         : 12,
                                                   ),
                                                 ),
@@ -3190,7 +3213,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                                   VisualDensity.compact,
                                               padding: EdgeInsets.symmetric(
                                                 horizontal: isCompactHeader
-                                                    ? 12
+                                                    ? 11
                                                     : 14,
                                                 vertical: 8,
                                               ),
@@ -3213,7 +3236,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                                 padding:
                                                     const EdgeInsets.symmetric(
                                                       horizontal: 10,
-                                                      vertical: 6,
+                                                      vertical: 5,
                                                     ),
                                                 decoration: BoxDecoration(
                                                   color: primaryPurple
@@ -3234,7 +3257,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                                       "Filter: $_selectedFilter",
                                                       style: const TextStyle(
                                                         color: primaryPurple,
-                                                        fontSize: 11,
+                                                        fontSize: 10.5,
                                                         fontWeight:
                                                             FontWeight.w700,
                                                       ),
@@ -3251,70 +3274,29 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                             )
                                           : null;
 
-                                      final Widget countPill = Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 11,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: lightPurple,
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-                                          border: Border.all(
-                                            color: primaryPurple.withValues(
-                                              alpha: 0.22,
-                                            ),
-                                            width: 1,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          _selectedFilter == 'ALL'
-                                              ? "${users.length} Users"
-                                              : "${filteredUsers.length} of ${users.length} Users",
-                                          style: const TextStyle(
-                                            color: primaryPurple,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      );
-
-                                      if (isCompactHeader) {
-                                        return Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            titleBlock,
-                                            const SizedBox(height: 10),
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 8,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                addStaffBtn,
-                                                countPill,
-                                                ?filterChip,
-                                              ],
-                                            ),
-                                          ],
-                                        );
-                                      }
-
-                                      return Row(
+                                      return Column(
                                         crossAxisAlignment:
-                                            CrossAxisAlignment.center,
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(child: titleBlock),
-                                          const SizedBox(width: 12),
-                                          if (filterChip != null) ...[
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.center,
+                                            children: [
+                                              Expanded(child: titleBlock),
+                                              const SizedBox(width: 10),
+                                              if (!isCompactHeader &&
+                                                  filterChip != null) ...[
+                                                filterChip,
+                                                const SizedBox(width: 8),
+                                              ],
+                                              addStaffBtn,
+                                            ],
+                                          ),
+                                          if (isCompactHeader &&
+                                              filterChip != null) ...[
+                                            const SizedBox(height: 8),
                                             filterChip,
-                                            const SizedBox(width: 8),
                                           ],
-                                          countPill,
-                                          const SizedBox(width: 8),
-                                          addStaffBtn,
                                         ],
                                       );
                                     },
