@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'my_score_screen.dart';
 import 'technowiz_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../services/canonical_ranking_service.dart';
 
 class QuizHistoryScoreScreen extends StatefulWidget {
   final String quizCode;
@@ -30,6 +31,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
 
   bool _loading = true;
   String? _error;
+  int _activeTabIndex = 0; // 0 = My Score History, 1 = Final Rankings (All Contestants)
   String _filter = 'all'; // 'all', 'correct', 'wrong', 'unanswered', 'contested'
   int? _selectedLevel; // null means 'All Levels', otherwise 1, 2, 3...
 
@@ -912,7 +914,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
           ),
           iconTheme: const IconThemeData(color: primaryGreen),
           title: const Text(
-            "Quiz History Score",
+            "Quiz Results & History",
             style: TextStyle(color: textDark, fontWeight: FontWeight.bold),
           ),
         ),
@@ -923,51 +925,593 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
               await _onExitScreen();
             }
           },
-          child: _loading
-              ? const Center(
-                  child: CircularProgressIndicator(color: primaryGreen),
-                )
-              : _error != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: Column(
+                children: [
+                  // UNIFIED TAB SWITCHER: My Score History | Final Rankings
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: borderGreen, width: 1.2),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0A000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildUnifiedTabPill(
+                              index: 0,
+                              icon: Icons.assignment_turned_in_rounded,
+                              label: 'My Score History',
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: _buildUnifiedTabPill(
+                              index: 1,
+                              icon: Icons.emoji_events_rounded,
+                              label: 'Final Rankings',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _activeTabIndex == 1
+                        ? _buildAllContestantsRankingsView(title)
+                        : _loading
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                  color: primaryGreen,
+                                ),
+                              )
+                            : _error != null
+                                ? Center(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(24),
+                                      child: Text(
+                                        _error!,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: Colors.red,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : ListView(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      8,
+                                      16,
+                                      28,
+                                    ),
+                                    children: [
+                                      // LEVEL SELECTOR PILLS
+                                      if (uniqueLevels.length > 1) ...[
+                                        _buildLevelSelectorBar(uniqueLevels),
+                                        const SizedBox(height: 12),
+                                      ],
+
+                                      // SUMMARY HERO CARD (Separated per Level or Overall)
+                                      _buildSummaryCard(title, uniqueLevels),
+
+                                      const SizedBox(height: 14),
+
+                                      // STATUS FILTER CHIPS (All, Correct, Wrong)
+                                      _buildFilterChips(),
+
+                                      const SizedBox(height: 16),
+
+                                      // QUESTIONS CONTENT (Separated by Level Sections or Selected Level)
+                                      _buildQuestionsContent(uniqueLevels),
+                                    ],
+                                  ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUnifiedTabPill({
+    required int index,
+    required IconData icon,
+    required String label,
+  }) {
+    final bool selected = _activeTabIndex == index;
+    return GestureDetector(
+      onTap: () {
+        if (_activeTabIndex != index) {
+          setState(() => _activeTabIndex = index);
+        }
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? primaryGreen : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? Colors.white : const Color(0xFF475569),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? Colors.white : const Color(0xFF334155),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  int _extractRankingScore(Map<String, dynamic> data) {
+    final rawScore =
+        data['score'] ?? data['totalScore'] ?? data['points'] ?? 0;
+    if (rawScore is num) return rawScore.toInt();
+    return int.tryParse(rawScore.toString()) ?? 0;
+  }
+
+  /// Unified Final Rankings tab showing all contestants in this quiz so
+  /// contestants can view both their own score history and all other
+  /// contestants' final standings in one screen.
+  Widget _buildAllContestantsRankingsView(String quizTitle) {
+    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final sessionRef = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .doc(widget.quizCode);
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: sessionRef.collection('scores').snapshots(),
+      builder: (context, scoreSnap) {
+        if (scoreSnap.connectionState == ConnectionState.waiting &&
+            !scoreSnap.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: primaryGreen),
+          );
+        }
+
+        final scoreDocs = scoreSnap.data?.docs ?? const [];
+        if (scoreDocs.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No contestant rankings recorded yet for this quiz.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.black54, fontSize: 14),
+              ),
+            ),
+          );
+        }
+
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: sessionRef.collection('join_requests').snapshots(),
+          builder: (context, joinSnap) {
+            final Map<String, Map<String, dynamic>> joinByUid = {
+              for (final d in (joinSnap.data?.docs ?? const [])) d.id: d.data(),
+            };
+
+            final officialRanks = CanonicalRankingService.parseOfficialRanks(
+              _sessionData['officialFinalRanks'] ??
+                  _sessionData['officialRanks'],
+            );
+            final sessionHistories =
+                CanonicalRankingService.parseSessionHistories(
+              _sessionData['tieBreakerHistories'],
+            );
+            final sharedBrackets =
+                CanonicalRankingService.parseSharedBrackets(
+              _sessionData['sharedTieBrackets'],
+            );
+
+            final Map<String, Map<String, dynamic>> scoreByUid = {
+              for (final d in scoreDocs) d.id: d.data(),
+            };
+
+            final inputs = scoreDocs.map((d) {
+              final sd = d.data();
+              final jd = joinByUid[d.id];
+              final tbPts = int.tryParse(
+                    (sd['tieBreakerScore'] ?? sd['tie_breaker_score'])
+                            ?.toString() ??
+                        '',
+                  ) ??
+                  0;
+              final totalPts = _extractRankingScore(sd);
+              final explicitReg =
+                  int.tryParse(sd['regularScore']?.toString() ?? '');
+              final regPts =
+                  explicitReg ?? (totalPts - tbPts).clamp(0, totalPts);
+              return CanonicalRankInput(
+                uid: d.id,
+                name: CanonicalRankingService.resolveDisplayName(
+                  uid: d.id,
+                  scoreData: sd,
+                  joinData: jd,
+                ),
+                regularScore: regPts,
+                tieBreakerScore: tbPts,
+                tieBreakerHistory: sessionHistories[d.id] ??
+                    CanonicalRankingService.parseHistory(
+                      sd['tieBreakerHistory'],
+                      fallbackTieBreakerScore: tbPts,
+                      fallbackWonTieBreaker: sd['tieBreakerWon'] == true,
+                    ),
+                tieBreakerManualAward: sd['tieBreakerManualAward'] == true,
+                isEliminated: sd['eliminated'] == true ||
+                    sd['isEliminated'] == true ||
+                    sd['status']?.toString().toLowerCase() == 'eliminated',
+              );
+            }).toList();
+
+            final ranked = CanonicalRankingService.computeRankings(
+              inputs,
+              officialFinalRanks: officialRanks,
+              sharedTieBrackets: sharedBrackets,
+            );
+
+            final List<Map<String, dynamic>> rows = ranked.map((r) {
+              final int finalRank = officialRanks[r.uid] ?? r.rank;
+              final sd = scoreByUid[r.uid] ?? const <String, dynamic>{};
+              final jd = joinByUid[r.uid] ?? const <String, dynamic>{};
+              final cType =
+                  (sd['contestantType'] ?? jd['contestantType'] ?? '')
+                      .toString()
+                      .trim()
+                      .toLowerCase();
+              final isTeam = cType == 'team' ||
+                  sd['isTeam'] == true ||
+                  jd['isTeam'] == true ||
+                  (sd['teamName']?.toString().trim().isNotEmpty == true) ||
+                  (jd['teamName']?.toString().trim().isNotEmpty == true);
+              return {
+                'uid': r.uid,
+                'name': r.name,
+                'rank': finalRank,
+                'regularScore': r.regularScore,
+                'tieBreakerScore': r.tieBreakerScore,
+                'isTied': r.isTied,
+                'isTeam': isTeam,
+              };
+            }).toList()
+              ..sort((a, b) {
+                final cmp = (a['rank'] as int).compareTo(b['rank'] as int);
+                if (cmp != 0) return cmp;
+                return (b['regularScore'] as int).compareTo(
+                  a['regularScore'] as int,
+                );
+              });
+
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              itemCount: rows.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF16A34A), Color(0xFF15803D)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primaryGreen.withValues(alpha: 0.22),
+                          blurRadius: 12,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.emoji_events_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'OFFICIAL FINAL RANKINGS',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.9,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                quizTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            '${rows.length} Contestants',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                final row = rows[index - 1];
+                final String rowUid = row['uid'] as String;
+                final bool isMe = rowUid == currentUid;
+                final int rank = row['rank'] as int;
+                final int regScore = row['regularScore'] as int;
+                final int tbScore = row['tieBreakerScore'] as int;
+                final bool isTeam = row['isTeam'] as bool;
+                final bool isTied = row['isTied'] as bool;
+
+                final Color rankBg = rank == 1
+                    ? const Color(0xFFFEF3C7)
+                    : rank == 2
+                        ? const Color(0xFFF1F5F9)
+                        : rank == 3
+                            ? const Color(0xFFFFEDD5)
+                            : const Color(0xFFECFDF5);
+                final Color rankFg = rank == 1
+                    ? const Color(0xFFB45309)
+                    : rank == 2
+                        ? const Color(0xFF475569)
+                        : rank == 3
+                            ? const Color(0xFFC2410C)
+                            : primaryGreen;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isMe ? const Color(0xFFF0FDF4) : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isMe ? primaryGreen : borderGreen,
+                      width: isMe ? 1.8 : 1.1,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x08000000),
+                        blurRadius: 8,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: rankBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        alignment: Alignment.center,
                         child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.red),
+                          '#$rank',
+                          style: TextStyle(
+                            color: rankFg,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
                       ),
-                    )
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 920),
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // LEVEL SELECTOR PILLS
-                            if (uniqueLevels.length > 1) ...[
-                              _buildLevelSelectorBar(uniqueLevels),
-                              const SizedBox(height: 12),
-                            ],
-
-                            // SUMMARY HERO CARD (Separated per Level or Overall)
-                            _buildSummaryCard(title, uniqueLevels),
-
-                            const SizedBox(height: 14),
-
-                            // STATUS FILTER CHIPS (All, Correct, Wrong)
-                            _buildFilterChips(),
-
-                            const SizedBox(height: 16),
-
-                            // QUESTIONS CONTENT (Separated by Level Sections or Selected Level)
-                            _buildQuestionsContent(uniqueLevels),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    row['name'] as String,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: textDark,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                if (isMe) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: primaryGreen,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      'YOU',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isTeam
+                                        ? const Color(0xFFFFF7ED)
+                                        : const Color(0xFFF0FDF4),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: isTeam
+                                          ? const Color(0xFFFED7AA)
+                                          : borderGreen,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    isTeam ? 'TEAM' : 'SOLO',
+                                    style: TextStyle(
+                                      color: isTeam
+                                          ? const Color(0xFFC2410C)
+                                          : primaryGreen,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                if (isTied)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF3C7),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      'TIE',
+                                      style: TextStyle(
+                                        color: Color(0xFFB45309),
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                if (tbScore > 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF3C7),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '+$tbScore TB',
+                                      style: const TextStyle(
+                                        color: Color(0xFFB45309),
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
-                    ),
-        ),
-      ),
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$regScore',
+                            style: const TextStyle(
+                              color: primaryGreen,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            regScore == 1 ? 'pt' : 'pts',
+                            style: const TextStyle(
+                              color: Colors.black45,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 

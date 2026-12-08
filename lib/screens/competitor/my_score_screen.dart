@@ -451,48 +451,11 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                                 ),
                               ),
                               const SizedBox(height: 26),
-                              if (isFinished) ...[
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 58,
-                                  child: ElevatedButton.icon(
-                                    icon: const Icon(Icons.emoji_events_rounded),
-                                    onPressed: () async {
-                                      await Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => PartialRankingScreen(
-                                            quizCode: widget.quizCode,
-                                            isFinal: true,
-                                          ),
-                                        ),
-                                      );
-                                      await _saveCurrentState();
-                                    },
-                                    label: const Text(
-                                      "FINAL RESULTS",
-                                      style: TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: primaryGreen,
-                                      foregroundColor: Colors.white,
-                                      elevation: 4,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(17),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                              ],
                               SizedBox(
                                 width: double.infinity,
                                 height: 58,
                                 child: ElevatedButton.icon(
-                                  icon: const Icon(Icons.assignment_turned_in_rounded),
+                                  icon: const Icon(Icons.emoji_events_rounded),
                                   onPressed: () async {
                                     await CompetitorNavPersistence.savePage(
                                       'quiz_history_score',
@@ -512,7 +475,7 @@ class _MyScoreScreenState extends State<MyScoreScreen> {
                                     await _saveCurrentState();
                                   },
                                   label: const Text(
-                                    "VIEW HISTORY SCORE",
+                                    "VIEW RESULTS & HISTORY",
                                     style: TextStyle(
                                       fontSize: 17,
                                       fontWeight: FontWeight.bold,
