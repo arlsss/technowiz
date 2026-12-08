@@ -187,7 +187,6 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
 
         if (!scoreDoc.exists) continue;
         final scoreData = scoreDoc.data() ?? {};
-        if (scoreData['hiddenFromHistory'] == true) continue;
 
         completedQuizzes++;
         final score = int.tryParse(scoreData['score']?.toString() ?? '') ?? 0;

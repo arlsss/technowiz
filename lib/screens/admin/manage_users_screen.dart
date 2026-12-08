@@ -360,6 +360,7 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
 
               setDialogState(() => saving = true);
               FirebaseApp? tempApp;
+              FirebaseFirestore? tempFirestore;
               try {
                 // Use a temporary secondary FirebaseApp so creating a new Auth
                 // user never signs out the currently signed-in Admin.
@@ -370,36 +371,106 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                   options: Firebase.app().options,
                 );
                 final tempAuth = FirebaseAuth.instanceFor(app: tempApp);
-                final cred = await tempAuth.createUserWithEmailAndPassword(
-                  email: email,
-                  password: password,
-                );
-                final newUser = cred.user;
+
+                User? newUser;
+                bool createdNewAuthUser = false;
+                try {
+                  final cred = await tempAuth.createUserWithEmailAndPassword(
+                    email: email,
+                    password: password,
+                  );
+                  newUser = cred.user;
+                  createdNewAuthUser = newUser != null;
+                } on FirebaseAuthException catch (authErr) {
+                  if (authErr.code == 'email-already-in-use') {
+                    // Check if this email already has a Firestore profile.
+                    // If not, it may be an orphaned Auth account from an
+                    // earlier failed attempt — recover it if credentials match.
+                    final existingSnap = await FirebaseFirestore.instance
+                        .collection('users')
+                        .where('email', isEqualTo: email)
+                        .limit(1)
+                        .get();
+                    if (existingSnap.docs.isNotEmpty) {
+                      rethrow;
+                    }
+                    try {
+                      final signInCred = await tempAuth
+                          .signInWithEmailAndPassword(
+                            email: email,
+                            password: password,
+                          );
+                      newUser = signInCred.user;
+                    } on FirebaseAuthException {
+                      rethrow;
+                    }
+                  } else {
+                    rethrow;
+                  }
+                }
+
                 if (newUser == null) {
                   throw Exception('Unable to create staff account.');
                 }
                 await newUser.updateDisplayName(name);
                 final newUid = newUser.uid;
-                await tempAuth.signOut();
 
-                // Write profile using the primary Admin session (passes isAdmin()).
-                await FirebaseFirestore.instance
-                    .collection('users')
-                    .doc(newUid)
-                    .set({
-                      'uid': newUid,
-                      'name': name,
-                      'fullName': name,
-                      'displayName': name,
-                      'email': email,
-                      'role': selectedStaffRole,
-                      'hasPassword': true,
-                      'isOnline': false,
-                      'status': 'Offline',
-                      'loginCount': 0,
-                      'createdByAdmin': FirebaseAuth.instance.currentUser?.uid,
-                      'createdAt': FieldValue.serverTimestamp(),
-                    });
+                final profileData = <String, dynamic>{
+                  'uid': newUid,
+                  'name': name,
+                  'fullName': name,
+                  'displayName': name,
+                  'email': email,
+                  'role': selectedStaffRole,
+                  'hasPassword': true,
+                  'isOnline': false,
+                  'status': 'Offline',
+                  'loginCount': 0,
+                  'createdByAdmin': FirebaseAuth.instance.currentUser?.uid,
+                  'createdAt': FieldValue.serverTimestamp(),
+                };
+
+                // 1) Try writing with the primary Admin session (passes isAdmin()
+                //    once updated firestore.rules are published).
+                try {
+                  await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(newUid)
+                      .set(profileData);
+                } on FirebaseException catch (fsErr) {
+                  if (fsErr.code == 'permission-denied') {
+                    // 2) Fallback for older live Firestore rules where
+                    //    `allow create: if isOwner(uid);` is still active:
+                    //    write via the newly signed-in secondary session before
+                    //    signing it out.
+                    try {
+                      tempFirestore = FirebaseFirestore.instanceFor(
+                        app: tempApp,
+                      );
+                      await tempFirestore
+                          .collection('users')
+                          .doc(newUid)
+                          .set(profileData);
+                    } catch (_) {
+                      // Roll back newly created Auth account so it never stays orphaned.
+                      if (createdNewAuthUser) {
+                        try {
+                          await newUser.delete();
+                        } catch (_) {}
+                      }
+                      rethrow;
+                    }
+                  } else {
+                    if (createdNewAuthUser) {
+                      try {
+                        await newUser.delete();
+                      } catch (_) {}
+                    }
+                    rethrow;
+                  }
+                }
+
+                await tempAuth.signOut();
 
                 if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                 if (context.mounted) {
@@ -426,6 +497,9 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                   );
                 }
               } finally {
+                try {
+                  await tempFirestore?.terminate();
+                } catch (_) {}
                 try {
                   await tempApp?.delete();
                 } catch (_) {}

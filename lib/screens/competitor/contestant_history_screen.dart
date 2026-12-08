@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'my_score_screen.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
 
 /// Unified Contestant Quiz History View with Emerald Arena styling.
-/// Displays completed quizzes, scores, ranks, and allows deleting history items.
+/// Displays completed quizzes, scores, and official ranks.
+/// History entries are read-only for contestants and are only removed
+/// automatically when an Admin deletes the quiz session.
 class ContestantHistoryScreen extends StatefulWidget {
   final bool mobile;
   final Widget? mobileHeader;
@@ -34,7 +37,8 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
   String? _error;
   List<QueryDocumentSnapshot<Map<String, dynamic>>> _quizzes = [];
   final Map<String, Map<String, dynamic>> _scoresByQuizId = {};
-  final Set<String> _deletedIds = {};
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sessionsSub;
+  int _loadGeneration = 0;
 
   int _totalScoreSum = 0;
   int? _bestRank;
@@ -42,10 +46,35 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchHistory();
+    _startHistoryListener();
   }
 
-  String _prefsKey(String uid) => 'contestant_deleted_history_$uid';
+  @override
+  void dispose() {
+    _sessionsSub?.cancel();
+    super.dispose();
+  }
+
+  void _startHistoryListener() {
+    _sessionsSub?.cancel();
+    _sessionsSub = FirebaseFirestore.instance
+        .collection('quiz_sessions')
+        .orderBy('createdAt', descending: true)
+        .limit(50)
+        .snapshots()
+        .listen(
+          (snapshot) {
+            _processQuizSnapshot(snapshot);
+          },
+          onError: (Object e) {
+            if (!mounted) return;
+            setState(() {
+              _error = e.toString();
+              _loading = false;
+            });
+          },
+        );
+  }
 
   DateTime? _toDate(dynamic value) {
     if (value is Timestamp) return value.toDate();
@@ -98,32 +127,38 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
     }
 
     try {
-      final uid = user.uid;
-      final prefs = await SharedPreferences.getInstance();
-      final localDeleted = prefs.getStringList(_prefsKey(uid)) ?? const [];
-      _deletedIds.addAll(localDeleted);
-
-      try {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(uid)
-            .get();
-        final remoteDeleted = userDoc.data()?['deletedHistoryQuizIds'];
-        if (remoteDeleted is List) {
-          for (final item in remoteDeleted) {
-            final id = item?.toString().trim() ?? '';
-            if (id.isNotEmpty) {
-              _deletedIds.add(id);
-            }
-          }
-        }
-      } catch (_) {}
-
       final quizSnapshot = await FirebaseFirestore.instance
           .collection('quiz_sessions')
           .orderBy('createdAt', descending: true)
           .limit(50)
           .get();
+      await _processQuizSnapshot(quizSnapshot);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _processQuizSnapshot(
+    QuerySnapshot<Map<String, dynamic>> quizSnapshot,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
+      return;
+    }
+
+    final int generation = ++_loadGeneration;
+
+    try {
+      final uid = user.uid;
 
       final scoresMap = <String, Map<String, dynamic>>{};
       int scoreSum = 0;
@@ -139,12 +174,6 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
               status == 'deleted') {
             return null;
           }
-          final code = data['quizCode']?.toString().trim().isNotEmpty == true
-              ? data['quizCode'].toString().trim()
-              : quiz.id;
-          if (_deletedIds.contains(quiz.id) || _deletedIds.contains(code)) {
-            return null;
-          }
 
           final scoreSnapshot = await quiz.reference
               .collection('scores')
@@ -153,11 +182,6 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
 
           if (!scoreSnapshot.exists) return null;
           final scoreData = Map<String, dynamic>.from(scoreSnapshot.data() ?? {});
-          if (scoreData['hiddenFromHistory'] == true) {
-            _deletedIds.add(quiz.id);
-            _deletedIds.add(code);
-            return null;
-          }
 
           try {
             final joinSnapshot = await quiz.reference
@@ -235,7 +259,7 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
         }),
       );
 
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _scoresByQuizId
           ..clear()
@@ -245,191 +269,16 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
             .toList();
         _totalScoreSum = scoreSum;
         _bestRank = topRank;
+        _error = null;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _error = e.toString();
         _loading = false;
       });
     }
-  }
-
-  Future<void> _deleteSingleHistory(
-    QueryDocumentSnapshot<Map<String, dynamic>> quiz,
-  ) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    final data = quiz.data();
-    final code = data['quizCode']?.toString().trim().isNotEmpty == true
-        ? data['quizCode'].toString().trim()
-        : quiz.id;
-    final title = data['title']?.toString().trim().isNotEmpty == true
-        ? data['title'].toString().trim()
-        : 'TechNoWiz Quiz';
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Row(
-          children: [
-            Icon(Icons.delete_outline_rounded, color: Colors.red),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Delete History',
-                style: TextStyle(
-                  color: darkGreen,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Are you sure you want to delete "$title" (Code: $code) from your history?',
-          style: const TextStyle(color: Colors.black54, height: 1.45),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('CANCEL', style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('DELETE'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final uid = user.uid;
-    setState(() {
-      _deletedIds.add(quiz.id);
-      _deletedIds.add(code);
-      _quizzes.removeWhere((q) => q.id == quiz.id);
-    });
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey(uid), _deletedIds.toList());
-
-    try {
-      await FirebaseFirestore.instance.collection('users').doc(uid).set({
-        'deletedHistoryQuizIds': FieldValue.arrayUnion([quiz.id, code]),
-      }, SetOptions(merge: true));
-    } catch (_) {}
-
-    try {
-      await quiz.reference.collection('scores').doc(uid).set({
-        'hiddenFromHistory': true,
-      }, SetOptions(merge: true));
-    } catch (_) {}
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Quiz removed from your history.'),
-        backgroundColor: primaryGreen,
-      ),
-    );
-  }
-
-  Future<void> _clearAllHistory() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _quizzes.isEmpty) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Row(
-          children: [
-            Icon(Icons.delete_sweep_rounded, color: Colors.red),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Clear All History',
-                style: TextStyle(
-                  color: darkGreen,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: const Text(
-          'Are you sure you want to clear your entire quiz history? This action cannot be undone.',
-          style: TextStyle(color: Colors.black54, height: 1.45),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('CANCEL', style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('CLEAR ALL'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final uid = user.uid;
-    final allIds = <String>[];
-    for (final quiz in _quizzes) {
-      allIds.add(quiz.id);
-      final data = quiz.data();
-      final code = data['quizCode']?.toString().trim();
-      if (code != null && code.isNotEmpty) {
-        allIds.add(code);
-      }
-    }
-
-    setState(() {
-      _deletedIds.addAll(allIds);
-      _quizzes.clear();
-      _scoresByQuizId.clear();
-    });
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey(uid), _deletedIds.toList());
-
-    try {
-      await FirebaseFirestore.instance.collection('users').doc(uid).set({
-        'deletedHistoryQuizIds': FieldValue.arrayUnion(allIds),
-      }, SetOptions(merge: true));
-    } catch (_) {}
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('All quiz history has been cleared.'),
-        backgroundColor: primaryGreen,
-      ),
-    );
   }
 
   Widget _buildHeroHeader() {
@@ -497,23 +346,6 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
                   ],
                 ),
               ),
-              if (_quizzes.isNotEmpty)
-                IconButton(
-                  tooltip: 'Clear All History',
-                  onPressed: _clearAllHistory,
-                  icon: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.delete_sweep_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 18),
@@ -949,15 +781,6 @@ class _ContestantHistoryScreenState extends State<ContestantHistoryScreen> {
                 ),
               ),
               const SizedBox(width: 4),
-              IconButton(
-                tooltip: 'Delete from history',
-                onPressed: () => _deleteSingleHistory(quiz),
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: Colors.red.shade400,
-                  size: 22,
-                ),
-              ),
               const Icon(
                 Icons.chevron_right_rounded,
                 color: Colors.black26,
