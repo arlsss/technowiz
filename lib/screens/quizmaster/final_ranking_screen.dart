@@ -296,6 +296,14 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
       data['status']?.toString().toLowerCase() == 'eliminated';
 
   bool _isProceededForCurrentLevel(Map<String, dynamic> data) {
+    final rawRejoinedLevel = data['rejoinedFromLevel'];
+    final rejoinedLevel = rawRejoinedLevel is num
+        ? rawRejoinedLevel.toInt()
+        : int.tryParse(rawRejoinedLevel?.toString() ?? '');
+    if (data['rejoined'] == true && rejoinedLevel == level) {
+      return true;
+    }
+
     final isProceeding =
         data['proceeded'] == true ||
         data['status']?.toString().toLowerCase() == 'proceeding';
@@ -434,6 +442,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
       final scores = await sessionRef.collection('scores').get();
       final requests = await sessionRef.collection('join_requests').get();
+      final Map<String, Map<String, dynamic>> scoresById = {
+        for (final d in scores.docs) d.id: d.data(),
+      };
       final eliminatedIds = <String>{
         for (final d in scores.docs)
           if (_isEliminated(d.data())) d.id,
@@ -472,9 +483,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
         final assignedRank = _lockedRankOrder[r.id];
         final bool isExplicitlyEliminated = eliminatedIds.contains(r.id);
-        final bool isExplicitlyProceeded = _isProceededForCurrentLevel(
-          r.data(),
-        );
+        final bool isExplicitlyProceeded =
+            _isProceededForCurrentLevel(r.data()) ||
+            _isProceededForCurrentLevel(scoresById[r.id] ?? const {});
 
         final bool shouldProceed = isExplicitlyProceeded
             ? true
@@ -784,8 +795,11 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
       batch.set(sessionRef.collection('scores').doc(contestantId), {
         'status': 'proceeding',
         'proceeded': true,
+        'rejoined': true,
+        'rejoinedFromLevel': level,
         'eliminated': false,
         'isEliminated': false,
+        'eliminationConfirmed': false,
         'eliminatedLevel': FieldValue.delete(),
         'eliminatedAt': FieldValue.delete(),
         'proceededFromLevel': level,
@@ -807,6 +821,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
           'status': 'approved',
           'proceeded': true,
           'proceededFromLevel': level,
+          'rejoined': true,
+          'rejoinedFromLevel': level,
           'eliminated': false,
           'isEliminated': false,
           'eliminatedAfterLevel': FieldValue.delete(),
@@ -831,31 +847,49 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
       );
 
       batch.set(
-        db
-            .collection('quiz_reports')
-            .doc(quizCode)
-            .collection('levels')
-            .doc('level_$level')
-            .collection('contestants')
-            .doc(contestantId),
+        sessionRef.collection('participants').doc(contestantId),
         {
-          'contestantId': contestantId,
-          'name': contestantName,
-          'score': score,
-          'rank': rank,
-          'level': level,
-          'quizCode': quizCode,
-          'status': 'proceeding',
+          'status': 'approved',
+          'proceeded': true,
+          'proceededFromLevel': level,
+          'rejoined': true,
+          'rejoinedFromLevel': level,
           'eliminated': false,
           'isEliminated': false,
+          'eliminationConfirmed': false,
           'eliminatedLevel': FieldValue.delete(),
-          'eliminatedAt': FieldValue.delete(),
-          'proceededAt': FieldValue.serverTimestamp(),
         },
         SetOptions(merge: true),
       );
 
       await batch.commit();
+
+      // Best-effort sync to quiz_reports subcollection (kept outside the
+      // primary batch so restricted report rules never roll back a rejoin).
+      try {
+        await db
+            .collection('quiz_reports')
+            .doc(quizCode)
+            .collection('levels')
+            .doc('level_$level')
+            .collection('contestants')
+            .doc(contestantId)
+            .set({
+              'contestantId': contestantId,
+              'name': contestantName,
+              'score': score,
+              'rank': rank,
+              'level': level,
+              'quizCode': quizCode,
+              'status': 'proceeding',
+              'rejoined': true,
+              'eliminated': false,
+              'isEliminated': false,
+              'eliminatedLevel': FieldValue.delete(),
+              'eliminatedAt': FieldValue.delete(),
+              'proceededAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+      } catch (_) {}
 
       if (!context.mounted) return;
 
@@ -958,6 +992,10 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
           'eliminationConfirmed': true,
           'eliminated': true,
           'isEliminated': true,
+          'proceeded': false,
+          'rejoined': false,
+          'proceededFromLevel': FieldValue.delete(),
+          'rejoinedFromLevel': FieldValue.delete(),
           'ready': false,
           'readyResponded': false,
           'contestantDecision': 'eliminated',
@@ -972,29 +1010,28 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         SetOptions(merge: true),
       );
 
-      batch.set(
-        db
+      await batch.commit();
+
+      try {
+        await db
             .collection('quiz_reports')
             .doc(quizCode)
             .collection('levels')
             .doc('level_$level')
             .collection('contestants')
-            .doc(contestantId),
-        {
-          'contestantId': contestantId,
-          'name': contestantName,
-          'score': score,
-          'rank': rank,
-          'level': level,
-          'quizCode': quizCode,
-          'status': 'eliminated',
-          'eliminatedLevel': level,
-          'eliminatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
-
-      await batch.commit();
+            .doc(contestantId)
+            .set({
+              'contestantId': contestantId,
+              'name': contestantName,
+              'score': score,
+              'rank': rank,
+              'level': level,
+              'quizCode': quizCode,
+              'status': 'eliminated',
+              'eliminatedLevel': level,
+              'eliminatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+      } catch (_) {}
 
       if (!context.mounted) return;
 
@@ -1617,7 +1654,11 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                                               null &&
                                                                           configuredProceedCount >
                                                                               0
-                                                                      ? 'Top $configuredProceedCount will advance to Level ${level + 1} (Auto-proceed)'
+                                                                      ? (qualifiedIndices
+                                                                                    .length >
+                                                                                configuredProceedCount
+                                                                            ? 'Top $configuredProceedCount + ${qualifiedIndices.length - configuredProceedCount} rejoined will advance to Level ${level + 1}'
+                                                                            : 'Top $configuredProceedCount will advance to Level ${level + 1} (Auto-proceed)')
                                                                       : 'Proceeding to Level ${level + 1} (Auto-proceed)',
                                                                   style: TextStyle(
                                                                     color: Colors
@@ -1738,6 +1779,19 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                             }
                                                           }
 
+                                                          final bool isRejoined =
+                                                              (data['rejoined'] ==
+                                                                      true &&
+                                                                  _isProceededForCurrentLevel(
+                                                                    data,
+                                                                  )) ||
+                                                              (configuredProceedCount !=
+                                                                      null &&
+                                                                  configuredProceedCount >
+                                                                      0 &&
+                                                                  ranks[index] >
+                                                                      configuredProceedCount);
+
                                                           return _buildQualifiedCard(
                                                             context: context,
                                                             rank: ranks[index],
@@ -1760,6 +1814,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                             ),
                                                             configuredProceedCount:
                                                                 configuredProceedCount,
+                                                            isRejoined:
+                                                                isRejoined,
                                                           );
                                                         },
                                                       ),
@@ -2644,6 +2700,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
     required List<String> members,
     required int score,
     int? configuredProceedCount,
+    bool isRejoined = false,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -2702,9 +2759,12 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                 ],
                 const SizedBox(height: 3),
                 Text(
-                  configuredProceedCount != null && configuredProceedCount > 0
-                      ? 'TOP $configuredProceedCount • QUALIFIED TO PROCEED'
-                      : 'QUALIFIED TO PROCEED',
+                  isRejoined
+                      ? 'REJOINED • QUALIFIED TO PROCEED'
+                      : (configuredProceedCount != null &&
+                                configuredProceedCount > 0
+                            ? 'TOP $configuredProceedCount • QUALIFIED TO PROCEED'
+                            : 'QUALIFIED TO PROCEED'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -2740,18 +2800,18 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: const Color(0xFF86EFAC)),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.check_rounded,
                       size: 11,
                       color: Color(0xFF15803D),
                     ),
-                    SizedBox(width: 2),
+                    const SizedBox(width: 2),
                     Text(
-                      'QUALIFIED',
-                      style: TextStyle(
+                      isRejoined ? 'REJOINED' : 'QUALIFIED',
+                      style: const TextStyle(
                         color: Color(0xFF15803D),
                         fontSize: 9.5,
                         fontWeight: FontWeight.w800,

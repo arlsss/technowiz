@@ -147,6 +147,10 @@ service cloud.firestore {
     match /quiz_reports/{reportId} {
       allow read: if isStaff();
       allow write: if isStaff();
+
+      match /{subpath=**} {
+        allow read, write: if isStaff();
+      }
     }
 
     // =========================================================================
