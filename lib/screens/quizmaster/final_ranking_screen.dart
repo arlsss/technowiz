@@ -605,6 +605,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             'proceeded': true,
             'eliminated': false,
             'isEliminated': false,
+            'eliminationConfirmed': false,
             'proceededFromLevel': level,
             'nextLevel': level + 1,
             'proceededAt': FieldValue.serverTimestamp(),
@@ -645,6 +646,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             'status': 'eliminated',
             'eliminated': true,
             'isEliminated': true,
+            'eliminationConfirmed': true,
             'eliminatedLevel': elimLevel,
             'decisionLevel': level,
           };
@@ -660,6 +662,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             'status': 'eliminated',
             'eliminated': true,
             'isEliminated': true,
+            'eliminationConfirmed': true,
             'eliminatedLevel': elimLevel,
             if (elimLevel == level)
               'eliminatedAt': FieldValue.serverTimestamp(),
@@ -1072,8 +1075,11 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         'status': 'eliminated',
         'eliminated': true,
         'isEliminated': true,
+        'eliminationConfirmed': true,
         'proceeded': false,
+        'rejoined': false,
         'proceededFromLevel': FieldValue.delete(),
+        'rejoinedFromLevel': FieldValue.delete(),
         'proceededAt': FieldValue.delete(),
         'eliminatedLevel': level,
         'eliminatedAt': FieldValue.serverTimestamp(),
@@ -1105,6 +1111,20 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
           'rankLevel': level,
           'decisionMessage': 'Thank you for participating!',
           'decisionAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+
+      batch.set(
+        sessionRef.collection('participants').doc(contestantId),
+        {
+          'status': 'eliminated',
+          'eliminated': true,
+          'isEliminated': true,
+          'eliminationConfirmed': true,
+          'proceeded': false,
+          'rejoined': false,
+          'eliminatedLevel': level,
         },
         SetOptions(merge: true),
       );
@@ -2982,9 +3002,16 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
+        color: isConfirmed
+            ? const Color(0xFFF3F4F6)
+            : const Color(0xFFFEF2F2),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFECACA), width: 1.2),
+        border: Border.all(
+          color: isConfirmed
+              ? const Color(0xFFD1D5DB)
+              : const Color(0xFFFECACA),
+          width: 1.2,
+        ),
       ),
       child: Row(
         children: [
@@ -3018,7 +3045,9 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Colors.red.shade900,
+                    color: isConfirmed
+                        ? Colors.grey.shade700
+                        : Colors.red.shade900,
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                   ),
@@ -3050,7 +3079,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: isConfirmed
-                        ? Colors.grey.shade700
+                        ? Colors.grey.shade600
                         : Colors.red.shade700,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -3066,8 +3095,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             children: [
               Text(
                 '$score pts',
-                style: const TextStyle(
-                  color: darkBlue,
+                style: TextStyle(
+                  color: isConfirmed ? Colors.grey.shade700 : darkBlue,
                   fontWeight: FontWeight.bold,
                   fontSize: 14.5,
                 ),
