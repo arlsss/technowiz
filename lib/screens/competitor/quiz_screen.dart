@@ -20,6 +20,7 @@ import '../../services/tie_breaker_engine.dart';
 import '../../widgets/celebration_party_poppers.dart';
 import '../../utils/refresh_blocker.dart';
 import '../../widgets/urgent_timer_edge_flash.dart';
+import '../../widgets/final_tally_modal.dart';
 
 class QuizScreen extends StatefulWidget {
   final String quizCode;
@@ -13287,266 +13288,15 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                         vertical: 20,
                                       ),
                                       child: ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                          maxWidth:
-                                              _finishedCongratulationsTabIndex ==
-                                                  1
-                                              ? 620
-                                              : 440,
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 440,
                                         ),
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             // ==========================================
-                                            // TOP NAVIGATION BAR (My Result vs Overall Tally)
+                                            // MY RESULT CARD (Final Tally opens via side nav modal)
                                             // ==========================================
-                                            Container(
-                                              margin: const EdgeInsets.only(
-                                                bottom: 16,
-                                              ),
-                                              padding: const EdgeInsets.all(4),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white,
-                                                borderRadius:
-                                                    BorderRadius.circular(30),
-                                                border: Border.all(
-                                                  color: const Color(
-                                                    0xFFE2E8F0,
-                                                  ),
-                                                  width: 1.2,
-                                                ),
-                                                boxShadow: [
-                                                  BoxShadow(
-                                                    color: Colors.black
-                                                        .withValues(
-                                                          alpha: 0.08,
-                                                        ),
-                                                    blurRadius: 10,
-                                                    offset: const Offset(0, 3),
-                                                  ),
-                                                ],
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: InkWell(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            26,
-                                                          ),
-                                                      onTap: () {
-                                                        if (_finishedCongratulationsTabIndex !=
-                                                            0) {
-                                                          setState(
-                                                            () =>
-                                                                _finishedCongratulationsTabIndex =
-                                                                    0,
-                                                          );
-                                                          _saveQuizTabIndex(
-                                                            _contestantCongratsTabKey,
-                                                            0,
-                                                          );
-                                                        }
-                                                      },
-                                                      child: AnimatedContainer(
-                                                        duration:
-                                                            const Duration(
-                                                              milliseconds: 200,
-                                                            ),
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              vertical: 10,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              _finishedCongratulationsTabIndex ==
-                                                                  0
-                                                              ? primaryGreen
-                                                              : Colors
-                                                                    .transparent,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                26,
-                                                              ),
-                                                          boxShadow:
-                                                              _finishedCongratulationsTabIndex ==
-                                                                  0
-                                                              ? [
-                                                                  BoxShadow(
-                                                                    color: primaryGreen
-                                                                        .withValues(
-                                                                          alpha:
-                                                                              0.35,
-                                                                        ),
-                                                                    blurRadius:
-                                                                        8,
-                                                                    offset:
-                                                                        const Offset(
-                                                                          0,
-                                                                          2,
-                                                                        ),
-                                                                  ),
-                                                                ]
-                                                              : null,
-                                                        ),
-                                                        child: Row(
-                                                          mainAxisAlignment:
-                                                              MainAxisAlignment
-                                                                  .center,
-                                                          children: [
-                                                            Icon(
-                                                              Icons
-                                                                  .emoji_events_rounded,
-                                                              size: 18,
-                                                              color:
-                                                                  _finishedCongratulationsTabIndex ==
-                                                                      0
-                                                                  ? Colors.white
-                                                                  : const Color(
-                                                                      0xFF64748B,
-                                                                    ),
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 8,
-                                                            ),
-                                                            Text(
-                                                              "MY RESULT",
-                                                              style: TextStyle(
-                                                                fontSize: 13,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w800,
-                                                                letterSpacing:
-                                                                    0.5,
-                                                                color:
-                                                                    _finishedCongratulationsTabIndex ==
-                                                                        0
-                                                                    ? Colors
-                                                                          .white
-                                                                    : const Color(
-                                                                        0xFF64748B,
-                                                                      ),
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  Expanded(
-                                                    child: InkWell(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            26,
-                                                          ),
-                                                      onTap: () {
-                                                        if (_finishedCongratulationsTabIndex !=
-                                                            1) {
-                                                          setState(
-                                                            () =>
-                                                                _finishedCongratulationsTabIndex =
-                                                                    1,
-                                                          );
-                                                          _saveQuizTabIndex(
-                                                            _contestantCongratsTabKey,
-                                                            1,
-                                                          );
-                                                        }
-                                                      },
-                                                      child: AnimatedContainer(
-                                                        duration:
-                                                            const Duration(
-                                                              milliseconds: 200,
-                                                            ),
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              vertical: 10,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              _finishedCongratulationsTabIndex ==
-                                                                  1
-                                                              ? primaryGreen
-                                                              : Colors
-                                                                    .transparent,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                26,
-                                                              ),
-                                                          boxShadow:
-                                                              _finishedCongratulationsTabIndex ==
-                                                                  1
-                                                              ? [
-                                                                  BoxShadow(
-                                                                    color: primaryGreen
-                                                                        .withValues(
-                                                                          alpha:
-                                                                              0.35,
-                                                                        ),
-                                                                    blurRadius:
-                                                                        8,
-                                                                    offset:
-                                                                        const Offset(
-                                                                          0,
-                                                                          2,
-                                                                        ),
-                                                                  ),
-                                                                ]
-                                                              : null,
-                                                        ),
-                                                        child: Row(
-                                                          mainAxisAlignment:
-                                                              MainAxisAlignment
-                                                                  .center,
-                                                          children: [
-                                                            Icon(
-                                                              Icons
-                                                                  .leaderboard_rounded,
-                                                              size: 18,
-                                                              color:
-                                                                  _finishedCongratulationsTabIndex ==
-                                                                      1
-                                                                  ? Colors.white
-                                                                  : const Color(
-                                                                      0xFF64748B,
-                                                                    ),
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 8,
-                                                            ),
-                                                            Text(
-                                                              "FINAL TALLY",
-                                                              style: TextStyle(
-                                                                fontSize: 13,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w800,
-                                                                letterSpacing:
-                                                                    0.5,
-                                                                color:
-                                                                    _finishedCongratulationsTabIndex ==
-                                                                        1
-                                                                    ? Colors
-                                                                          .white
-                                                                    : const Color(
-                                                                        0xFF64748B,
-                                                                      ),
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-
-                                            // ==========================================
-                                            // TAB 0: MY RESULT CARD
-                                            // ==========================================
-                                            if (_finishedCongratulationsTabIndex ==
-                                                0)
                                               Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -13981,20 +13731,40 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                                   ],
                                                 ),
                                               )
-                                            // ==========================================
-                                            // TAB 1: FINAL TALLY CARD
-                                            // ==========================================
-                                            else
-                                              _buildFinishedOverallTallyCard(
-                                                context: context,
-                                                tallyList: tallyList,
-                                                sortedLevels: sortedLevels,
-                                              ),
+                                            ,
                                           ],
                                         ),
                                       ),
                                     ),
                                   ),
+                                ),
+                              ),
+                              Positioned(
+                                right: 0,
+                                top: MediaQuery.sizeOf(context).height * 0.36,
+                                child: FinalTallySideNavButton(
+                                  onTap: () {
+                                    showFinalTallyModalBox(
+                                      context,
+                                      entries: tallyList
+                                          .map(
+                                            (row) => FinalTallyEntry(
+                                              uid: row.uid,
+                                              name: row.name,
+                                              isTeam: row.isTeam,
+                                              teamMembers: row.teamMembers,
+                                              levelScores: row.levelScores,
+                                              tieBreakerScore:
+                                                  row.tieBreakerScore,
+                                              totalScore: row.totalScore,
+                                              rank: row.rank,
+                                              isMe: row.isMe,
+                                            ),
+                                          )
+                                          .toList(),
+                                      sortedLevels: sortedLevels,
+                                    );
+                                  },
                                 ),
                               ),
                               if (!_hasCelebrationPopperPlayed &&
@@ -14033,6 +13803,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   // ==========================================================
   // FINISHED FINAL TALLY CARD (All Contestants Standings & Levels)
   // ==========================================================
+  // ignore: unused_element
   Widget _buildFinishedOverallTallyCard({
     required BuildContext context,
     required List<_FinishedTallyRowData> tallyList,
