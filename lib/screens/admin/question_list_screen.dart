@@ -382,30 +382,143 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
 
   // ============================================================
 
+  String _canonicalQuestionCategory(Map<String, dynamic> data) {
+    final type = (data['questionType']?.toString() ?? '').trim().toLowerCase();
+    if (type == 'multiple choice' || type == 'multiple_choice' || type == 'mcq') {
+      return 'Multiple Choice';
+    }
+    if (type == 'identification') {
+      return 'Identification';
+    }
+    if (type == 'true/false' ||
+        type == 'true or false' ||
+        type == 'truefalse' ||
+        type == 'true / false' ||
+        type.contains('true') ||
+        type.contains('false')) {
+      return 'True/False';
+    }
+    if (type == 'fill in the blank' ||
+        type == 'fill-in-the-blank' ||
+        type == 'fill_in_the_blank' ||
+        type == 'fill in blank' ||
+        type.contains('fill')) {
+      return 'Fill in the Blank';
+    }
+    return 'Other';
+  }
+
+  Future<void> _deleteLegacyQuestions(
+    BuildContext context,
+    List<QueryDocumentSnapshot> legacyDocs,
+  ) async {
+    if (legacyDocs.isEmpty) return;
+
+    final typesFound = legacyDocs
+        .map((d) {
+          final data = d.data() as Map<String, dynamic>;
+          final raw = (data['questionType'] ?? '').toString().trim();
+          return raw.isEmpty ? 'Unspecified' : raw;
+        })
+        .toSet()
+        .join(', ');
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_sweep_rounded, color: redColor, size: 24),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Delete Legacy Questions?',
+                style: TextStyle(
+                  color: textDark,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'This will permanently delete ${legacyDocs.length} legacy/other question${legacyDocs.length == 1 ? '' : 's'} ($typesFound) from the Firestore database so your total matches the 4 question types.',
+          style: const TextStyle(color: textGrey, fontSize: 13, height: 1.5),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: textGrey, fontWeight: FontWeight.w700),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: redColor,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Text(
+              'Delete (${legacyDocs.length})',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      final db = FirebaseFirestore.instance;
+      const chunkSize = 400;
+      for (int i = 0; i < legacyDocs.length; i += chunkSize) {
+        final batch = db.batch();
+        final end = (i + chunkSize < legacyDocs.length)
+            ? i + chunkSize
+            : legacyDocs.length;
+        for (int j = i; j < end; j++) {
+          batch.delete(legacyDocs[j].reference);
+        }
+        await batch.commit();
+      }
+      if (!mounted) return;
+      if (selectedFilter == 'Other') {
+        setState(() => selectedFilter = 'All');
+        AdminNavPersistence.savePage(
+          'question_list',
+          questionListFilter: 'All',
+        );
+      }
+      _showMessage(
+        '${legacyDocs.length} legacy question${legacyDocs.length == 1 ? '' : 's'} permanently deleted from database.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Failed to delete legacy questions: $e', isError: true);
+    }
+  }
+
   bool matchesFilter(Map<String, dynamic> data) {
     if (selectedFilter == 'All') {
       return true;
     }
 
-    final type = (data['questionType']?.toString() ?? '').trim().toLowerCase();
-
-    final filter = selectedFilter.trim().toLowerCase();
-
-    if (filter == 'fill in the blank') {
-      return type == 'fill in the blank' ||
-          type == 'fill-in-the-blank' ||
-          type == 'fill_in_the_blank' ||
-          type == 'fill in blank';
+    final category = _canonicalQuestionCategory(data);
+    if (selectedFilter == 'Other') {
+      return category == 'Other';
     }
 
-    if (filter == 'true/false' || filter == 'true or false') {
-      return type == 'true/false' ||
-          type == 'true or false' ||
-          type == 'truefalse' ||
-          type == 'true / false';
-    }
-
-    return type == filter;
+    return category.toLowerCase() == selectedFilter.trim().toLowerCase();
   }
 
   List<String> _extractAcceptedAnswers(Map<String, dynamic> data) {
@@ -1689,18 +1802,21 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
             int identificationCount = 0;
             int trueFalseCount = 0;
             int fillBlankCount = 0;
+            final List<QueryDocumentSnapshot> legacyQuestions = [];
 
             for (final doc in allQuestions) {
               final data = doc.data() as Map<String, dynamic>;
-              final type = (data['questionType'] ?? '').toString().toLowerCase();
-              if (type == 'multiple choice') {
+              final category = _canonicalQuestionCategory(data);
+              if (category == 'Multiple Choice') {
                 multipleChoiceCount++;
-              } else if (type == 'identification') {
+              } else if (category == 'Identification') {
                 identificationCount++;
-              } else if (type.contains('true') || type.contains('false')) {
+              } else if (category == 'True/False') {
                 trueFalseCount++;
-              } else if (type.contains('fill')) {
+              } else if (category == 'Fill in the Blank') {
                 fillBlankCount++;
+              } else {
+                legacyQuestions.add(doc);
               }
             }
 
@@ -1792,6 +1908,10 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                                         filterButton('True/False'),
                                         const SizedBox(width: 7),
                                         filterButton('Fill in the Blank'),
+                                        if (legacyQuestions.isNotEmpty) ...[
+                                          const SizedBox(width: 7),
+                                          filterButton('Other'),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -1799,6 +1919,100 @@ class _QuestionListScreenState extends State<QuestionListScreen> {
                               ),
                             ],
                           ),
+
+                          if (legacyQuestions.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFFCD34D),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.info_outline_rounded,
+                                    color: Color(0xFFB45309),
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      '${legacyQuestions.length} legacy/other question${legacyQuestions.length == 1 ? '' : 's'} in database (outside the 4 types above).',
+                                      style: const TextStyle(
+                                        color: Color(0xFF92400E),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  TextButton(
+                                    onPressed: () {
+                                      setState(() => selectedFilter = 'Other');
+                                      AdminNavPersistence.savePage(
+                                        'question_list',
+                                        questionListFilter: 'Other',
+                                      );
+                                    },
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFF92400E),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    child: const Text(
+                                      'View',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  ElevatedButton(
+                                    onPressed: () => _deleteLegacyQuestions(
+                                      context,
+                                      legacyQuestions,
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: redColor,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Delete (${legacyQuestions.length})',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
 
                           const SizedBox(height: 18),
 
