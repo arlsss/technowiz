@@ -227,8 +227,8 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                   ),
                 ],
               ),
-              content: SizedBox(
-                width: 400,
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,8 +460,8 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                   ),
                 ],
               ),
-              content: SizedBox(
-                width: 420,
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -3025,181 +3025,265 @@ class _ManageUsersScreenState extends State<ManageUsersScreen> {
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
                                     17,
-
                                     15,
-
                                     17,
-
                                     13,
                                   ),
-
-                                  child: Row(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                        width: 4,
-
-                                        height: 23,
-
-                                        decoration: BoxDecoration(
-                                          color: primaryPurple,
-
-                                          borderRadius: BorderRadius.circular(
-                                            5,
-                                          ),
-                                        ),
-                                      ),
-
-                                      const SizedBox(width: 9),
-
-                                      const Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-
-                                          children: [
-                                            Text(
-                                              "Users",
-
-                                              style: TextStyle(
-                                                color: textDark,
-
-                                                fontSize: 16,
-
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-
-                                            SizedBox(height: 2),
-
-                                            Text(
-                                              "Manage registered users and account types",
-
-                                              style: TextStyle(
-                                                color: textGrey,
-
-                                                fontSize: 10,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-
-                                      ElevatedButton.icon(
-                                        onPressed: () =>
-                                            _showProvisionStaffDialog(context),
-                                        icon: const Icon(
-                                          Icons.person_add_alt_1_rounded,
-                                          size: 15,
-                                        ),
-                                        label: const Text(
-                                          "Add Staff",
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: primaryPurple,
-                                          foregroundColor: Colors.white,
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 8,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-
-                                      if (_selectedFilter != 'ALL') ...[
-                                        InkWell(
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-                                          onTap: () => setState(
-                                            () => _selectedFilter = 'ALL',
-                                          ),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 9,
-                                              vertical: 5,
-                                            ),
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Container(
+                                            width: 4,
+                                            height: 23,
                                             decoration: BoxDecoration(
-                                              color: primaryPurple.withValues(
-                                                alpha: 0.1,
-                                              ),
+                                              color: primaryPurple,
                                               borderRadius:
-                                                  BorderRadius.circular(20),
-                                              border: Border.all(
-                                                color: primaryPurple.withValues(
-                                                  alpha: 0.4,
-                                                ),
-                                                width: 1,
-                                              ),
+                                                  BorderRadius.circular(5),
                                             ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
+                                          ),
+                                          const SizedBox(width: 9),
+                                          const Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  "Filter: $_selectedFilter",
-                                                  style: const TextStyle(
-                                                    color: primaryPurple,
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w700,
+                                                  "Users",
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: textDark,
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
-                                                const SizedBox(width: 4),
-                                                const Icon(
-                                                  Icons.close_rounded,
-                                                  size: 13,
-                                                  color: primaryPurple,
+                                                SizedBox(height: 2),
+                                                Text(
+                                                  "Manage registered users and account types",
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: textGrey,
+                                                    fontSize: 10.5,
+                                                  ),
                                                 ),
                                               ],
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                      ],
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-
-                                          vertical: 6,
-                                        ),
-
-                                        decoration: BoxDecoration(
-                                          color: lightPurple,
-
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-
-                                          border: Border.all(
-                                            color: primaryPurple.withValues(
-                                              alpha: 0.22,
+                                          const SizedBox(width: 10),
+                                          ElevatedButton.icon(
+                                            onPressed: () =>
+                                                _showProvisionStaffDialog(
+                                                  context,
+                                                ),
+                                            icon: const Icon(
+                                              Icons.person_add_alt_1_rounded,
+                                              size: 15,
                                             ),
-                                            width: 1,
+                                            label: const Text(
+                                              "Add Staff",
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: primaryPurple,
+                                              foregroundColor: Colors.white,
+                                              elevation: 0,
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: isMobile ? 10 : 12,
+                                                vertical: 8,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
                                           ),
-                                        ),
-
-                                        child: Text(
-                                          _selectedFilter == 'ALL'
-                                              ? "${users.length} Users"
-                                              : "${filteredUsers.length} of ${users.length} Users",
-
-                                          style: const TextStyle(
-                                            color: primaryPurple,
-
-                                            fontSize: 10.5,
-
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
+                                          if (!isMobile) ...[
+                                            const SizedBox(width: 8),
+                                            if (_selectedFilter != 'ALL') ...[
+                                              InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                                onTap: () => setState(
+                                                  () =>
+                                                      _selectedFilter = 'ALL',
+                                                ),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 9,
+                                                        vertical: 5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: primaryPurple
+                                                        .withValues(alpha: 0.1),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          20,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: primaryPurple
+                                                          .withValues(
+                                                            alpha: 0.4,
+                                                          ),
+                                                      width: 1,
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        "Filter: $_selectedFilter",
+                                                        style: const TextStyle(
+                                                          color: primaryPurple,
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      const Icon(
+                                                        Icons.close_rounded,
+                                                        size: 13,
+                                                        color: primaryPurple,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                            ],
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: lightPurple,
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                                border: Border.all(
+                                                  color: primaryPurple
+                                                      .withValues(alpha: 0.22),
+                                                  width: 1,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                _selectedFilter == 'ALL'
+                                                    ? "${users.length} Users"
+                                                    : "${filteredUsers.length} of ${users.length} Users",
+                                                style: const TextStyle(
+                                                  color: primaryPurple,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
                                       ),
+                                      if (isMobile) ...[
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            if (_selectedFilter != 'ALL')
+                                              InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                                onTap: () => setState(
+                                                  () =>
+                                                      _selectedFilter = 'ALL',
+                                                ),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: primaryPurple
+                                                        .withValues(alpha: 0.1),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          20,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: primaryPurple
+                                                          .withValues(
+                                                            alpha: 0.4,
+                                                          ),
+                                                      width: 1,
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Text(
+                                                        "Filter: $_selectedFilter",
+                                                        style: const TextStyle(
+                                                          color: primaryPurple,
+                                                          fontSize: 10.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 4),
+                                                      const Icon(
+                                                        Icons.close_rounded,
+                                                        size: 13,
+                                                        color: primaryPurple,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: lightPurple,
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                                border: Border.all(
+                                                  color: primaryPurple
+                                                      .withValues(alpha: 0.22),
+                                                  width: 1,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                _selectedFilter == 'ALL'
+                                                    ? "${users.length} Users"
+                                                    : "${filteredUsers.length} of ${users.length} Users",
+                                                style: const TextStyle(
+                                                  color: primaryPurple,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
