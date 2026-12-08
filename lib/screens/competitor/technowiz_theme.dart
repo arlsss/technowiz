@@ -1006,7 +1006,7 @@ void showTopNotice(
   BuildContext context,
   String message, {
   bool isError = false,
-  Duration duration = const Duration(milliseconds: 3200),
+  Duration duration = const Duration(seconds: 5),
 }) {
   TopNotificationManager.show(
     context,
@@ -1035,7 +1035,7 @@ void showTopSnackBar(BuildContext context, SnackBar snackBar) {
     context,
     text,
     isError: isError,
-    duration: snackBar.duration,
+    duration: const Duration(seconds: 5),
   );
 }
 
@@ -1063,6 +1063,7 @@ class TopNotificationManager {
           SnackBar(
             content: Text(message),
             backgroundColor: isError ? Colors.red : const Color(0xFF16A34A),
+            duration: duration,
             behavior: SnackBarBehavior.floating,
             margin: EdgeInsets.only(
               bottom: screenHeight > 180 ? screenHeight - 140 : 20,

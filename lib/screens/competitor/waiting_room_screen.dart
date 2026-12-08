@@ -166,7 +166,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
       const SnackBar(
         content: Text('This quiz was deleted by the Admin.'),
         backgroundColor: Colors.red,
-        duration: Duration(seconds: 4),
+        duration: Duration(seconds: 5),
       ),
     );
 

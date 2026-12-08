@@ -319,7 +319,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       const SnackBar(
         content: Text('This quiz was deleted by the Admin.'),
         backgroundColor: Colors.red,
-        duration: Duration(seconds: 4),
+        duration: Duration(seconds: 5),
       ),
     );
 
@@ -1213,6 +1213,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               'Tie marked as KEEP SHARED. You can now publish winners once all ties are handled.',
             ),
             backgroundColor: Color(0xFF16A34A),
+            duration: Duration(seconds: 5),
           ),
         );
       }
@@ -1222,6 +1223,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           SnackBar(
             content: Text('Failed to mark shared rank: $e'),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -1290,6 +1292,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
               'Tie-break priority awarded to ${contestant.effectiveName} within Rank ${contestant.rank}!',
             ),
             backgroundColor: const Color(0xFF16A34A),
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -1299,6 +1302,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           SnackBar(
             content: Text('Failed to resolve tie: $e'),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -1408,6 +1412,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                 'All prepared tie-breaker questions have been used. Please use manual BREAK TIE or KEEP SHARED.',
               ),
               backgroundColor: Colors.orange,
+              duration: Duration(seconds: 5),
             ),
           );
         }
@@ -1874,6 +1879,7 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
           SnackBar(
             content: Text('Failed to publish winners: $e'),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }

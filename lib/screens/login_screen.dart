@@ -368,8 +368,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Please enter email/username and password"),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -549,8 +548,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text("Unknown user role: $role"),
-            backgroundColor: Colors.redAccent,
-          ),
+            backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5),),
         );
       }
     } on FirebaseAuthException catch (e) {
@@ -568,12 +566,12 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text(message), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } finally {
       if (mounted) {
@@ -699,8 +697,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text('Could not send password setup email: $err'),
-                backgroundColor: Colors.redAccent,
-              ),
+                backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5),),
             );
           }
         }
@@ -1173,7 +1170,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text(message), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } catch (e) {
       if (!mounted) return;
@@ -1181,8 +1178,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("Google Sign-In Error: $e"),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5),),
       );
     } finally {
       if (mounted) {
@@ -1293,16 +1289,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Password reset link sent to your email.'),
-                    backgroundColor: Colors.green,
-                  ),
+                    backgroundColor: Colors.green, duration: Duration(seconds: 5),),
                 );
               } catch (e) {
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text('Error: $e'),
-                    backgroundColor: Colors.redAccent,
-                  ),
+                    backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5),),
                 );
               }
             },
@@ -2511,8 +2505,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
           content: Text(
             "Please set a TechNoWiz password (at least 6 characters) so you can also log in with Email & Password.",
           ),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -2520,8 +2513,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Passwords do not match."),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -2533,8 +2525,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Palihug ibutang ang Team Name."),
-            backgroundColor: Colors.redAccent,
-          ),
+            backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
         );
         return;
       }
@@ -2546,8 +2537,7 @@ class _GoogleRoleDialogState extends State<_GoogleRoleDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Palihug ibutang ang mga miyembro sa team."),
-            backgroundColor: Colors.redAccent,
-          ),
+            backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
         );
         return;
       }
@@ -3144,8 +3134,7 @@ class _LinkGooglePasswordDialogState extends State<_LinkGooglePasswordDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Password must be at least 6 characters.'),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -3153,8 +3142,7 @@ class _LinkGooglePasswordDialogState extends State<_LinkGooglePasswordDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Passwords do not match.'),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }

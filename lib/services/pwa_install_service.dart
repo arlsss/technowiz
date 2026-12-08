@@ -41,6 +41,7 @@ class PwaInstallService {
               'TechNoWiz is being installed! Open it anytime from your Home Screen.',
             ),
             backgroundColor: Color(0xFF16A34A),
+            duration: Duration(seconds: 5),
           ),
         );
         return;

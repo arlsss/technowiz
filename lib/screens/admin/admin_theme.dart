@@ -1107,7 +1107,7 @@ class AdminNotification {
     bool isError = false,
     bool isWarning = false,
     IconData? icon,
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 5),
   }) {
     if (!context.mounted) return;
 
@@ -1183,7 +1183,7 @@ class AdminNotification {
   static void success(
     BuildContext context,
     String message, {
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 5),
   }) {
     show(context, message, isError: false, duration: duration);
   }
@@ -1191,7 +1191,7 @@ class AdminNotification {
   static void error(
     BuildContext context,
     String message, {
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 5),
   }) {
     show(context, message, isError: true, duration: duration);
   }
@@ -1199,7 +1199,7 @@ class AdminNotification {
   static void warning(
     BuildContext context,
     String message, {
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 5),
   }) {
     show(context, message, isWarning: true, duration: duration);
   }

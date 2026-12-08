@@ -1477,7 +1477,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   void _showTopNotification(
     String message, {
     bool error = false,
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 5),
   }) {
     if (!mounted) return;
     AdminNotification.show(
@@ -1493,7 +1493,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   void showMessage(
     String message, {
     bool error = false,
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 5),
   }) {
     _showTopNotification(message, error: error, duration: duration);
   }

@@ -721,7 +721,7 @@ void showQuizMasterTopNotification(
   bool isSuccess = false,
   bool isWarning = false,
   IconData? icon,
-  Duration duration = const Duration(milliseconds: 2800),
+  Duration duration = const Duration(seconds: 5),
 }) {
   if (message.trim().isEmpty) return;
 

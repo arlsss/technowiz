@@ -297,7 +297,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
       const SnackBar(
         content: Text('This quiz was deleted by the Admin.'),
         backgroundColor: Colors.red,
-        duration: Duration(seconds: 4),
+        duration: Duration(seconds: 5),
       ),
     );
 
@@ -15123,7 +15123,7 @@ class _PartialRankingScreenState extends State<PartialRankingScreen> {
                     const SnackBar(
                       content: Text('This quiz was deleted by the Admin.'),
                       backgroundColor: Colors.red,
-                      duration: Duration(seconds: 4),
+                      duration: Duration(seconds: 5),
                     ),
                   );
                   Navigator.of(context).pushAndRemoveUntil(

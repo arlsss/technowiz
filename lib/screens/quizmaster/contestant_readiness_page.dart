@@ -161,7 +161,7 @@ class _ContestantReadinessPageState extends State<ContestantReadinessPage> {
       const SnackBar(
         content: Text('This quiz was deleted by the Admin.'),
         backgroundColor: Colors.red,
-        duration: Duration(seconds: 4),
+        duration: Duration(seconds: 5),
       ),
     );
 

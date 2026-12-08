@@ -128,8 +128,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Please complete all required fields"),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -138,8 +137,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Passwords do not match."),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -148,8 +146,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Password must be at least 6 characters."),
-          backgroundColor: Colors.redAccent,
-        ),
+          backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
       );
       return;
     }
@@ -162,8 +159,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Please enter a team name and at least 2 members."),
-            backgroundColor: Colors.redAccent,
-          ),
+            backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
         );
         return;
       }
@@ -177,8 +173,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Please complete all team member names."),
-            backgroundColor: Colors.redAccent,
-          ),
+            backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
         );
         return;
       }
@@ -293,8 +288,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Registration Successful! Please log in."),
-          backgroundColor: Colors.green,
-        ),
+          backgroundColor: Colors.green, duration: Duration(seconds: 5),),
       );
 
       if (Navigator.canPop(context)) {
@@ -325,12 +319,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           message = e.message ?? "Registration failed.";
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text(message), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } finally {
       if (mounted) {
@@ -353,8 +347,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SnackBar(
             content: Text(
                 "Palihug ibutang ang Team Name ug Team Size (at least 2 members)."),
-            backgroundColor: Colors.redAccent,
-          ),
+            backgroundColor: Colors.redAccent, duration: Duration(seconds: 5),),
         );
         return;
       }
@@ -440,8 +433,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 content: Text(
                   'Your account has been blocked by the Admin. Please contact support.',
                 ),
-                backgroundColor: Colors.red,
-              ),
+                backgroundColor: Colors.red, duration: Duration(seconds: 5),),
             );
           }
           return;
@@ -617,12 +609,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
             "Domain not authorized ($currentHost)! Palihug i-add ang '$currentHost' ug 'vercel.app' sa Firebase Console > Authentication > Settings > Authorized domains.";
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text(message), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.redAccent, duration: const Duration(seconds: 5)),
       );
     } finally {
       if (mounted) {

@@ -558,6 +558,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
                   "This account has been blocked by the Administrator.",
                 ),
                 backgroundColor: Colors.redAccent,
+                duration: Duration(seconds: 5),
               ),
             );
           }
