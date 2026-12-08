@@ -1441,7 +1441,8 @@ class _SplashScreenState extends State<SplashScreen> {
 
                           SizedBox(height: verticalSpacing),
 
-                          // Clean Light Glass Loading Card (2.5s Duration / Continuous No Connection State)
+                          // Clean Light Glass Loading Card (always stays blue loading;
+                          // the top red Unstable Network banner handles signal alerts)
                           Container(
                             width: double.infinity,
                             padding: EdgeInsets.symmetric(
@@ -1452,17 +1453,14 @@ class _SplashScreenState extends State<SplashScreen> {
                               color: Colors.white.withValues(alpha: 0.95),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
-                                color: _waitingForConnection
-                                    ? const Color(0xFFFCA5A5)
-                                    : const Color(0xFFBFDBFE),
+                                color: const Color(0xFFBFDBFE),
                                 width: 1.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: (_waitingForConnection
-                                          ? const Color(0xFFDC2626)
-                                          : const Color(0xFF1E40AF))
-                                      .withValues(alpha: 0.09),
+                                  color: const Color(
+                                    0xFF1E40AF,
+                                  ).withValues(alpha: 0.09),
                                   blurRadius: 30,
                                   offset: const Offset(0, 10),
                                 ),
@@ -1478,67 +1476,24 @@ class _SplashScreenState extends State<SplashScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (_waitingForConnection) ...[
-                                  const Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.wifi_off_rounded,
-                                        color: Color(0xFFDC2626),
-                                        size: 18,
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text(
-                                        "No Connection",
-                                        style: TextStyle(
-                                          color: Color(0xFFDC2626),
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.3,
-                                        ),
-                                      ),
-                                      SizedBox(width: 8),
-                                      SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                            Color(0xFFDC2626),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: SizedBox(
+                                  child: const SizedBox(
                                     height: 6,
                                     child: LinearProgressIndicator(
-                                      backgroundColor: _waitingForConnection
-                                          ? const Color(0xFFFEE2E2)
-                                          : const Color(0xFFE2E8F0),
+                                      backgroundColor: Color(0xFFE2E8F0),
                                       valueColor: AlwaysStoppedAnimation<Color>(
-                                        _waitingForConnection
-                                            ? const Color(0xFFDC2626)
-                                            : const Color(0xFF2563EB),
+                                        Color(0xFF2563EB),
                                       ),
                                     ),
                                   ),
                                 ),
                                 const SizedBox(height: 12),
-                                Text(
-                                  _waitingForConnection
-                                      ? "No internet connection. Waiting to reconnect..."
-                                      : "A Multi-level Technology Competition",
+                                const Text(
+                                  "A Multi-level Technology Competition",
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    color: _waitingForConnection
-                                        ? const Color(0xFF991B1B)
-                                        : const Color(0xFF64748B),
+                                    color: Color(0xFF64748B),
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: 0.2,

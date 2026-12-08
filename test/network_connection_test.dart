@@ -132,17 +132,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Must stay on SplashScreen continuously loading with "No Connection" visible
+    // Must stay on SplashScreen continuously loading in normal blue state,
+    // while the top red "Unstable Network" banner alerts the user.
     expect(find.byType(SplashScreen), findsOneWidget);
-    expect(find.text('No Connection'), findsOneWidget);
+    expect(find.text('No Connection'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(find.text('Unstable Network'), findsOneWidget);
     expect(service.splashHoldingOffline.value, isTrue);
 
     // Even after 4 seconds (longer than normal 2.5s splash), must STILL remain on SplashScreen
+    // continuously showing the normal blue loading indicator (top banner handles offline alert).
     await tester.pump(const Duration(seconds: 4));
     expect(find.byType(SplashScreen), findsOneWidget);
-    expect(find.text('No Connection'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('No Connection'), findsNothing);
 
     // Unmount SplashScreen before resetting singleton timers
     await tester.pumpWidget(const SizedBox.shrink());
