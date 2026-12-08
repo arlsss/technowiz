@@ -39,6 +39,7 @@ class NetworkConnectionService with WidgetsBindingObserver {
   static const Duration _onlinePollInterval = Duration(seconds: 5);
   static const Duration _offlinePollInterval = Duration(seconds: 2);
   static const Duration _quickRetryDelay = Duration(milliseconds: 1200);
+  static const Duration _resumeGraceDelay = Duration(milliseconds: 650);
   static const Duration _restoredBannerDuration = Duration(milliseconds: 3200);
 
   final ValueNotifier<NetworkVisualState> visualState =
@@ -55,10 +56,12 @@ class NetworkConnectionService with WidgetsBindingObserver {
   bool _initialized = false;
   bool _observerRegistered = false;
   bool _probeInFlight = false;
+  bool _isAppInForeground = true;
   int _consecutiveFailures = 0;
 
   Timer? _pollTimer;
   Timer? _quickRetryTimer;
+  Timer? _resumeCheckTimer;
   Timer? _restoredHideTimer;
 
   NetworkProbeFn _probeFn = platformProbeInternet;
@@ -102,6 +105,7 @@ class NetworkConnectionService with WidgetsBindingObserver {
   }
 
   void _handlePlatformConnectivityEvent(bool browserOnline) {
+    if (!_isAppInForeground) return;
     if (!browserOnline) {
       _markUnstable();
     } else {
@@ -133,18 +137,29 @@ class NetworkConnectionService with WidgetsBindingObserver {
 
   /// Runs an immediate connectivity probe (e.g., on app resume or manual check).
   Future<bool> checkNow({bool forceConfirmOnline = false}) async {
+    if (!_isAppInForeground) {
+      return isOnline;
+    }
     if (_probeInFlight) {
       return isOnline;
     }
     _probeInFlight = true;
     try {
       if (!platformIsNavigatorOnline()) {
-        _markUnstable();
+        if (_isAppInForeground) {
+          _markUnstable();
+        }
         return false;
       }
       final bool reachable = await _probeFn(
         timeout: const Duration(milliseconds: 3500),
       );
+      // If the user backgrounded/minimized the app while the probe was in flight,
+      // Android may have cut background socket access — ignore the result completely
+      // so we never show a false Unstable/Stable Network banner on return.
+      if (!_isAppInForeground) {
+        return isOnline;
+      }
       if (reachable) {
         _consecutiveFailures = 0;
         _quickRetryTimer?.cancel();
@@ -163,12 +178,17 @@ class NetworkConnectionService with WidgetsBindingObserver {
           // Single transient failure: verify quickly before freezing UI.
           _quickRetryTimer?.cancel();
           _quickRetryTimer = Timer(_quickRetryDelay, () {
-            unawaited(checkNow());
+            if (_isAppInForeground) {
+              unawaited(checkNow());
+            }
           });
         }
         return false;
       }
     } catch (_) {
+      if (!_isAppInForeground) {
+        return isOnline;
+      }
       _consecutiveFailures++;
       if (isOffline || _consecutiveFailures >= 2) {
         _markUnstable();
@@ -242,15 +262,40 @@ class NetworkConnectionService with WidgetsBindingObserver {
 
   void _scheduleNextPoll(Duration delay) {
     _pollTimer?.cancel();
+    if (!_isAppInForeground) return;
     _pollTimer = Timer(delay, () {
-      unawaited(checkNow());
+      if (_isAppInForeground) {
+        unawaited(checkNow());
+      }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(checkNow());
+      _isAppInForeground = true;
+      _consecutiveFailures = 0;
+      // Allow Android/iOS a brief moment to re-attach app sockets on resume
+      // before probing, preventing false offline/online banners when returning
+      // from background with Wi-Fi or mobile data still active.
+      _resumeCheckTimer?.cancel();
+      _resumeCheckTimer = Timer(_resumeGraceDelay, () {
+        if (_isAppInForeground) {
+          unawaited(checkNow());
+        }
+      });
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _isAppInForeground = false;
+      _consecutiveFailures = 0;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      _quickRetryTimer?.cancel();
+      _quickRetryTimer = null;
+      _resumeCheckTimer?.cancel();
+      _resumeCheckTimer = null;
     }
   }
 
@@ -300,10 +345,13 @@ class NetworkConnectionService with WidgetsBindingObserver {
     _pollTimer = null;
     _quickRetryTimer?.cancel();
     _quickRetryTimer = null;
+    _resumeCheckTimer?.cancel();
+    _resumeCheckTimer = null;
     _restoredHideTimer?.cancel();
     _restoredHideTimer = null;
     _initialized = false;
     _probeInFlight = false;
+    _isAppInForeground = true;
     _consecutiveFailures = 0;
     _probeFn = platformProbeInternet;
     _reconnectListeners.clear();

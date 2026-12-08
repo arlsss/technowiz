@@ -12,6 +12,20 @@ void platformRemoveConnectivityListenerImpl(
 Future<bool> platformProbeInternetImpl({
   Duration timeout = const Duration(milliseconds: 3500),
 }) async {
+  // Fast-path: if there are zero active non-loopback network interfaces
+  // (Wi-Fi and mobile data are literally off), report offline immediately.
+  try {
+    final interfaces = await NetworkInterface.list(
+      includeLoopback: false,
+      includeLinkLocal: false,
+    );
+    if (interfaces.isEmpty) {
+      return false;
+    }
+  } catch (_) {
+    // Some restricted environments block interface listing; continue to DNS probe.
+  }
+
   for (final host in const ['firestore.googleapis.com', 'google.com']) {
     try {
       final result = await InternetAddress.lookup(host).timeout(timeout);

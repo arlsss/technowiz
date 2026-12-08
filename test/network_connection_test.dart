@@ -151,4 +151,34 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     service.resetForTest();
   });
+
+  test('Backgrounding and resuming with Wi-Fi still on never triggers false network banners', () async {
+    bool probeResult = true;
+    int reconnectCount = 0;
+
+    final service = NetworkConnectionService.instance;
+    service.addReconnectListener(() => reconnectCount++);
+    service.init(
+      customProbe: ({timeout = const Duration(seconds: 3)}) async => probeResult,
+    );
+
+    // User minimizes / leaves app while Wi-Fi is still on (Android blocks bg sockets)
+    service.didChangeAppLifecycleState(AppLifecycleState.paused);
+    probeResult = false;
+    await service.checkNow();
+    await service.checkNow();
+
+    // Must NEVER mark unstable while paused in background
+    expect(service.visualState.value, NetworkVisualState.online);
+    expect(service.isOffline, isFalse);
+
+    // User returns to the app with Wi-Fi still connected
+    probeResult = true;
+    service.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+
+    // Must remain quietly online with ZERO false Unstable or Stable Network banners
+    expect(service.visualState.value, NetworkVisualState.online);
+    expect(reconnectCount, 0);
+  });
 }
