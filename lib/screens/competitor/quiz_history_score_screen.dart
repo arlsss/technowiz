@@ -910,15 +910,6 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
               }
             },
           ),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh_rounded, color: primaryGreen),
-              tooltip: 'Refresh Scores',
-              onPressed: () {
-                _loadQuizHistory();
-              },
-            ),
-          ],
           iconTheme: const IconThemeData(color: primaryGreen),
           title: const Text(
             "Quiz History Score",
