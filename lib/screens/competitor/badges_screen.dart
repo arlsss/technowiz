@@ -167,14 +167,6 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       _schoolName = (userData['schoolName'] ?? userData['address'] ?? '')
           .toString()
           .trim();
-      final rawUnlocked = userData['unlockedBadges'];
-      final storedBadgeIds = <String>{};
-      if (rawUnlocked is List) {
-        for (final item in rawUnlocked) {
-          final s = item?.toString().trim();
-          if (s != null && s.isNotEmpty) storedBadgeIds.add(s);
-        }
-      }
 
       final storedStats = userData['badgeStats'] is Map
           ? Map<String, dynamic>.from(userData['badgeStats'] as Map)
@@ -206,11 +198,11 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       int bronzeTrophies = 0;
       int top10Finishes = 0;
 
-      bool hasPerfectQuiz = false;
-      bool level1Mastered = false;
-      bool level2Mastered = false;
-      bool level3Mastered = false;
-      bool clincherMastered = false;
+      int perfectQuizCount = 0;
+      int level1MasteryCount = 0;
+      int level2MasteryCount = 0;
+      int level3MasteryCount = 0;
+      int clincherCorrectCount = 0;
       int maxStreak = 0;
 
       final activeSessions = sessionDocs.where((sessionDoc) {
@@ -311,7 +303,7 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
                 levelVal.contains('4') ||
                 levelVal.contains('clincher') ||
                 levelVal.contains('tie')) {
-              if (isCorrect) clincherMastered = true;
+              if (isCorrect) clincherCorrectCount++;
             } else if (levelVal.contains('1') || levelVal.contains('easy')) {
               lvl1Total.add(isCorrect);
             } else if (levelVal.contains('2') || levelVal.contains('moderate')) {
@@ -321,17 +313,17 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
             }
           }
 
-          if (qTotal >= 3 && qCorrect == qTotal) {
-            hasPerfectQuiz = true;
+          if (qTotal >= 10 && qCorrect == qTotal) {
+            perfectQuizCount++;
           }
-          if (lvl1Total.isNotEmpty && lvl1Total.every((c) => c)) {
-            level1Mastered = true;
+          if (lvl1Total.length >= 3 && lvl1Total.every((c) => c)) {
+            level1MasteryCount++;
           }
-          if (lvl2Total.isNotEmpty && lvl2Total.every((c) => c)) {
-            level2Mastered = true;
+          if (lvl2Total.length >= 3 && lvl2Total.every((c) => c)) {
+            level2MasteryCount++;
           }
-          if (lvl3Total.isNotEmpty && lvl3Total.every((c) => c)) {
-            level3Mastered = true;
+          if (lvl3Total.length >= 3 && lvl3Total.every((c) => c)) {
+            level3MasteryCount++;
           }
         }
       }
@@ -343,6 +335,12 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       final storedSilver = intFrom(storedStats['silverTrophies']);
       final storedBronze = intFrom(storedStats['bronzeTrophies']);
       final storedTop10 = intFrom(storedStats['top10Finishes']);
+      final storedPerfect = intFrom(storedStats['perfectQuizCount']);
+      final storedLvl1 = intFrom(storedStats['level1MasteryCount']);
+      final storedLvl2 = intFrom(storedStats['level2MasteryCount']);
+      final storedLvl3 = intFrom(storedStats['level3MasteryCount']);
+      final storedClincher = intFrom(storedStats['clincherCorrectCount']);
+      final storedStreak = intFrom(storedStats['maxStreak']);
 
       if (storedQuizzes > completedQuizzes) completedQuizzes = storedQuizzes;
       if (storedPoints > totalCumulativeScore) {
@@ -352,363 +350,374 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       if (storedSilver > silverTrophies) silverTrophies = storedSilver;
       if (storedBronze > bronzeTrophies) bronzeTrophies = storedBronze;
       if (storedTop10 > top10Finishes) top10Finishes = storedTop10;
+      if (storedPerfect > perfectQuizCount) perfectQuizCount = storedPerfect;
+      if (storedLvl1 > level1MasteryCount) level1MasteryCount = storedLvl1;
+      if (storedLvl2 > level2MasteryCount) level2MasteryCount = storedLvl2;
+      if (storedLvl3 > level3MasteryCount) level3MasteryCount = storedLvl3;
+      if (storedClincher > clincherCorrectCount) {
+        clincherCorrectCount = storedClincher;
+      }
+      if (storedStreak > maxStreak) maxStreak = storedStreak;
 
       final podiumTotal = goldTrophies + silverTrophies + bronzeTrophies;
+      final totalTop10 = podiumTotal + top10Finishes;
 
-      // 3. Assemble all 14 badges with real-time unlock status
-      final computedBadges = <BadgeItem>[
-        // --- RANKINGS & TROPHIES ---
+      // 3. Assemble all 18 prerequisite badges (harder missions) + Grandmaster #19
+      // Grandmaster / Hall of Fame Certificate strictly requires 100% (all 18/18 unlocked).
+      final prerequisiteBadges = <BadgeItem>[
+        // --- RANKINGS & TROPHIES (5) ---
         BadgeItem(
           id: 'champion_gold',
           title: 'Champion',
-          subtitle: 'Gold Trophy Winner',
+          subtitle: '2x Gold Trophy Winner',
           category: 'Rankings',
           description:
-              'Finished Rank #1 as the official Champion in a TechNoWiz competition.',
-          requirement: 'Win 1st place in any official quiz tournament.',
+              'Finished Rank #1 as the official Champion in 2 TechNoWiz competitions.',
+          requirement: 'Win 1st place (Gold) in at least 2 official quiz tournaments.',
           color: const Color(0xFFEAB308),
           icon: Icons.emoji_events_rounded,
           trophyAsset: 'assets/trophies/gold_trophy_3d.jpg',
-          isUnlocked: goldTrophies > 0 || storedBadgeIds.contains('champion_gold'),
-          currentProgress: goldTrophies > 0 ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: goldTrophies > 0 ? '$goldTrophies Gold Won' : null,
+          isUnlocked: goldTrophies >= 2,
+          currentProgress: goldTrophies.clamp(0, 2),
+          maxProgress: 2,
+          earnedDetails: goldTrophies >= 2 ? '$goldTrophies Gold Won' : null,
         ),
         BadgeItem(
           id: 'runner_up_silver',
           title: '1st Runner-Up',
-          subtitle: 'Silver Trophy Winner',
+          subtitle: '2x Silver Trophy Winner',
           category: 'Rankings',
           description:
-              'Finished Rank #2 as the 1st Runner-Up in an official quiz session.',
-          requirement: 'Win 2nd place in any official quiz tournament.',
+              'Finished Rank #2 as the 1st Runner-Up across 2 official quiz sessions.',
+          requirement: 'Win 2nd place (Silver) in at least 2 official quiz tournaments.',
           color: const Color(0xFF94A3B8),
           icon: Icons.emoji_events_rounded,
           trophyAsset: 'assets/trophies/silver_trophy_3d.jpg',
-          isUnlocked: silverTrophies > 0 || storedBadgeIds.contains('runner_up_silver'),
-          currentProgress: silverTrophies > 0 ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: silverTrophies > 0 ? '$silverTrophies Silver Won' : null,
+          isUnlocked: silverTrophies >= 2,
+          currentProgress: silverTrophies.clamp(0, 2),
+          maxProgress: 2,
+          earnedDetails: silverTrophies >= 2 ? '$silverTrophies Silver Won' : null,
         ),
         BadgeItem(
           id: 'bronze_finisher',
           title: '2nd Runner-Up',
-          subtitle: 'Bronze Trophy Winner',
+          subtitle: '2x Bronze Trophy Winner',
           category: 'Rankings',
           description:
-              'Finished Rank #3 as the 2nd Runner-Up on the official podium.',
-          requirement: 'Win 3rd place in any official quiz tournament.',
+              'Finished Rank #3 as the 2nd Runner-Up on the podium in 2 competitions.',
+          requirement: 'Win 3rd place (Bronze) in at least 2 official quiz tournaments.',
           color: const Color(0xFFD97706),
           icon: Icons.emoji_events_rounded,
           trophyAsset: 'assets/trophies/bronze_trophy_3d.jpg',
-          isUnlocked: bronzeTrophies > 0 || storedBadgeIds.contains('bronze_finisher'),
-          currentProgress: bronzeTrophies > 0 ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: bronzeTrophies > 0 ? '$bronzeTrophies Bronze Won' : null,
+          isUnlocked: bronzeTrophies >= 2,
+          currentProgress: bronzeTrophies.clamp(0, 2),
+          maxProgress: 2,
+          earnedDetails: bronzeTrophies >= 2 ? '$bronzeTrophies Bronze Won' : null,
         ),
         BadgeItem(
           id: 'top10_elite',
           title: 'Top 10 Finisher',
-          subtitle: 'Official Top 10 Medal',
+          subtitle: '5x Official Top 10 Medal',
           category: 'Rankings',
           description:
-              'Secured a spot among the elite Top 10 finalists of a quiz tournament.',
-          requirement: 'Finish within Rank 4 to 10 in any official quiz competition.',
+              'Secured a spot among the elite Top 10 finalists in 5 separate quiz tournaments.',
+          requirement: 'Finish within the Top 10 in at least 5 official quiz competitions.',
           color: const Color(0xFF16A34A),
           icon: Icons.workspace_premium_rounded,
           trophyAsset: 'assets/trophies/top10_badge_3d.jpg',
-          isUnlocked: (podiumTotal + top10Finishes) > 0 ||
-              storedBadgeIds.contains('top10_elite'),
-          currentProgress: (podiumTotal + top10Finishes) > 0 ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: (podiumTotal + top10Finishes) > 0
-              ? '${podiumTotal + top10Finishes} Top 10 Finishes'
-              : null,
+          isUnlocked: totalTop10 >= 5,
+          currentProgress: totalTop10.clamp(0, 5),
+          maxProgress: 5,
+          earnedDetails: totalTop10 >= 5 ? '$totalTop10 Top 10 Finishes' : null,
         ),
         BadgeItem(
           id: 'podium_regular',
           title: 'Podium Regular',
-          subtitle: 'Double Podium Finish',
+          subtitle: '5x Podium Finish',
           category: 'Rankings',
           description:
-              'Proven consistency by reaching the Top 3 podium across 2 different quizzes.',
-          requirement: 'Reach Rank 1, 2, or 3 in at least 2 quizzes.',
+              'Proven elite consistency by reaching the Top 3 podium across 5 different quizzes.',
+          requirement: 'Reach Rank 1, 2, or 3 in at least 5 official quizzes.',
           color: const Color(0xFF7C3AED),
           icon: Icons.military_tech_rounded,
-          isUnlocked: podiumTotal >= 2 || storedBadgeIds.contains('podium_regular'),
-          currentProgress: podiumTotal.clamp(0, 2),
-          maxProgress: 2,
-          earnedDetails: podiumTotal >= 2 ? '$podiumTotal Podiums' : null,
+          isUnlocked: podiumTotal >= 5,
+          currentProgress: podiumTotal.clamp(0, 5),
+          maxProgress: 5,
+          earnedDetails: podiumTotal >= 5 ? '$podiumTotal Podiums' : null,
         ),
 
-        // --- ACCURACY & MASTERY ---
+        // --- ACCURACY & MASTERY (5) ---
         BadgeItem(
           id: 'flawless_victory',
           title: 'Flawless Score',
-          subtitle: '100% Quiz Accuracy',
+          subtitle: '100% Accuracy (10+ Qs)',
           category: 'Mastery',
           description:
-              'Completed a quiz with a perfect score and zero incorrect answers.',
-          requirement: 'Score 100% correct in any full quiz tournament.',
+              'Completed a full tournament of 10 or more questions with zero mistakes.',
+          requirement: 'Score 100% correct in a full quiz with at least 10 questions.',
           color: const Color(0xFF0284C7),
           icon: Icons.verified_rounded,
-          isUnlocked: hasPerfectQuiz || storedBadgeIds.contains('flawless_victory'),
-          currentProgress: hasPerfectQuiz ? 1 : 0,
+          isUnlocked: perfectQuizCount >= 1,
+          currentProgress: perfectQuizCount.clamp(0, 1),
           maxProgress: 1,
-          earnedDetails: hasPerfectQuiz ? 'Perfect Accuracy' : null,
+          earnedDetails: perfectQuizCount >= 1 ? 'Perfect Accuracy' : null,
         ),
         BadgeItem(
           id: 'easy_breezy',
           title: 'Easy Breezy',
-          subtitle: 'Level 1 Specialist',
+          subtitle: '3x Level 1 Specialist',
           category: 'Mastery',
           description:
-              'Mastered all Easy (Level 1) questions without a single mistake.',
-          requirement: 'Score 100% on all Level 1 questions in a quiz.',
+              'Mastered all Level 1 questions without a single mistake across 3 quizzes.',
+          requirement: 'Score 100% on Level 1 (min. 3 questions) in 3 separate quizzes.',
           color: const Color(0xFF16A34A),
           icon: Icons.bolt_rounded,
-          isUnlocked: level1Mastered || storedBadgeIds.contains('easy_breezy'),
-          currentProgress: level1Mastered ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: level1Mastered ? 'Level 1 Perfect' : null,
+          isUnlocked: level1MasteryCount >= 3,
+          currentProgress: level1MasteryCount.clamp(0, 3),
+          maxProgress: 3,
+          earnedDetails:
+              level1MasteryCount >= 3 ? '$level1MasteryCount Perfect Lvl 1' : null,
         ),
         BadgeItem(
           id: 'moderate_master',
           title: 'Moderate Master',
-          subtitle: 'Level 2 Specialist',
+          subtitle: '3x Level 2 Specialist',
           category: 'Mastery',
           description:
-              'Conquered all Moderate (Level 2) questions with flawless precision.',
-          requirement: 'Score 100% on all Level 2 questions in a quiz.',
+              'Conquered all Level 2 questions with flawless precision across 3 quizzes.',
+          requirement: 'Score 100% on Level 2 (min. 3 questions) in 3 separate quizzes.',
           color: const Color(0xFFD97706),
           icon: Icons.psychology_rounded,
-          isUnlocked: level2Mastered || storedBadgeIds.contains('moderate_master'),
-          currentProgress: level2Mastered ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: level2Mastered ? 'Level 2 Perfect' : null,
+          isUnlocked: level2MasteryCount >= 3,
+          currentProgress: level2MasteryCount.clamp(0, 3),
+          maxProgress: 3,
+          earnedDetails:
+              level2MasteryCount >= 3 ? '$level2MasteryCount Perfect Lvl 2' : null,
         ),
         BadgeItem(
           id: 'difficult_conqueror',
           title: 'Difficult Conqueror',
-          subtitle: 'Level 3 Specialist',
+          subtitle: '3x Level 3 Specialist',
           category: 'Mastery',
           description:
-              'Triumphed over the hardest Level 3 questions in TechNoWiz.',
-          requirement: 'Score 100% on all Level 3 questions in a quiz.',
+              'Triumphed over the hardest Level 3 questions flawlessly across 3 quizzes.',
+          requirement: 'Score 100% on Level 3 (min. 3 questions) in 3 separate quizzes.',
           color: const Color(0xFFDC2626),
           icon: Icons.stars_rounded,
-          isUnlocked: level3Mastered || storedBadgeIds.contains('difficult_conqueror'),
-          currentProgress: level3Mastered ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: level3Mastered ? 'Level 3 Perfect' : null,
+          isUnlocked: level3MasteryCount >= 3,
+          currentProgress: level3MasteryCount.clamp(0, 3),
+          maxProgress: 3,
+          earnedDetails:
+              level3MasteryCount >= 3 ? '$level3MasteryCount Perfect Lvl 3' : null,
         ),
         BadgeItem(
           id: 'clincher_survivor',
           title: 'Clincher Clutch',
-          subtitle: 'Tie-Breaker Survivor',
+          subtitle: '3x Tie-Breaker Wins',
           category: 'Mastery',
           description:
-              'Held nerve under extreme pressure and answered a Clincher question correctly.',
-          requirement: 'Correctly answer a Clincher / Tie-breaker round question.',
+              'Held nerve under extreme pressure and answered 3 Tie-Breaker questions correctly.',
+          requirement: 'Correctly answer at least 3 Clincher / Tie-Breaker questions.',
           color: const Color(0xFF9333EA),
           icon: Icons.flash_on_rounded,
-          isUnlocked: clincherMastered || storedBadgeIds.contains('clincher_survivor'),
-          currentProgress: clincherMastered ? 1 : 0,
-          maxProgress: 1,
-          earnedDetails: clincherMastered ? 'Clutch Win' : null,
+          isUnlocked: clincherCorrectCount >= 3,
+          currentProgress: clincherCorrectCount.clamp(0, 3),
+          maxProgress: 3,
+          earnedDetails:
+              clincherCorrectCount >= 3 ? '$clincherCorrectCount Clutch Wins' : null,
         ),
 
-        // --- MILESTONES & PARTICIPATION ---
+        // --- MILESTONES & PARTICIPATION (4) ---
         BadgeItem(
           id: 'tech_novice',
-          title: 'First Blood',
-          subtitle: 'Quiz Competitor Debut',
+          title: 'Arena Challenger',
+          subtitle: '3 Competitions Completed',
           category: 'Milestones',
           description:
-              'Completed your very first official TechNoWiz quiz competition.',
-          requirement: 'Participate and complete 1 official quiz.',
+              'Proved dedication by completing your first 3 official TechNoWiz competitions.',
+          requirement: 'Participate and complete at least 3 official quizzes.',
           color: const Color(0xFF059669),
           icon: Icons.flag_rounded,
-          isUnlocked: completedQuizzes >= 1 || storedBadgeIds.contains('tech_novice'),
-          currentProgress: completedQuizzes.clamp(0, 1),
-          maxProgress: 1,
-          earnedDetails: completedQuizzes >= 1 ? 'Debut Completed' : null,
+          isUnlocked: completedQuizzes >= 3,
+          currentProgress: completedQuizzes.clamp(0, 3),
+          maxProgress: 3,
+          earnedDetails:
+              completedQuizzes >= 3 ? '$completedQuizzes Quizzes Done' : null,
         ),
         BadgeItem(
           id: 'streak_master',
           title: 'On Fire',
-          subtitle: '5-Answer Win Streak',
+          subtitle: '10-Answer Win Streak',
           category: 'Milestones',
           description:
-              'Answered 5 questions in a row correctly without making any mistakes.',
-          requirement: 'Achieve a continuous streak of 5 correct answers.',
+              'Answered 10 questions in a row correctly without making a single mistake.',
+          requirement: 'Achieve a continuous streak of 10 correct answers.',
           color: const Color(0xFFEA580C),
           icon: Icons.local_fire_department_rounded,
-          isUnlocked: maxStreak >= 5 || storedBadgeIds.contains('streak_master'),
-          currentProgress: maxStreak.clamp(0, 5),
-          maxProgress: 5,
-          earnedDetails: maxStreak >= 5 ? '$maxStreak Streak' : null,
+          isUnlocked: maxStreak >= 10,
+          currentProgress: maxStreak.clamp(0, 10),
+          maxProgress: 10,
+          earnedDetails: maxStreak >= 10 ? '$maxStreak Streak' : null,
         ),
         BadgeItem(
           id: 'quiz_veteran',
           title: 'Quiz Veteran',
-          subtitle: '3 Competitions Completed',
+          subtitle: '10 Competitions Completed',
           category: 'Milestones',
           description:
-              'Demonstrated commitment by participating in 3 full quiz sessions.',
-          requirement: 'Complete at least 3 quiz competitions.',
+              'Demonstrated serious commitment by participating in 10 full quiz sessions.',
+          requirement: 'Complete at least 10 official quiz competitions.',
           color: const Color(0xFF2563EB),
           icon: Icons.shield_rounded,
-          isUnlocked: completedQuizzes >= 3 || storedBadgeIds.contains('quiz_veteran'),
-          currentProgress: completedQuizzes.clamp(0, 3),
-          maxProgress: 3,
-          earnedDetails: completedQuizzes >= 3 ? '$completedQuizzes Quizzes' : null,
-        ),
-        BadgeItem(
-          id: 'point_collector',
-          title: 'Point Collector',
-          subtitle: '25+ Career Points',
-          category: 'Milestones',
-          description:
-              'Accumulated an impressive total of 25 or more points in your career.',
-          requirement: 'Earn 25 total cumulative points across all quizzes.',
-          color: const Color(0xFFCA8A04),
-          icon: Icons.monetization_on_rounded,
-          isUnlocked:
-              totalCumulativeScore >= 25 || storedBadgeIds.contains('point_collector'),
-          currentProgress: totalCumulativeScore.clamp(0, 25),
-          maxProgress: 25,
-          earnedDetails: totalCumulativeScore >= 25 ? '$totalCumulativeScore pts' : null,
-        ),
-      ];
-
-      // Check Core Badges (14 core badges)
-      final coreUnlockedCount =
-          computedBadges.where((b) => b.isUnlocked).length;
-      final bool isGrandmasterAchieved = coreUnlockedCount >= 14 ||
-          userData['isGrandmaster'] == true ||
-          userData['hallOfFame'] == true;
-
-      // --- PRESTIGE & LEGEND TIER BADGES ---
-      final prestigeBadges = <BadgeItem>[
-        BadgeItem(
-          id: 'half_century_scorer',
-          title: 'Century Contender',
-          subtitle: '50+ Career Points',
-          category: 'Prestige',
-          description:
-              'Accumulated an extraordinary total of 50 or more points across your TechNoWiz tournament career.',
-          requirement:
-              'Earn 50 cumulative career points across all quiz competitions.',
-          color: const Color(0xFF6366F1),
-          icon: Icons.diamond_rounded,
-          isUnlocked: totalCumulativeScore >= 50 ||
-              storedBadgeIds.contains('half_century_scorer'),
-          currentProgress: totalCumulativeScore.clamp(0, 50),
-          maxProgress: 50,
-          earnedDetails:
-              totalCumulativeScore >= 50 ? '$totalCumulativeScore pts' : null,
-        ),
-        BadgeItem(
-          id: 'quiz_legend_veteran',
-          title: 'Quiz Legend',
-          subtitle: '10 Tournaments Completed',
-          category: 'Prestige',
-          description:
-              'Demonstrated enduring commitment and passion by completing 10 full official tournaments.',
-          requirement: 'Complete at least 10 quiz competitions.',
-          color: const Color(0xFF8B5CF6),
-          icon: Icons.workspace_premium_rounded,
-          isUnlocked: completedQuizzes >= 10 ||
-              storedBadgeIds.contains('quiz_legend_veteran'),
+          isUnlocked: completedQuizzes >= 10,
           currentProgress: completedQuizzes.clamp(0, 10),
           maxProgress: 10,
           earnedDetails:
               completedQuizzes >= 10 ? '$completedQuizzes Quizzes' : null,
         ),
         BadgeItem(
-          id: 'triple_crown',
-          title: 'Triple Crown',
-          subtitle: '3x Gold Champion',
+          id: 'point_collector',
+          title: 'Point Collector',
+          subtitle: '100+ Career Points',
+          category: 'Milestones',
+          description:
+              'Accumulated an impressive total of 100 or more points in your career.',
+          requirement: 'Earn 100 total cumulative points across all quizzes.',
+          color: const Color(0xFFCA8A04),
+          icon: Icons.monetization_on_rounded,
+          isUnlocked: totalCumulativeScore >= 100,
+          currentProgress: totalCumulativeScore.clamp(0, 100),
+          maxProgress: 100,
+          earnedDetails:
+              totalCumulativeScore >= 100 ? '$totalCumulativeScore pts' : null,
+        ),
+
+        // --- PRESTIGE & LEGEND TIER BADGES (4 prerequisites) ---
+        BadgeItem(
+          id: 'half_century_scorer',
+          title: 'Century Legend',
+          subtitle: '250+ Career Points',
           category: 'Prestige',
           description:
-              'Conquered 3 separate official tournaments with 1st place Championship victories.',
-          requirement: 'Win Rank #1 (Gold Trophy) in at least 3 tournaments.',
+              'Accumulated an extraordinary total of 250 or more points across your TechNoWiz career.',
+          requirement:
+              'Earn 250 cumulative career points across all quiz competitions.',
+          color: const Color(0xFF6366F1),
+          icon: Icons.diamond_rounded,
+          isUnlocked: totalCumulativeScore >= 250,
+          currentProgress: totalCumulativeScore.clamp(0, 250),
+          maxProgress: 250,
+          earnedDetails:
+              totalCumulativeScore >= 250 ? '$totalCumulativeScore pts' : null,
+        ),
+        BadgeItem(
+          id: 'quiz_legend_veteran',
+          title: 'Quiz Legend',
+          subtitle: '20 Tournaments Completed',
+          category: 'Prestige',
+          description:
+              'Demonstrated enduring mastery and passion by completing 20 full official tournaments.',
+          requirement: 'Complete at least 20 official quiz competitions.',
+          color: const Color(0xFF8B5CF6),
+          icon: Icons.workspace_premium_rounded,
+          isUnlocked: completedQuizzes >= 20,
+          currentProgress: completedQuizzes.clamp(0, 20),
+          maxProgress: 20,
+          earnedDetails:
+              completedQuizzes >= 20 ? '$completedQuizzes Quizzes' : null,
+        ),
+        BadgeItem(
+          id: 'triple_crown',
+          title: 'Five-Time Crown',
+          subtitle: '5x Gold Champion',
+          category: 'Prestige',
+          description:
+              'Conquered 5 separate official tournaments with 1st place Championship victories.',
+          requirement: 'Win Rank #1 (Gold Trophy) in at least 5 tournaments.',
           color: const Color(0xFFD97706),
           icon: Icons.emoji_events_rounded,
           trophyAsset: 'assets/trophies/gold_trophy_3d.jpg',
-          isUnlocked:
-              goldTrophies >= 3 || storedBadgeIds.contains('triple_crown'),
-          currentProgress: goldTrophies.clamp(0, 3),
-          maxProgress: 3,
-          earnedDetails: goldTrophies >= 3 ? '$goldTrophies Titles' : null,
+          isUnlocked: goldTrophies >= 5,
+          currentProgress: goldTrophies.clamp(0, 5),
+          maxProgress: 5,
+          earnedDetails: goldTrophies >= 5 ? '$goldTrophies Titles' : null,
         ),
         BadgeItem(
           id: 'speed_demon',
-          title: 'Speed Demon',
-          subtitle: '7-Answer Streak Master',
+          title: 'Unstoppable Streak',
+          subtitle: '15-Answer Streak Master',
           category: 'Prestige',
           description:
-              'Demonstrated lightning reflexes and pinpoint accuracy by maintaining a high correct streak.',
+              'Demonstrated lightning reflexes and supreme accuracy with a 15-question winning streak.',
           requirement:
-              'Achieve a winning streak of at least 7 correct answers.',
+              'Achieve a continuous winning streak of at least 15 correct answers.',
           color: const Color(0xFF06B6D4),
           icon: Icons.electric_bolt_rounded,
-          isUnlocked:
-              maxStreak >= 7 || storedBadgeIds.contains('speed_demon'),
-          currentProgress: maxStreak.clamp(0, 7),
-          maxProgress: 7,
-          earnedDetails: maxStreak >= 7 ? '$maxStreak Streak' : null,
-        ),
-        BadgeItem(
-          id: 'grandmaster_elite',
-          title: 'Grandmaster Elite',
-          subtitle: '100% Core Master',
-          category: 'Prestige',
-          description:
-              'Unlocked all 14 Core Championship Badges and inducted into the official Hall of Fame.',
-          requirement:
-              'Unlock all 14 core ranking, mastery, and milestone badges.',
-          color: const Color(0xFFEAB308),
-          icon: Icons.stars_rounded,
-          isUnlocked: isGrandmasterAchieved ||
-              storedBadgeIds.contains('grandmaster_elite'),
-          currentProgress: coreUnlockedCount.clamp(0, 14),
-          maxProgress: 14,
-          earnedDetails: isGrandmasterAchieved ? 'Grandmaster Status' : null,
+          isUnlocked: maxStreak >= 15,
+          currentProgress: maxStreak.clamp(0, 15),
+          maxProgress: 15,
+          earnedDetails: maxStreak >= 15 ? '$maxStreak Streak' : null,
         ),
       ];
 
-      computedBadges.addAll(prestigeBadges);
+      // Strictly require 100% completion (ALL 18 prerequisite badges) before
+      // unlocking Grandmaster Elite (#19) & the Hall of Fame Certificate.
+      final prereqUnlockedCount =
+          prerequisiteBadges.where((b) => b.isUnlocked).length;
+      final int totalPrereqs = prerequisiteBadges.length; // 18
+      final bool isGrandmasterAchieved = prereqUnlockedCount >= totalPrereqs;
 
-      // Automatically sync newly earned badges to user's profile doc in background
-      final newlyUnlockedIds = computedBadges
-          .where((b) => b.isUnlocked && !storedBadgeIds.contains(b.id))
+      final computedBadges = <BadgeItem>[
+        ...prerequisiteBadges,
+        BadgeItem(
+          id: 'grandmaster_elite',
+          title: 'Grandmaster Elite',
+          subtitle: '100% All Badges Master',
+          category: 'Prestige',
+          description:
+              'Unlocked 100% of all 18 Ranking, Mastery, Milestone, and Prestige badges to enter the official Hall of Fame.',
+          requirement:
+              'Unlock all 18 other Championship & Prestige badges (100% completion).',
+          color: const Color(0xFFEAB308),
+          icon: Icons.stars_rounded,
+          isUnlocked: isGrandmasterAchieved,
+          currentProgress: prereqUnlockedCount.clamp(0, totalPrereqs),
+          maxProgress: totalPrereqs,
+          earnedDetails: isGrandmasterAchieved ? '100% Grandmaster' : null,
+        ),
+      ];
+
+      final unlockedIds = computedBadges
+          .where((b) => b.isUnlocked)
           .map((b) => b.id)
           .toList();
 
-      // Persist newly earned badges, Grandmaster status, and career high-water stats
+      // Persist synced badges, 100% Grandmaster status, and career high-water stats
       final bool statsImproved = completedQuizzes > storedQuizzes ||
           totalCumulativeScore > storedPoints ||
           goldTrophies > storedGold ||
           silverTrophies > storedSilver ||
           bronzeTrophies > storedBronze ||
-          top10Finishes > storedTop10;
+          top10Finishes > storedTop10 ||
+          perfectQuizCount > storedPerfect ||
+          level1MasteryCount > storedLvl1 ||
+          level2MasteryCount > storedLvl2 ||
+          level3MasteryCount > storedLvl3 ||
+          clincherCorrectCount > storedClincher ||
+          maxStreak > storedStreak;
 
-      if (newlyUnlockedIds.isNotEmpty ||
-          isGrandmasterAchieved ||
-          statsImproved) {
+      final bool grandmasterFlagChanged =
+          (userData['isGrandmaster'] == true) != isGrandmasterAchieved ||
+          (userData['hallOfFame'] == true) != isGrandmasterAchieved;
+
+      if (statsImproved || grandmasterFlagChanged) {
         try {
-          final Map<String, dynamic> updatePayload = {};
-          if (newlyUnlockedIds.isNotEmpty) {
-            updatePayload['unlockedBadges'] =
-                FieldValue.arrayUnion(newlyUnlockedIds);
-          }
-          if (isGrandmasterAchieved) {
-            updatePayload['isGrandmaster'] = true;
-            updatePayload['grandmasterTitle'] = 'Grandmaster';
-            updatePayload['hallOfFame'] = true;
-          }
+          final Map<String, dynamic> updatePayload = {
+            'unlockedBadges': unlockedIds,
+            'isGrandmaster': isGrandmasterAchieved,
+            'hallOfFame': isGrandmasterAchieved,
+            if (isGrandmasterAchieved) 'grandmasterTitle': 'Grandmaster',
+          };
           if (statsImproved) {
             updatePayload['badgeStats'] = {
               'completedQuizzes': completedQuizzes,
@@ -717,6 +726,12 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
               'silverTrophies': silverTrophies,
               'bronzeTrophies': bronzeTrophies,
               'top10Finishes': top10Finishes,
+              'perfectQuizCount': perfectQuizCount,
+              'level1MasteryCount': level1MasteryCount,
+              'level2MasteryCount': level2MasteryCount,
+              'level3MasteryCount': level3MasteryCount,
+              'clincherCorrectCount': clincherCorrectCount,
+              'maxStreak': maxStreak,
             };
           }
           await FirebaseFirestore.instance.collection('users').doc(uid).set(
@@ -1180,9 +1195,8 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
     final masteryCount = _badges.where((b) => b.category == 'Mastery').length;
     final milestonesCount = _badges.where((b) => b.category == 'Milestones').length;
     final prestigeCount = _badges.where((b) => b.category == 'Prestige').length;
-    final coreBadges = _badges.where((b) => b.category != 'Prestige').toList();
-    final coreUnlocked = coreBadges.where((b) => b.isUnlocked).length;
-    final bool isGrandmaster = _isGrandmaster || coreUnlocked >= 14;
+    final bool isGrandmaster =
+        _isGrandmaster && totalCount > 0 && unlockedCount >= totalCount;
     final unlockedRatio =
         totalCount > 0 ? (unlockedCount / totalCount).clamp(0.0, 1.0) : 0.0;
 
@@ -1286,7 +1300,7 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
                         Expanded(
                           child: Text(
                             isGrandmaster
-                                ? '$coreUnlocked of 14 Core Badges (100% Mastered 👑)'
+                                ? '$unlockedCount of $totalCount Badges Unlocked (100% Mastered 👑)'
                                 : '$unlockedCount of $totalCount Badges Unlocked',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1299,7 +1313,7 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          isGrandmaster && unlockedRatio >= 1.0
+                          isGrandmaster
                               ? '100%'
                               : '${(unlockedRatio * 100).toStringAsFixed(0)}%',
                           style: const TextStyle(
@@ -1617,7 +1631,7 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
           ),
           const SizedBox(height: 14),
           const Text(
-            'Incredible achievement! You have unlocked all 14 Core Championship Badges and officially conquered the arena. '
+            'Incredible achievement! You have reached 100% completion across all 19 Championship & Prestige Badges and officially conquered the arena. '
             'Your personalized Official Certificate of Mastery & Hall of Fame is ready to download.',
             style: TextStyle(
               color: Colors.white,
@@ -1825,7 +1839,7 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
                   pw.Container(
                     padding: const pw.EdgeInsets.symmetric(horizontal: 40),
                     child: pw.Text(
-                      'In highest recognition of achieving 100% completion across all 14 Championship Badges. '
+                      'In highest recognition of achieving 100% completion across all 19 Championship & Prestige Badges. '
                       'By virtue of superior technical problem solving, flawless accuracy, and unrelenting dedication to academic excellence, '
                       'the recipient is permanently enshrined into the TechNoWiz Hall of Fame with the honorary title of Grandmaster.',
                       textAlign: pw.TextAlign.center,
