@@ -4221,6 +4221,13 @@ class _AdminLeaderboardHistoryViewState
               final allDocs = snapshot.data?.docs ?? [];
               final filteredDocs = allDocs.where((doc) {
                 final data = doc.data();
+                final rawStatus =
+                    (data['status'] ?? '').toString().trim().toLowerCase();
+                if (data['deleted'] == true ||
+                    data['isDeleted'] == true ||
+                    rawStatus == 'deleted') {
+                  return false;
+                }
                 final title = (data['title'] ?? data['quizName'] ?? '')
                     .toString()
                     .toLowerCase();

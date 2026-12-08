@@ -2805,7 +2805,11 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
 
               final allQuizzes = (sessionSnap.data?.docs ?? []).where((doc) {
                 final d = doc.data();
-                return d['deleted'] != true && d['isDeleted'] != true;
+                final rawStatus =
+                    (d['status'] ?? '').toString().trim().toLowerCase();
+                return d['deleted'] != true &&
+                    d['isDeleted'] != true &&
+                    rawStatus != 'deleted';
               }).toList();
 
               // Filter quizzes
