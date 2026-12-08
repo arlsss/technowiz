@@ -998,18 +998,18 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
                                       28,
                                     ),
                                     children: [
-                                      // LEVEL SELECTOR PILLS
-                                      if (uniqueLevels.length > 1) ...[
-                                        _buildLevelSelectorBar(uniqueLevels),
-                                        const SizedBox(height: 12),
-                                      ],
-
                                       // SUMMARY HERO CARD (Separated per Level or Overall)
                                       _buildSummaryCard(title, uniqueLevels),
 
                                       const SizedBox(height: 14),
 
-                                      // STATUS FILTER CHIPS (All, Correct, Wrong)
+                                      // UNIFIED LEVEL & STATUS FILTER BAR
+                                      // Row 1: All + Level 1 (Easy Xpts), Level 2 (...), etc.
+                                      _buildLevelSelectorBar(uniqueLevels),
+
+                                      const SizedBox(height: 8),
+
+                                      // Row 2: Correct / Wrong / Unanswered / Contested for selected level
                                       _buildFilterChips(),
 
                                       const SizedBox(height: 16),
@@ -1515,7 +1515,19 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
     );
   }
 
-  /// Horizontal Level Selector Pills (Smoothly swipeable with touch & mouse drag)
+  String _formatLevelPillLabel(int lvl, int score) {
+    final ptsLabel = score == 1 ? '1pt' : '${score}pts';
+    if (lvl == 0) {
+      return 'Tie Breaker ($ptsLabel)';
+    }
+    final title = _getLevelTitle(lvl).trim();
+    if (title.isEmpty || title.toLowerCase() == 'level $lvl') {
+      return 'Level $lvl ($ptsLabel)';
+    }
+    return 'Level $lvl ($title $ptsLabel)';
+  }
+
+  /// Horizontal Unified Filter Pills: All + Level 1 (Easy Xpts), Level 2 (...), etc.
   Widget _buildLevelSelectorBar(List<int> uniqueLevels) {
     return ScrollConfiguration(
       behavior: const _HistorySwipeableScrollBehavior(),
@@ -1525,22 +1537,23 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
         padding: const EdgeInsets.only(right: 20, top: 2, bottom: 4),
         child: Row(
           children: [
-            // All Levels Pill
+            // Unified All Pill
             _buildLevelPill(
               level: null,
-              label: 'All Levels (${_reviewedQuestions.length})',
+              label: 'All (${_reviewedQuestions.length})',
               color: primaryGreen,
             ),
             const SizedBox(width: 8),
 
-            // Each Level Pill
+            // Each Level Pill: e.g. Level 1 (Easy 2pts)
             ...uniqueLevels.map((lvl) {
               final stats = _getLevelStats(lvl);
+              final score = (stats['score'] as int?) ?? 0;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: _buildLevelPill(
                   level: lvl,
-                  label: '${_getLevelTitle(lvl)} • ${stats['score']} pts',
+                  label: _formatLevelPillLabel(lvl, score),
                   color: _getLevelColor(lvl),
                 ),
               );
@@ -1562,6 +1575,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
       onTap: () {
         setState(() {
           _selectedLevel = level;
+          _filter = 'all';
         });
         _persistFilters();
       },
@@ -1987,10 +2001,9 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
     );
   }
 
-  /// Status Filter Chips (All, Correct, Wrong, Unanswered, Contested)
+  /// Status Filter Chips for the active selection (Correct, Wrong, Unanswered, Contested)
   Widget _buildFilterChips() {
     final currentStats = _getLevelStats(_selectedLevel);
-    final total = currentStats['total'] as int;
     final correct = currentStats['correct'] as int;
     final wrong = currentStats['wrong'] as int;
     final unanswered = currentStats['unanswered'] as int;
@@ -2005,11 +2018,6 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
         child: Row(
           children: [
             _buildFilterChip(
-              id: 'all',
-              label: 'All ($total)',
-            ),
-            const SizedBox(width: 8),
-            _buildFilterChip(
               id: 'correct',
               label: 'Correct ($correct)',
               activeColor: primaryGreen,
@@ -2020,18 +2028,22 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
               label: 'Wrong ($wrong)',
               activeColor: Colors.red.shade600,
             ),
-            const SizedBox(width: 8),
-            _buildFilterChip(
-              id: 'unanswered',
-              label: 'Unanswered ($unanswered)',
-              activeColor: Colors.orange.shade700,
-            ),
-            const SizedBox(width: 8),
-            _buildFilterChip(
-              id: 'contested',
-              label: 'Contested ($contested)',
-              activeColor: const Color(0xFF7C3AED),
-            ),
+            if (unanswered > 0) ...[
+              const SizedBox(width: 8),
+              _buildFilterChip(
+                id: 'unanswered',
+                label: 'Unanswered ($unanswered)',
+                activeColor: Colors.orange.shade700,
+              ),
+            ],
+            if (contested > 0) ...[
+              const SizedBox(width: 8),
+              _buildFilterChip(
+                id: 'contested',
+                label: 'Contested ($contested)',
+                activeColor: const Color(0xFF7C3AED),
+              ),
+            ],
           ],
         ),
       ),
@@ -2048,7 +2060,7 @@ class _QuizHistoryScoreScreenState extends State<QuizHistoryScoreScreen> {
     return GestureDetector(
       onTap: () {
         setState(() {
-          _filter = id;
+          _filter = isSelected ? 'all' : id;
         });
         _persistFilters();
       },

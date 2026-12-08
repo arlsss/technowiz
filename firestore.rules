@@ -83,9 +83,8 @@ service cloud.firestore {
     match /quiz_sessions/{quizCode} {
       // All signed-in roles can read active/published/finished quiz sessions.
       allow read: if isSignedIn();
-      // Admin and Quiz Master can create sessions; ONLY Admin can delete quiz sessions.
-      allow create: if isStaff();
-      allow delete: if isAdmin();
+      // Admin and Quiz Master can create or delete quiz sessions; Contestants cannot.
+      allow create, delete: if isStaff();
       // Staff have full update access; signed-in contestants may ONLY append
       // their own tie-breaker confirmation state (tieBreakerReadyUids).
       allow update: if isStaff() || (

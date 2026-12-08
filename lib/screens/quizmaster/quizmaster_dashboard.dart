@@ -18,6 +18,7 @@ import 'final_ranking_screen.dart';
 import 'final_tally_screen.dart';
 import 'submitted_answers_screen.dart';
 
+import '../admin/admin_dashboard.dart' show AdminQuizHistoryScreen;
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
 import '../../services/user_presence_service.dart';
@@ -107,7 +108,7 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
           page = QuizSessionsScreen(resultMode: savedResultMode);
           break;
         case 'history':
-          page = const QuizHistoryScreen();
+          page = const AdminQuizHistoryScreen(isQuizMaster: true);
           break;
         case 'leaderboard':
         case 'leaderboard_history':
@@ -2096,6 +2097,32 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const AdminQuizHistoryScreen(isQuizMaster: true),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.history_rounded, size: 17),
+                    label: const Text('History'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF1565C0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],

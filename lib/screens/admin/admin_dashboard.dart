@@ -2488,12 +2488,14 @@ class AdminFinishedQuizResultsScreen extends StatefulWidget {
     required this.quizTitle,
     required this.quizDate,
     this.docId,
+    this.isQuizMaster = false,
   });
 
   final String quizCode;
   final String quizTitle;
   final String quizDate;
   final String? docId;
+  final bool isQuizMaster;
 
   @override
   State<AdminFinishedQuizResultsScreen> createState() =>
@@ -2551,6 +2553,8 @@ class _AdminFinishedQuizResultsScreenState
     _tabsScrollController.dispose();
     super.dispose();
   }
+  Color get _accent =>
+      widget.isQuizMaster ? const Color(0xFF1565C0) : AdminThemeColors.primary;
   static const Color _purple = AdminThemeColors.primary;
   static const Color _dark = AdminThemeColors.textPrimary;
   static const Color _muted = AdminThemeColors.textMuted;
@@ -2570,6 +2574,7 @@ class _AdminFinishedQuizResultsScreenState
   _HistoryLevel? _tieBreakerLevel;
   String _tieBreakerWinnerName = '';
   List<_HistoryContestant> _contestants = [];
+  List<_HistoryAppeal> _appeals = [];
   int _questionCount = 0;
 
   /// null = all levels, _tieBreakerLevelKey = Tie Breaker, otherwise level number.
@@ -2579,13 +2584,15 @@ class _AdminFinishedQuizResultsScreenState
   @override
   void initState() {
     super.initState();
-    AdminNavPersistence.savePage(
-      'quiz_history_results',
-      historyQuizCode: widget.quizCode,
-      historyQuizTitle: widget.quizTitle,
-      historyQuizDate: widget.quizDate,
-      historyDocId: widget.docId,
-    );
+    if (!widget.isQuizMaster) {
+      AdminNavPersistence.savePage(
+        'quiz_history_results',
+        historyQuizCode: widget.quizCode,
+        historyQuizTitle: widget.quizTitle,
+        historyQuizDate: widget.quizDate,
+        historyDocId: widget.docId,
+      );
+    }
     _load();
   }
 
@@ -2720,6 +2727,9 @@ class _AdminFinishedQuizResultsScreenState
         ref.collection('questions').get(),
         ref.collection('scores').get(),
         ref.collection('join_requests').get(),
+        ref.collection('contest_requests').get().catchError(
+              (_) => ref.collection('contest_requests').limit(0).get(),
+            ),
       ]);
       final allQuestions = _sortQuestions(snapshots[0].docs);
       final tieBreakerQuestions =
@@ -2728,6 +2738,52 @@ class _AdminFinishedQuizResultsScreenState
           allQuestions.where((q) => !_isTieBreakerQuestion(q)).toList();
       final scoreDocs = snapshots[1].docs;
       final joinDocs = snapshots[2].docs;
+      final contestDocs = snapshots[3].docs;
+
+      // Map contest appeals by uid + responseDocId / questionNumber for inline display
+      final Map<String, Map<String, dynamic>> appealByRespKey = {};
+      final Map<String, Map<String, dynamic>> appealByQNumKey = {};
+      final List<_HistoryAppeal> parsedAppeals = [];
+      for (final cDoc in contestDocs) {
+        final cd = cDoc.data();
+        final cUid = _text(cd, const ['contestantUid', 'uid', 'userId']);
+        final cName = _pick([
+          _text(cd, const ['contestantName', 'displayName', 'teamName', 'realName']),
+          cUid,
+        ]);
+        final cRespId = _text(cd, const ['responseDocId']);
+        final cQNum = _asInt(cd['questionNumber']);
+        final cStatus = _text(cd, const ['status']).toLowerCase();
+        final cExplanation = _text(cd, const ['explanation', 'reason', 'contestExplanation']);
+        final cAnswer = _text(cd, const ['contestantAnswer', 'selectedAnswer', 'answer']);
+        final cExpected = _text(cd, const ['expectedAnswer', 'correctAnswer']);
+        final cQText = _text(cd, const ['questionText', 'question']);
+        final cQType = _text(cd, const ['questionType', 'type']);
+        final cIsTb = cd['isTieBreaker'] == true;
+        final cLevel = _asInt(cd['level']);
+        if (cUid.isNotEmpty && cRespId.isNotEmpty) {
+          appealByRespKey['$cUid|$cRespId'] = cd;
+        }
+        if (cUid.isNotEmpty && cQNum != null) {
+          appealByQNumKey['$cUid|${cIsTb ? 'tb' : 'reg'}|$cQNum'] = cd;
+        }
+        parsedAppeals.add(
+          _HistoryAppeal(
+            contestantUid: cUid,
+            contestantName: cName,
+            questionNumber: cQNum ?? 0,
+            level: cLevel,
+            isTieBreaker: cIsTb,
+            questionText: cQText,
+            questionType: cQType,
+            contestantAnswer: cAnswer,
+            expectedAnswer: cExpected,
+            explanation: cExplanation,
+            status: cStatus.isEmpty ? 'pending' : cStatus,
+          ),
+        );
+      }
+      parsedAppeals.sort((a, b) => a.questionNumber.compareTo(b.questionNumber));
 
       final scoreById = {for (final d in scoreDocs) d.id: d.data()};
       final joinById = {for (final d in joinDocs) d.id: d.data()};
@@ -2836,6 +2892,29 @@ class _AdminFinishedQuizResultsScreenState
             levelNumbers.add(level);
           }
 
+          final matchedAppeal = appealByRespKey['$uid|${responseDoc.id}'] ??
+              (qNumber != null
+                  ? appealByQNumKey['$uid|${isTbResp ? 'tb' : 'reg'}|$qNumber']
+                  : null);
+          final rawContestStatus = _pick([
+            if (matchedAppeal != null) _text(matchedAppeal, const ['status']),
+            _text(rd, const ['contestStatus']),
+          ]).toLowerCase();
+          final contestExplanation = _pick([
+            if (matchedAppeal != null)
+              _text(matchedAppeal, const ['explanation', 'reason', 'contestExplanation']),
+            _text(rd, const ['contestExplanation', 'explanation', 'contestComment']),
+          ]);
+          final bool isContested = matchedAppeal != null ||
+              rawContestStatus.isNotEmpty ||
+              rd['answerStatus']?.toString().toLowerCase() == 'contested';
+          final qType = _pick([
+            _text(question, const ['questionType', 'type']),
+            _text(rd, const ['questionType', 'type']),
+            if (matchedAppeal != null)
+              _text(matchedAppeal, const ['questionType', 'type']),
+          ]);
+
           answers.add(
             _HistoryAnswer(
               number: qNumber ?? answers.length + 1,
@@ -2845,6 +2924,7 @@ class _AdminFinishedQuizResultsScreenState
                 _text(question, const ['question', 'questionText', 'title']),
                 _text(rd, const ['question', 'questionText']),
               ]),
+              questionType: qType,
               selected: _text(rd, const ['selectedAnswer', 'answer']),
               correctAnswer: _pick([
                 _text(rd, const ['correctAnswer']),
@@ -2852,6 +2932,9 @@ class _AdminFinishedQuizResultsScreenState
               ]),
               isCorrect: isCorrect,
               timedOut: rd['timedOut'] == true,
+              isContested: isContested,
+              contestStatus: rawContestStatus,
+              contestExplanation: contestExplanation,
             ),
           );
         }
@@ -2991,6 +3074,14 @@ class _AdminFinishedQuizResultsScreenState
         final proceedVal = _asInt(cfg['proceedCount']) ??
             _asInt(cfg['participantsToProceed']) ??
             _asInt(cfg['eliminateCount']);
+        final levelQs = questions.where((q) => _levelOfQuestion(q) == n).toList();
+        final levelTypes = <String>[];
+        for (final q in levelQs) {
+          final qt = _text(q, const ['questionType', 'type']);
+          if (qt.isNotEmpty && !levelTypes.contains(qt)) {
+            levelTypes.add(qt);
+          }
+        }
         return _HistoryLevel(
           number: n,
           timerSeconds: hasTimer ? configuredTimer : _defaultTimerSeconds,
@@ -2999,7 +3090,8 @@ class _AdminFinishedQuizResultsScreenState
           proceedCount: proceedVal,
           pointsPerCorrect: _asInt(cfg['pointsPerCorrectAnswer']),
           difficulty: _text(cfg, const ['difficulty']),
-          questionCount: questions.where((q) => _levelOfQuestion(q) == n).length,
+          questionCount: levelQs.length,
+          questionTypes: levelTypes,
         );
       }).toList();
 
@@ -3025,6 +3117,13 @@ class _AdminFinishedQuizResultsScreenState
         final tbTimer = _asInt(tbCfg['timerSeconds']) ??
             _asInt(session['tieBreakerTimerSeconds']);
         final hasTbTimer = tbTimer != null && tbTimer > 0;
+        final tbTypes = <String>[];
+        for (final q in tieBreakerQuestions) {
+          final qt = _text(q, const ['questionType', 'type']);
+          if (qt.isNotEmpty && !tbTypes.contains(qt)) {
+            tbTypes.add(qt);
+          }
+        }
         tieBreakerLevel = _HistoryLevel(
           number: _tieBreakerLevelKey,
           timerSeconds: hasTbTimer ? tbTimer : _defaultTimerSeconds,
@@ -3034,6 +3133,7 @@ class _AdminFinishedQuizResultsScreenState
               ? _text(tbCfg, const ['difficulty'])
               : 'Sudden Death',
           questionCount: tieBreakerQuestions.length,
+          questionTypes: tbTypes,
         );
       }
 
@@ -3045,6 +3145,7 @@ class _AdminFinishedQuizResultsScreenState
         _tieBreakerLevel = tieBreakerLevel;
         _tieBreakerWinnerName = tieBreakerWinnerName;
         _contestants = contestants;
+        _appeals = parsedAppeals;
         _questionCount = allQuestions.length;
         if (_selectedLevel != null &&
             !(_selectedLevel == _tieBreakerLevelKey && hasTieBreaker) &&
@@ -3156,14 +3257,16 @@ class _AdminFinishedQuizResultsScreenState
           tooltip: 'Back',
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () {
-            AdminNavPersistence.savePage('quiz_history');
+            if (!widget.isQuizMaster) {
+              AdminNavPersistence.savePage('quiz_history');
+            }
             final navigator = Navigator.of(context);
             if (navigator.canPop()) {
               navigator.pop();
             } else {
               navigator.pushAndRemoveUntil<void>(
                 adminPageRoute<void>(
-                  const AdminQuizHistoryScreen(),
+                  AdminQuizHistoryScreen(isQuizMaster: widget.isQuizMaster),
                 ),
                 (route) => false,
               );
@@ -3255,15 +3358,25 @@ class _AdminFinishedQuizResultsScreenState
               const SizedBox(height: 18),
               _sectionTitle(
                 Icons.person_off_rounded,
-                'ELIMINATED PER LEVEL',
-                '${_contestants.where((c) => c.isEliminated).length} eliminated',
+                'QUALIFIED & ELIMINATED PER LEVEL',
+                '${_contestants.where((c) => !c.isEliminated).length} qualified • ${_contestants.where((c) => c.isEliminated).length} eliminated',
               ),
               const SizedBox(height: 8),
               _buildEliminationTimeline(),
+              if (_appeals.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                _sectionTitle(
+                  Icons.gavel_rounded,
+                  'CONTESTED ANSWERS & APPEALS',
+                  '${_appeals.length} appeal${_appeals.length == 1 ? '' : 's'}',
+                ),
+                const SizedBox(height: 8),
+                _buildAppealsSection(),
+              ],
               const SizedBox(height: 18),
               _sectionTitle(
                 Icons.fact_check_rounded,
-                'CORRECT & WRONG PER LEVEL',
+                'PARTICIPANTS, POINTS & ANSWERS PER LEVEL',
                 '${_contestants.length} contestant${_contestants.length == 1 ? '' : 's'}',
               ),
               const SizedBox(height: 8),
@@ -3845,12 +3958,15 @@ class _AdminFinishedQuizResultsScreenState
                     _levelFact(Icons.quiz_outlined, '${level.questionCount} questions'),
                     if (level.pointsPerCorrect != null)
                       _levelFact(Icons.star_outline_rounded,
-                          '+${level.pointsPerCorrect} pt / correct'),
+                          '+${level.pointsPerCorrect} pt${level.pointsPerCorrect == 1 ? '' : 's'} / correct'),
                     if (level.proceedCount != null)
                       _levelFact(Icons.how_to_reg_outlined,
-                          'Top ${level.proceedCount} proceed'),
+                          'Top ${level.proceedCount} qualified'),
                     _levelFact(Icons.person_off_outlined,
                         '$eliminatedCount eliminated'),
+                    if (level.questionTypes.isNotEmpty)
+                      _levelFact(Icons.category_outlined,
+                          'Type: ${level.questionTypes.join(', ')}'),
                   ],
                 ),
               ],
@@ -4432,9 +4548,9 @@ class _AdminFinishedQuizResultsScreenState
               TextSpan(
                 children: [
                   TextSpan(
-                    text: 'L$level  ',
-                    style: const TextStyle(
-                      color: _muted,
+                    text: 'L$level • ${tally?.points ?? 0}pt${(tally?.points ?? 0) == 1 ? '' : 's'}  ',
+                    style: TextStyle(
+                      color: _accent,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -4509,6 +4625,154 @@ class _AdminFinishedQuizResultsScreenState
     );
   }
 
+  Widget _buildAppealsSection() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < _appeals.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final ap = _appeals[i];
+                final bool approved = ap.status == 'approved';
+                final bool rejected = ap.status == 'rejected';
+                final Color badgeColor = approved
+                    ? _green
+                    : (rejected ? _red : const Color(0xFFD97706));
+                final Color bgColor = approved
+                    ? const Color(0xFFF0FDF4)
+                    : (rejected
+                        ? const Color(0xFFFEF2F2)
+                        : const Color(0xFFFFFBEB));
+                final Color borderColor = approved
+                    ? const Color(0xFFBBF7D0)
+                    : (rejected
+                        ? const Color(0xFFFECACA)
+                        : const Color(0xFFFDE68A));
+                final String badgeLabel = approved
+                    ? 'APPROVED • CORRECT'
+                    : (rejected ? 'REJECTED • WRONG' : 'PENDING');
+
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            approved
+                                ? Icons.check_circle_rounded
+                                : (rejected
+                                    ? Icons.cancel_rounded
+                                    : Icons.gavel_rounded),
+                            size: 16,
+                            color: badgeColor,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              ap.contestantName,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: _dark,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              badgeLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        '${ap.isTieBreaker ? 'Tie Breaker' : (ap.level != null ? 'Level ${ap.level}' : 'Quiz')} • Q${ap.questionNumber}'
+                        '${ap.questionType.isNotEmpty ? ' (${ap.questionType})' : ''}'
+                        '${ap.questionText.isNotEmpty ? ' — ${ap.questionText}' : ''}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: _dark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Contestant Answer: ${ap.contestantAnswer.isEmpty ? 'N/A' : ap.contestantAnswer}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: badgeColor,
+                        ),
+                      ),
+                      if (ap.expectedAnswer.isNotEmpty)
+                        Text(
+                          'Expected Answer: ${ap.expectedAnswer}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF374151),
+                          ),
+                        ),
+                      if (ap.explanation.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Text(
+                            'Explanation: ${ap.explanation}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF1F2937),
+                              fontStyle: FontStyle.italic,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _answerRow(_HistoryAnswer a) {
     final color = a.isCorrect ? _green : _red;
     return Container(
@@ -4535,15 +4799,56 @@ class _AdminFinishedQuizResultsScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Q${a.number} • ${a.isTieBreaker ? 'Tie Breaker' : 'Level ${a.level}'}'
-                  '${a.question.isEmpty ? '' : ' — ${a.question}'}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: _dark,
-                  ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Q${a.number} • ${a.isTieBreaker ? 'Tie Breaker' : 'Level ${a.level}'}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _dark,
+                      ),
+                    ),
+                    if (a.questionType.isNotEmpty)
+                      _miniTag(
+                        a.questionType,
+                        _accent,
+                        _accent.withValues(alpha: 0.10),
+                      ),
+                    if (a.isContested)
+                      _miniTag(
+                        a.contestStatus == 'approved'
+                            ? 'CONTESTED • APPROVED (CORRECT)'
+                            : (a.contestStatus == 'rejected'
+                                ? 'CONTESTED • REJECTED (WRONG)'
+                                : 'CONTESTED'),
+                        a.contestStatus == 'approved'
+                            ? _green
+                            : (a.contestStatus == 'rejected'
+                                ? _red
+                                : const Color(0xFFB45309)),
+                        a.contestStatus == 'approved'
+                            ? const Color(0xFFDCFCE7)
+                            : (a.contestStatus == 'rejected'
+                                ? const Color(0xFFFEE2E2)
+                                : const Color(0xFFFEF3C7)),
+                      ),
+                  ],
                 ),
+                if (a.question.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    a.question,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: _dark,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 3),
                 Text(
                   'Answer: ${a.selected.isEmpty ? (a.timedOut ? 'No answer (time ran out)' : 'No answer') : a.selected}',
@@ -4562,6 +4867,18 @@ class _AdminFinishedQuizResultsScreenState
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                if (a.isContested && a.contestExplanation.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Contest Explanation: ${a.contestExplanation}',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: Color(0xFF4B5563),
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -4594,6 +4911,7 @@ class _HistoryLevel {
     required this.pointsPerCorrect,
     required this.difficulty,
     required this.questionCount,
+    this.questionTypes = const [],
   });
 
   final int number;
@@ -4604,6 +4922,7 @@ class _HistoryLevel {
   final int? pointsPerCorrect;
   final String difficulty;
   final int questionCount;
+  final List<String> questionTypes;
 }
 
 class _LevelTally {
@@ -4618,20 +4937,56 @@ class _HistoryAnswer {
     required this.level,
     this.isTieBreaker = false,
     required this.question,
+    this.questionType = '',
     required this.selected,
     required this.correctAnswer,
     required this.isCorrect,
     required this.timedOut,
+    this.isContested = false,
+    this.contestStatus = '',
+    this.contestExplanation = '',
   });
 
   final int number;
   final int level;
   final bool isTieBreaker;
   final String question;
+  final String questionType;
   final String selected;
   final String correctAnswer;
   final bool isCorrect;
   final bool timedOut;
+  final bool isContested;
+  final String contestStatus;
+  final String contestExplanation;
+}
+
+class _HistoryAppeal {
+  const _HistoryAppeal({
+    required this.contestantUid,
+    required this.contestantName,
+    required this.questionNumber,
+    this.level,
+    this.isTieBreaker = false,
+    required this.questionText,
+    required this.questionType,
+    required this.contestantAnswer,
+    required this.expectedAnswer,
+    required this.explanation,
+    required this.status,
+  });
+
+  final String contestantUid;
+  final String contestantName;
+  final int questionNumber;
+  final int? level;
+  final bool isTieBreaker;
+  final String questionText;
+  final String questionType;
+  final String contestantAnswer;
+  final String expectedAnswer;
+  final String explanation;
+  final String status;
 }
 
 class _HistoryContestant {
@@ -4665,13 +5020,17 @@ class _HistoryContestant {
 /// quiz records; it filters the existing quiz_sessions collection for finished
 /// sessions and displays them newest-first.
 class AdminQuizHistoryScreen extends StatefulWidget {
-  const AdminQuizHistoryScreen({super.key});
+  const AdminQuizHistoryScreen({super.key, this.isQuizMaster = false});
+
+  final bool isQuizMaster;
 
   @override
   State<AdminQuizHistoryScreen> createState() => _AdminQuizHistoryScreenState();
 }
 
 class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
+  Color get _accent =>
+      widget.isQuizMaster ? const Color(0xFF1565C0) : AdminThemeColors.primary;
   static const Color _purple = AdminThemeColors.primary;
   static const Color _textDark = AdminThemeColors.textPrimary;
   static const Color _textMuted = AdminThemeColors.textMuted;
@@ -4684,7 +5043,11 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
   @override
   void initState() {
     super.initState();
-    AdminNavPersistence.savePage('quiz_history');
+    if (widget.isQuizMaster) {
+      QuizMasterNavPersistence.savePage('history');
+    } else {
+      AdminNavPersistence.savePage('quiz_history');
+    }
   }
 
   Future<void> _deleteSelected(
@@ -4792,7 +5155,9 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
         leading: IconButton(
           tooltip: _selectionMode
               ? 'Cancel Selection'
-              : 'Back to Admin Dashboard',
+              : (widget.isQuizMaster
+                  ? 'Back to Quiz Master Dashboard'
+                  : 'Back to Admin Dashboard'),
           icon: Icon(
             _selectionMode ? Icons.close_rounded : Icons.arrow_back_rounded,
           ),
@@ -4804,11 +5169,15 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
               });
               return;
             }
-            AdminNavPersistence.savePage('dashboard');
+            if (widget.isQuizMaster) {
+              QuizMasterNavPersistence.savePage('dashboard');
+            } else {
+              AdminNavPersistence.savePage('dashboard');
+            }
             final navigator = Navigator.of(context);
             if (navigator.canPop()) {
               navigator.pop();
-            } else {
+            } else if (!widget.isQuizMaster) {
               navigator.pushAndRemoveUntil<void>(
                 adminPageRoute<void>(
                   const AdminDashboard(restoreLastPage: false),
@@ -4924,15 +5293,15 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                 _selectedDocIds.clear();
                               });
                             },
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.check_box_outlined,
                               size: 16,
-                              color: _purple,
+                              color: _accent,
                             ),
-                            label: const Text(
+                            label: Text(
                               'Select to Delete',
                               style: TextStyle(
-                                color: _purple,
+                                color: _accent,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -5073,13 +5442,15 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                 });
                                 return;
                               }
-                              AdminNavPersistence.savePage(
-                                'quiz_history_results',
-                                historyQuizCode: code,
-                                historyQuizTitle: title,
-                                historyQuizDate: dateText,
-                                historyDocId: doc.id,
-                              );
+                              if (!widget.isQuizMaster) {
+                                AdminNavPersistence.savePage(
+                                  'quiz_history_results',
+                                  historyQuizCode: code,
+                                  historyQuizTitle: title,
+                                  historyQuizDate: dateText,
+                                  historyDocId: doc.id,
+                                );
+                              }
                               await Navigator.push(
                                 context,
                                 MaterialPageRoute(
@@ -5088,11 +5459,16 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                     quizTitle: title,
                                     quizDate: dateText,
                                     docId: doc.id,
+                                    isQuizMaster: widget.isQuizMaster,
                                   ),
                                 ),
                               );
                               if (mounted) {
-                                AdminNavPersistence.savePage('quiz_history');
+                                if (widget.isQuizMaster) {
+                                  QuizMasterNavPersistence.savePage('history');
+                                } else {
+                                  AdminNavPersistence.savePage('quiz_history');
+                                }
                               }
                             },
                             child: Container(
