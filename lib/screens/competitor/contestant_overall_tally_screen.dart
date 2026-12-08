@@ -616,6 +616,13 @@ class _ContestantOverallTallyScreenState
                               ? history.fold<int>(0, (a, b) => a + b)
                               : tiePts;
 
+                          final bool isElim =
+                              jData['eliminated'] == true ||
+                              jData['isEliminated'] == true ||
+                              sData['eliminated'] == true ||
+                              sData['isEliminated'] == true ||
+                              status == 'eliminated';
+
                           participants.add(
                             _TallyParticipant(
                               uid: uid,
@@ -627,6 +634,7 @@ class _ContestantOverallTallyScreenState
                               tieBreakerPoints: effectiveTbDisplay,
                               tieBreakerHistory: history,
                               isManualTieBreak: isManualTb,
+                              isEliminated: isElim,
                               totalScore: regularTotal + effectiveTbDisplay,
                               isMe: uid == _currentUid,
                             ),
@@ -635,11 +643,15 @@ class _ContestantOverallTallyScreenState
 
                         // Compute canonical standings using shared service so
                         // Contestant Final Tally matches Quiz Master & Admin 100%.
-                        final officialRanksMap =
-                            CanonicalRankingService.parseOfficialRanks(
-                              sessionData['officialFinalRanks'] ??
-                                  sessionData['officialRanks'],
-                            );
+                        // CRITICAL: Only use officialFinalRanks AFTER winners are
+                        // officially published — NEVER fall back to intermediate
+                        // Level 1/2 `officialRanks`, which would otherwise carry
+                        // stale earlier-level ties into the Final Round.
+                        final officialRanksMap = publishedWinners
+                            ? CanonicalRankingService.parseOfficialRanks(
+                                sessionData['officialFinalRanks'],
+                              )
+                            : null;
                         final sharedBrackets =
                             CanonicalRankingService.parseSharedBrackets(
                               sessionData['sharedTieBrackets'],
@@ -652,7 +664,7 @@ class _ContestantOverallTallyScreenState
                                       uid: p.uid,
                                       name: p.name,
                                       regularScore: p.regularScore,
-                                      isEliminated: false,
+                                      isEliminated: p.isEliminated,
                                       tieBreakerScore: p.tieBreakerPoints,
                                       tieBreakerHistory: p.tieBreakerHistory,
                                     ),
@@ -689,20 +701,61 @@ class _ContestantOverallTallyScreenState
                           }
                         }
 
-                        // Find contestants sharing the exact same canonical rank with current user
+                        // Only detect/announce a tie-breaker AFTER the final
+                        // quiz level has actually finished (never mid-quiz or
+                        // from stale earlier-level ranks) and only before winners
+                        // are published.
+                        final int lastConfiguredLevel = sortedLevels.isNotEmpty
+                            ? sortedLevels.last
+                            : 1;
+                        final int endedLevel = _extractNumber(
+                          sessionData['endedLevel'],
+                        );
+                        final String sessionStatus =
+                            (sessionData['status'] ?? '')
+                                .toString()
+                                .trim()
+                                .toLowerCase();
+                        final bool isFinalLevelCompleted =
+                            isTieBreakerActive ||
+                            isTieBreakerEnded ||
+                            publishedWinners ||
+                            sessionData['isFinished'] == true ||
+                            sessionData['finished'] == true ||
+                            sessionData['completed'] == true ||
+                            sessionStatus == 'finished' ||
+                            sessionStatus == 'completed' ||
+                            sessionStatus == 'level_ended' ||
+                            endedLevel >= lastConfiguredLevel;
+
+                        final bool allowTieAnnouncement =
+                            !publishedWinners && isFinalLevelCompleted;
+
+                        bool isActivelyTied(_TallyParticipant p) {
+                          if (p.isEliminated) return false;
+                          final c = canonicalByUid[p.uid];
+                          if (c == null) return false;
+                          return c.isTied && !c.isSharedBracket;
+                        }
+
+                        // Find active contestants truly tied with current user
                         final List<_TallyParticipant> tiedWithMe =
-                            myParticipant != null
+                            (allowTieAnnouncement &&
+                                myParticipant != null &&
+                                isActivelyTied(myParticipant))
                             ? participants
                                   .where(
                                     (p) =>
                                         !p.isMe &&
+                                        isActivelyTied(p) &&
                                         p.rank == myParticipant!.rank,
                                   )
                                   .toList()
                             : <_TallyParticipant>[];
                         final bool isTiedWithMe =
-                            tiedWithMe.isNotEmpty ||
-                            (isTiedContestant && isTieBreakerActive);
+                            allowTieAnnouncement &&
+                            (tiedWithMe.isNotEmpty ||
+                                (isTiedContestant && isTieBreakerActive));
 
                         // Resolve the Tie Breaker Winner so all contestants immediately see
                         // who won the tie breaker upon opening Final Tally.
@@ -792,10 +845,13 @@ class _ContestantOverallTallyScreenState
                                 didIWinTieBreaker ||
                                 tbWinnerPoints > 0);
 
-                        // Find other ties in tournament
+                        // Find other true unresolved ties in the final round
                         final Map<int, List<_TallyParticipant>> rankGroups = {};
-                        for (final p in participants) {
-                          rankGroups.putIfAbsent(p.rank, () => []).add(p);
+                        if (allowTieAnnouncement) {
+                          for (final p in participants) {
+                            if (!isActivelyTied(p)) continue;
+                            rankGroups.putIfAbsent(p.rank, () => []).add(p);
+                          }
                         }
                         final otherTiedGroups = rankGroups.entries
                             .where(
@@ -2417,6 +2473,7 @@ class _TallyParticipant {
   int tieBreakerPoints;
   final List<int> tieBreakerHistory;
   final bool isManualTieBreak;
+  final bool isEliminated;
   int totalScore;
   final bool isMe;
   int rank = 1;
@@ -2437,6 +2494,7 @@ class _TallyParticipant {
     required this.tieBreakerPoints,
     this.tieBreakerHistory = const [],
     this.isManualTieBreak = false,
+    this.isEliminated = false,
     required this.totalScore,
     required this.isMe,
   });

@@ -2306,7 +2306,9 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                           for (final res in canonicalResults) {
                             final base = tallyByUid[res.uid];
                             if (base == null) continue;
-                            if (res.isTied) {
+                            if (widget.isFinal &&
+                                !res.isEliminated &&
+                                res.isTied) {
                               hasAnyTie = true;
                               if (!res.isSharedBracket) {
                                 hasUnresolvedTie = true;
@@ -2315,8 +2317,10 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
                             rankedList.add(
                               base.copyWith(
                                 rank: res.rank,
-                                isTied: res.isTied,
-                                isSharedBracket: res.isSharedBracket,
+                                isTied: widget.isFinal ? res.isTied : false,
+                                isSharedBracket: widget.isFinal
+                                    ? res.isSharedBracket
+                                    : false,
                                 bracketKey: res.bracketKey,
                               ),
                             );
@@ -3099,48 +3103,41 @@ class _FinalTallyScreenState extends State<FinalTallyScreen> {
       ),
       child: Row(
         children: [
-          // TIE BREAKER BUTTON: Clickable only when there is a tie
-          Expanded(
-            child: SizedBox(
-              height: 48,
-              child: OutlinedButton.icon(
-                onPressed:
-                    hasAnyTie ? () => _handleTieBreaker(contestants) : null,
-                icon: Icon(
-                  Icons.balance_rounded,
-                  color: hasAnyTie
-                      ? Colors.amber.shade900
-                      : const Color(0xFF94A3B8),
-                  size: 20,
-                ),
-                label: Text(
-                  'TIE BREAKER',
-                  style: TextStyle(
-                    color: hasAnyTie
-                        ? Colors.amber.shade900
-                        : const Color(0xFF94A3B8),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+          // TIE BREAKER BUTTON: Only shown on Final Round when there is an actual tie
+          if (widget.isFinal && hasAnyTie) ...[
+            Expanded(
+              child: SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () => _handleTieBreaker(contestants),
+                  icon: Icon(
+                    Icons.balance_rounded,
+                    color: Colors.amber.shade900,
+                    size: 20,
                   ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: hasAnyTie
-                      ? const Color(0xFFFFFBEB)
-                      : const Color(0xFFF1F5F9),
-                  side: BorderSide(
-                    color: hasAnyTie
-                        ? Colors.amber.shade400
-                        : const Color(0xFFCBD5E1),
-                    width: 1.5,
+                  label: Text(
+                    'TIE BREAKER',
+                    style: TextStyle(
+                      color: Colors.amber.shade900,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFFBEB),
+                    side: BorderSide(
+                      color: Colors.amber.shade400,
+                      width: 1.5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
+          ],
 
           // PUBLISH WINNERS BUTTON: Clickable when there is NO tie OR when Admin did not set Tie Breaker questions
           Expanded(
