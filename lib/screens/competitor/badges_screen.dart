@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -82,12 +83,24 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
   String _contestantDisplayName = 'Contestant';
   String _teamName = '';
   String _schoolName = '';
+  StreamSubscription<User?>? _authSub;
 
   @override
   void initState() {
     super.initState();
     _restoreSavedCategory();
     _loadUserBadges();
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((u) {
+      if (u != null && mounted) {
+        _loadUserBadges();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _restoreSavedCategory() async {
@@ -112,10 +125,9 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
   Future<void> _loadUserBadges() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      if (mounted) {
+      if (mounted && _badges.isEmpty) {
         setState(() {
-          _loading = false;
-          _badges = _buildDefaultBadges();
+          _loading = true;
         });
       }
       return;
@@ -128,13 +140,23 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       });
     }
 
+    int intFrom(dynamic v) {
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      return int.tryParse(v?.toString() ?? '') ?? 0;
+    }
+
     try {
       final uid = user.uid;
 
-      // 1. Fetch user's manually unlocked badges if stored
-      final userDoc =
-          await FirebaseFirestore.instance.collection('users').doc(uid).get();
-      final userData = userDoc.data() ?? {};
+      // 1. Fetch user's stored badges, Grandmaster flags, and high-water stats
+      Map<String, dynamic> userData = {};
+      try {
+        final userDoc =
+            await FirebaseFirestore.instance.collection('users').doc(uid).get();
+        userData = userDoc.data() ?? {};
+      } catch (_) {}
+
       _contestantDisplayName = (userData['displayName'] ??
               userData['name'] ??
               user.displayName ??
@@ -154,12 +176,28 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
         }
       }
 
-      // 2. Fetch past quiz sessions to evaluate achievements dynamically
-      final quizSessionsSnap = await FirebaseFirestore.instance
-          .collection('quiz_sessions')
-          .orderBy('createdAt', descending: true)
-          .limit(50)
-          .get();
+      final storedStats = userData['badgeStats'] is Map
+          ? Map<String, dynamic>.from(userData['badgeStats'] as Map)
+          : const <String, dynamic>{};
+
+      // 2. Fetch past quiz sessions safely (with fallback if createdAt index/order fails)
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> sessionDocs = [];
+      try {
+        final quizSessionsSnap = await FirebaseFirestore.instance
+            .collection('quiz_sessions')
+            .orderBy('createdAt', descending: true)
+            .limit(50)
+            .get();
+        sessionDocs = quizSessionsSnap.docs;
+      } catch (_) {
+        try {
+          final fallbackSnap = await FirebaseFirestore.instance
+              .collection('quiz_sessions')
+              .limit(50)
+              .get();
+          sessionDocs = fallbackSnap.docs;
+        } catch (_) {}
+      }
 
       int completedQuizzes = 0;
       int totalCumulativeScore = 0;
@@ -175,18 +213,47 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
       bool clincherMastered = false;
       int maxStreak = 0;
 
-      for (final sessionDoc in quizSessionsSnap.docs) {
+      final activeSessions = sessionDocs.where((sessionDoc) {
         final sessionData = sessionDoc.data();
-        if (sessionData['deleted'] == true ||
-            sessionData['isDeleted'] == true ||
-            sessionData['status']?.toString().toLowerCase() == 'deleted') {
-          continue;
-        }
-        final scoreDoc =
-            await sessionDoc.reference.collection('scores').doc(uid).get();
+        return sessionData['deleted'] != true &&
+            sessionData['isDeleted'] != true &&
+            sessionData['status']?.toString().toLowerCase() != 'deleted';
+      }).toList();
 
-        if (!scoreDoc.exists) continue;
-        final scoreData = scoreDoc.data() ?? {};
+      // Fetch per-session score & response docs in parallel with isolated error handling
+      // so a single restricted/deleted session never resets all badges to 0.
+      final sessionResults = await Future.wait(
+        activeSessions.map((sessionDoc) async {
+          try {
+            final scoreDoc = await sessionDoc.reference
+                .collection('scores')
+                .doc(uid)
+                .get();
+            if (!scoreDoc.exists) return null;
+            List<QueryDocumentSnapshot<Map<String, dynamic>>> responses = [];
+            try {
+              final responsesSnap = await sessionDoc.reference
+                  .collection('answers')
+                  .doc(uid)
+                  .collection('responses')
+                  .get();
+              responses = responsesSnap.docs;
+            } catch (_) {}
+            return (
+              sessionData: sessionDoc.data(),
+              scoreData: scoreDoc.data() ?? <String, dynamic>{},
+              responses: responses,
+            );
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+
+      for (final result in sessionResults) {
+        if (result == null) continue;
+        final sessionData = result.sessionData;
+        final scoreData = result.scoreData;
 
         completedQuizzes++;
         final score = int.tryParse(scoreData['score']?.toString() ?? '') ?? 0;
@@ -211,74 +278,80 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
           top10Finishes++;
         }
 
-        // Fetch user responses for mastery & streak checks (limit checking to active sessions)
-        try {
-          final responsesSnap = await sessionDoc.reference
-              .collection('answers')
-              .doc(uid)
-              .collection('responses')
-              .get();
+        if (result.responses.isNotEmpty) {
+          int qTotal = result.responses.length;
+          int qCorrect = 0;
+          int currentStreak = 0;
 
-          if (responsesSnap.docs.isNotEmpty) {
-            int qTotal = responsesSnap.docs.length;
-            int qCorrect = 0;
-            int currentStreak = 0;
+          final lvl1Total = <bool>[];
+          final lvl2Total = <bool>[];
+          final lvl3Total = <bool>[];
 
-            final lvl1Total = <bool>[];
-            final lvl2Total = <bool>[];
-            final lvl3Total = <bool>[];
+          for (final rDoc in result.responses) {
+            final rData = rDoc.data();
+            final isCorrect = rData['isCorrect'] == true ||
+                rData['answerStatus'] == 'correct' ||
+                rData['contestStatus'] == 'approved';
 
-            for (final rDoc in responsesSnap.docs) {
-              final rData = rDoc.data();
-              final isCorrect = rData['isCorrect'] == true ||
-                  rData['answerStatus'] == 'correct' ||
-                  rData['contestStatus'] == 'approved';
-
-              if (isCorrect) {
-                qCorrect++;
-                currentStreak++;
-                if (currentStreak > maxStreak) {
-                  maxStreak = currentStreak;
-                }
-              } else {
-                currentStreak = 0;
+            if (isCorrect) {
+              qCorrect++;
+              currentStreak++;
+              if (currentStreak > maxStreak) {
+                maxStreak = currentStreak;
               }
-
-              final bool isTb =
-                  rData['isTieBreaker'] == true ||
-                  rDoc.id.startsWith('tb_') ||
-                  rData['level'] == 0;
-              final levelVal = rData['level']?.toString().toLowerCase() ?? '';
-              if (isTb ||
-                  levelVal.contains('4') ||
-                  levelVal.contains('clincher') ||
-                  levelVal.contains('tie')) {
-                if (isCorrect) clincherMastered = true;
-              } else if (levelVal.contains('1') || levelVal.contains('easy')) {
-                lvl1Total.add(isCorrect);
-              } else if (levelVal.contains('2') || levelVal.contains('moderate')) {
-                lvl2Total.add(isCorrect);
-              } else if (levelVal.contains('3') || levelVal.contains('difficult')) {
-                lvl3Total.add(isCorrect);
-              }
+            } else {
+              currentStreak = 0;
             }
 
-            if (qTotal >= 3 && qCorrect == qTotal) {
-              hasPerfectQuiz = true;
-            }
-
-            if (lvl1Total.isNotEmpty && lvl1Total.every((c) => c)) {
-              level1Mastered = true;
-            }
-            if (lvl2Total.isNotEmpty && lvl2Total.every((c) => c)) {
-              level2Mastered = true;
-            }
-            if (lvl3Total.isNotEmpty && lvl3Total.every((c) => c)) {
-              level3Mastered = true;
+            final bool isTb = rData['isTieBreaker'] == true ||
+                rDoc.id.startsWith('tb_') ||
+                rData['level'] == 0;
+            final levelVal = rData['level']?.toString().toLowerCase() ?? '';
+            if (isTb ||
+                levelVal.contains('4') ||
+                levelVal.contains('clincher') ||
+                levelVal.contains('tie')) {
+              if (isCorrect) clincherMastered = true;
+            } else if (levelVal.contains('1') || levelVal.contains('easy')) {
+              lvl1Total.add(isCorrect);
+            } else if (levelVal.contains('2') || levelVal.contains('moderate')) {
+              lvl2Total.add(isCorrect);
+            } else if (levelVal.contains('3') || levelVal.contains('difficult')) {
+              lvl3Total.add(isCorrect);
             }
           }
-        } catch (_) {}
+
+          if (qTotal >= 3 && qCorrect == qTotal) {
+            hasPerfectQuiz = true;
+          }
+          if (lvl1Total.isNotEmpty && lvl1Total.every((c) => c)) {
+            level1Mastered = true;
+          }
+          if (lvl2Total.isNotEmpty && lvl2Total.every((c) => c)) {
+            level2Mastered = true;
+          }
+          if (lvl3Total.isNotEmpty && lvl3Total.every((c) => c)) {
+            level3Mastered = true;
+          }
+        }
       }
+
+      // Preserve career high-water marks even if older quiz_sessions are archived/deleted
+      final storedQuizzes = intFrom(storedStats['completedQuizzes']);
+      final storedPoints = intFrom(storedStats['totalPoints']);
+      final storedGold = intFrom(storedStats['goldTrophies']);
+      final storedSilver = intFrom(storedStats['silverTrophies']);
+      final storedBronze = intFrom(storedStats['bronzeTrophies']);
+      final storedTop10 = intFrom(storedStats['top10Finishes']);
+
+      if (storedQuizzes > completedQuizzes) completedQuizzes = storedQuizzes;
+      if (storedPoints > totalCumulativeScore) {
+        totalCumulativeScore = storedPoints;
+      }
+      if (storedGold > goldTrophies) goldTrophies = storedGold;
+      if (storedSilver > silverTrophies) silverTrophies = storedSilver;
+      if (storedBronze > bronzeTrophies) bronzeTrophies = storedBronze;
+      if (storedTop10 > top10Finishes) top10Finishes = storedTop10;
 
       final podiumTotal = goldTrophies + silverTrophies + bronzeTrophies;
 
@@ -614,7 +687,17 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
           .map((b) => b.id)
           .toList();
 
-      if (newlyUnlockedIds.isNotEmpty || isGrandmasterAchieved) {
+      // Persist newly earned badges, Grandmaster status, and career high-water stats
+      final bool statsImproved = completedQuizzes > storedQuizzes ||
+          totalCumulativeScore > storedPoints ||
+          goldTrophies > storedGold ||
+          silverTrophies > storedSilver ||
+          bronzeTrophies > storedBronze ||
+          top10Finishes > storedTop10;
+
+      if (newlyUnlockedIds.isNotEmpty ||
+          isGrandmasterAchieved ||
+          statsImproved) {
         try {
           final Map<String, dynamic> updatePayload = {};
           if (newlyUnlockedIds.isNotEmpty) {
@@ -625,6 +708,16 @@ class _ContestantBadgesViewState extends State<ContestantBadgesView> {
             updatePayload['isGrandmaster'] = true;
             updatePayload['grandmasterTitle'] = 'Grandmaster';
             updatePayload['hallOfFame'] = true;
+          }
+          if (statsImproved) {
+            updatePayload['badgeStats'] = {
+              'completedQuizzes': completedQuizzes,
+              'totalPoints': totalCumulativeScore,
+              'goldTrophies': goldTrophies,
+              'silverTrophies': silverTrophies,
+              'bronzeTrophies': bronzeTrophies,
+              'top10Finishes': top10Finishes,
+            };
           }
           await FirebaseFirestore.instance.collection('users').doc(uid).set(
                 updatePayload,
