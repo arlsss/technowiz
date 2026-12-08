@@ -562,26 +562,9 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
   <line x1="8" y1="92" x2="8" y2="140" stroke="$accent" stroke-width="1.2" />
 </svg>''';
 
-  String _getSignatureScribbleSvg(int index, String colorHex) {
-    if (index == 0) {
-      return '''<svg viewBox="0 0 130 32" width="105" height="26">
-        <path d="M 8,24 C 14,10 24,4 30,7 C 36,10 28,26 22,28 C 16,30 32,18 42,16 C 52,14 48,24 58,20 C 68,16 75,10 82,15 C 90,20 98,14 110,18 C 114,20 124,14 126,17" stroke="$colorHex" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>''';
-    } else if (index == 1) {
-      return '''<svg viewBox="0 0 130 32" width="105" height="26">
-        <path d="M 16,26 C 18,10 26,5 34,5 C 42,5 38,22 30,24 C 22,26 40,16 52,14 C 64,12 60,26 74,20 C 84,15 82,7 94,12 C 104,17 112,13 124,18" stroke="$colorHex" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>''';
-    } else {
-      return '''<svg viewBox="0 0 130 32" width="105" height="26">
-        <path d="M 12,18 C 16,6 28,3 36,10 C 44,17 34,28 26,26 C 18,24 38,16 50,16 C 62,16 68,8 78,15 C 88,22 94,10 106,16 C 116,22 122,14 127,19" stroke="$colorHex" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>''';
-    }
-  }
-
   pw.Widget _buildPdfSignaturesRow(
     CertificateConfig config,
     PdfColor navyColor,
-    String colorHex,
   ) {
     final signatories = config.signatories;
     if (signatories.isEmpty) {
@@ -602,15 +585,17 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
             mainAxisSize: pw.MainAxisSize.min,
             crossAxisAlignment: pw.CrossAxisAlignment.center,
             children: [
-              pw.SvgImage(
-                svg: _getSignatureScribbleSvg(i, colorHex),
-                width: lineWidth * 0.72,
-                height: 22,
-              ),
-              pw.SizedBox(height: 2),
+              // Blank space above the signature line for physical handwritten signature
+              pw.SizedBox(height: 28),
+              if (signatories[i].showLine)
+                pw.Container(width: lineWidth, height: 1.2, color: navyColor)
+              else
+                pw.SizedBox(width: lineWidth, height: 1.2),
+              pw.SizedBox(height: 4),
               if (signatories[i].name.trim().isNotEmpty) ...[
                 pw.Text(
                   signatories[i].name.trim().toUpperCase(),
+                  textAlign: pw.TextAlign.center,
                   style: pw.TextStyle(
                     fontSize: count == 3 ? 9.5 : 10.5,
                     fontWeight: pw.FontWeight.bold,
@@ -618,14 +603,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                   ),
                 ),
                 pw.SizedBox(height: 2),
-              ] else ...[
-                pw.SizedBox(height: 12),
               ],
-              if (signatories[i].showLine)
-                pw.Container(width: lineWidth, height: 1.2, color: navyColor)
-              else
-                pw.SizedBox(width: lineWidth, height: 1.2),
-              pw.SizedBox(height: 3),
               pw.Text(
                 signatories[i].title.trim().isNotEmpty
                     ? signatories[i].title.trim()
@@ -1132,7 +1110,7 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                           ),
                         ),
 
-                        // Signatures: 3 Signatories with Scribbles & Lines
+                        // Signatures: Blank Signing Space & Lines
                         pw.Padding(
                           padding: const pw.EdgeInsets.symmetric(
                             horizontal: 20,
@@ -1140,7 +1118,6 @@ class _AdminReportScreenState extends State<AdminReportScreen> {
                           child: _buildPdfSignaturesRow(
                             config,
                             navyPdfColor,
-                            frameNavyHex,
                           ),
                         ),
                       ],
@@ -5042,7 +5019,7 @@ class CertificateConfig {
 }
 
 // ============================================================================
-// CERTIFICATE PREVIEW CUSTOM PAINTERS (CORNER ORNAMENTS & SIGNATURE SCRIBBLES)
+// CERTIFICATE PREVIEW CUSTOM PAINTERS (CORNER ORNAMENTS)
 // ============================================================================
 
 class _CertificateCornerPainter extends CustomPainter {
@@ -5121,132 +5098,6 @@ class _CertificateCornerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CertificateCornerPainter oldDelegate) => false;
-}
-
-class _SignatureScribblePainter extends CustomPainter {
-  final int index;
-  final Color color;
-  const _SignatureScribblePainter({required this.index, required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    final path = Path();
-    if (index == 0) {
-      path.moveTo(size.width * 0.1, size.height * 0.7);
-      path.cubicTo(
-        size.width * 0.2,
-        size.height * 0.2,
-        size.width * 0.3,
-        size.height * 0.1,
-        size.width * 0.38,
-        size.height * 0.3,
-      );
-      path.cubicTo(
-        size.width * 0.45,
-        size.height * 0.5,
-        size.width * 0.35,
-        size.height * 0.8,
-        size.width * 0.28,
-        size.height * 0.85,
-      );
-      path.cubicTo(
-        size.width * 0.4,
-        size.height * 0.5,
-        size.width * 0.6,
-        size.height * 0.4,
-        size.width * 0.7,
-        size.height * 0.6,
-      );
-      path.cubicTo(
-        size.width * 0.8,
-        size.height * 0.3,
-        size.width * 0.9,
-        size.height * 0.5,
-        size.width * 0.95,
-        size.height * 0.55,
-      );
-    } else if (index == 1) {
-      path.moveTo(size.width * 0.15, size.height * 0.8);
-      path.cubicTo(
-        size.width * 0.2,
-        size.height * 0.2,
-        size.width * 0.35,
-        size.height * 0.1,
-        size.width * 0.45,
-        size.height * 0.2,
-      );
-      path.cubicTo(
-        size.width * 0.5,
-        size.height * 0.3,
-        size.width * 0.4,
-        size.height * 0.8,
-        size.width * 0.35,
-        size.height * 0.8,
-      );
-      path.cubicTo(
-        size.width * 0.5,
-        size.height * 0.4,
-        size.width * 0.65,
-        size.height * 0.5,
-        size.width * 0.8,
-        size.height * 0.3,
-      );
-      path.cubicTo(
-        size.width * 0.88,
-        size.height * 0.6,
-        size.width * 0.92,
-        size.height * 0.4,
-        size.width * 0.96,
-        size.height * 0.6,
-      );
-    } else {
-      path.moveTo(size.width * 0.1, size.height * 0.6);
-      path.cubicTo(
-        size.width * 0.25,
-        size.height * 0.1,
-        size.width * 0.35,
-        size.height * 0.2,
-        size.width * 0.4,
-        size.height * 0.7,
-      );
-      path.cubicTo(
-        size.width * 0.35,
-        size.height * 0.9,
-        size.width * 0.5,
-        size.height * 0.5,
-        size.width * 0.6,
-        size.height * 0.4,
-      );
-      path.cubicTo(
-        size.width * 0.7,
-        size.height * 0.3,
-        size.width * 0.75,
-        size.height * 0.7,
-        size.width * 0.85,
-        size.height * 0.5,
-      );
-      path.cubicTo(
-        size.width * 0.9,
-        size.height * 0.4,
-        size.width * 0.95,
-        size.height * 0.6,
-        size.width * 0.98,
-        size.height * 0.5,
-      );
-    }
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SignatureScribblePainter oldDelegate) =>
-      oldDelegate.index != index || oldDelegate.color != color;
 }
 
 // ============================================================================
@@ -6133,7 +5984,7 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                   ),
                                   const SizedBox(height: 18),
 
-                                  // Live Signatures Row Preview with Scribble Signatures
+                                  // Live Signatures Row Preview (blank space above line for handwritten signature)
                                   Row(
                                     mainAxisAlignment: _signatoryCount == 1
                                         ? MainAxisAlignment.center
@@ -6153,21 +6004,8 @@ class _ManageCertificateDialogState extends State<_ManageCertificateDialog> {
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                // Authentic signature cursive scribble
-                                                SizedBox(
-                                                  height: 22,
-                                                  width: 80,
-                                                  child: CustomPaint(
-                                                    painter:
-                                                        _SignatureScribblePainter(
-                                                          index: i,
-                                                          color: const Color(
-                                                            0xFF0B192C,
-                                                          ),
-                                                        ),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 2),
+                                                // Blank signing space for handwritten signature
+                                                const SizedBox(height: 24),
                                                 if (_showLines[i])
                                                   Container(
                                                     height: 1.2,
