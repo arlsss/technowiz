@@ -49,6 +49,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
   final Map<String, int> _userResponseTimes = {};
   final Map<String, int> _lockedRankOrder = {};
+  final Map<String, int> _lockedActiveSlotOrder = {};
   bool _isLoadingResponseTimes = false;
 
   bool _isSyncingRanks = false;
@@ -193,6 +194,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
     if (oldWidget.level != widget.level ||
         oldWidget.quizCode != widget.quizCode) {
       _lockedRankOrder.clear();
+      _lockedActiveSlotOrder.clear();
       _userResponseTimes.clear();
     }
   }
@@ -288,6 +290,85 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
 
   int _scoreOf(Map<String, dynamic> data) {
     return _regularScoreOf(data) + _tieBreakerScoreOf(data);
+  }
+
+  int? _parsePositiveInt(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is num) {
+      final v = raw.toInt();
+      return v > 0 ? v : null;
+    }
+    final parsed = int.tryParse(raw.toString().trim());
+    return (parsed != null && parsed > 0) ? parsed : null;
+  }
+
+  /// Resolves the Admin-configured "Participants to Proceed" cutoff for
+  /// [targetLevel] (Level 1, Level 2, Level 3, etc.), handling standard keys
+  /// (`Level 2`), custom level labels from `levels`, and top-level fallbacks.
+  int? _resolveConfiguredProceedCount(
+    Map<String, dynamic>? sessionData,
+    int targetLevel,
+  ) {
+    if (sessionData == null) return null;
+
+    int? extractFromMap(dynamic cfg) {
+      if (cfg is! Map) return null;
+      return _parsePositiveInt(cfg['proceedCount']) ??
+          _parsePositiveInt(cfg['participantsToProceed']) ??
+          _parsePositiveInt(cfg['eliminateCount']);
+    }
+
+    final rawLevelSettings = sessionData['levelSettings'];
+    if (rawLevelSettings is Map) {
+      // 1. Direct standard key lookups
+      for (final key in [
+        'Level $targetLevel',
+        'level $targetLevel',
+        'LEVEL $targetLevel',
+        'level_$targetLevel',
+        '$targetLevel',
+      ]) {
+        final found = extractFromMap(rawLevelSettings[key]);
+        if (found != null) return found;
+      }
+
+      // 2. Match custom level name at index (targetLevel - 1) in `levels`
+      final rawLevels = sessionData['levels'];
+      if (rawLevels is List &&
+          targetLevel >= 1 &&
+          targetLevel <= rawLevels.length) {
+        final levelLabel = rawLevels[targetLevel - 1]?.toString().trim() ?? '';
+        if (levelLabel.isNotEmpty) {
+          final found = extractFromMap(rawLevelSettings[levelLabel]);
+          if (found != null) return found;
+        }
+      }
+
+      // 3. Fallback: scan keys whose embedded level number == targetLevel
+      for (final entry in rawLevelSettings.entries) {
+        final keyStr = entry.key.toString().trim().toLowerCase();
+        if (keyStr.contains('tie')) continue;
+        final m = RegExp(r'(\d+)').firstMatch(keyStr);
+        if (m != null && int.tryParse(m.group(1)!) == targetLevel) {
+          final found = extractFromMap(entry.value);
+          if (found != null) return found;
+        }
+      }
+    }
+
+    // 4. Top-level session fallbacks
+    return _parsePositiveInt(sessionData['level${targetLevel}ProceedCount']) ??
+        _parsePositiveInt(sessionData['level${targetLevel}EliminateCount']);
+  }
+
+  int? _eliminatedLevelOf(Map<String, dynamic> data) {
+    final raw = data['eliminatedLevel'] ?? data['eliminatedAfterLevel'];
+    if (raw is num) {
+      final v = raw.toInt();
+      return v > 0 ? v : null;
+    }
+    final parsed = int.tryParse(raw?.toString().trim() ?? '');
+    return (parsed != null && parsed > 0) ? parsed : null;
   }
 
   bool _isEliminated(Map<String, dynamic> data) =>
@@ -428,17 +509,10 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
       final sessionRef = db.collection('quiz_sessions').doc(quizCode);
       final sessionDoc = await sessionRef.get();
       final sessionData = sessionDoc.data() ?? {};
-      final rawLevelSettings =
-          (sessionData['levelSettings'] as Map?)?['Level $level'];
-      final int? configuredProceedCount = rawLevelSettings is Map
-          ? (int.tryParse(rawLevelSettings['proceedCount']?.toString() ?? '') ??
-                int.tryParse(
-                  rawLevelSettings['participantsToProceed']?.toString() ?? '',
-                ) ??
-                int.tryParse(
-                  rawLevelSettings['eliminateCount']?.toString() ?? '',
-                ))
-          : null;
+      final int? configuredProceedCount = _resolveConfiguredProceedCount(
+        sessionData,
+        level,
+      );
 
       final scores = await sessionRef.collection('scores').get();
       final requests = await sessionRef.collection('join_requests').get();
@@ -482,6 +556,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         }
 
         final assignedRank = _lockedRankOrder[r.id];
+        final assignedSlot = _lockedActiveSlotOrder[r.id] ?? assignedRank;
         final bool isExplicitlyEliminated = eliminatedIds.contains(r.id);
         final bool isExplicitlyProceeded =
             _isProceededForCurrentLevel(r.data()) ||
@@ -493,8 +568,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             ? false
             : (configuredProceedCount != null &&
                   configuredProceedCount > 0 &&
-                  assignedRank != null)
-            ? assignedRank <= configuredProceedCount
+                  assignedSlot != null)
+            ? assignedSlot <= configuredProceedCount
             : !eliminatedIds.contains(r.id);
 
         if (shouldProceed) {
@@ -545,6 +620,19 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
             scoreUpdate,
             SetOptions(merge: true),
           );
+          batch.set(
+            sessionRef.collection('participants').doc(r.id),
+            {
+              'status': 'approved',
+              'eliminated': false,
+              'isEliminated': false,
+              'eliminationConfirmed': false,
+              'proceeded': true,
+              'proceededFromLevel': level,
+              'nextLevel': level + 1,
+            },
+            SetOptions(merge: true),
+          );
         } else {
           hasUpdates = true;
           // Keep the ORIGINAL elimination level of contestants who were
@@ -585,6 +673,17 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
           batch.set(
             sessionRef.collection('scores').doc(r.id),
             scoreElimUpdate,
+            SetOptions(merge: true),
+          );
+          batch.set(
+            sessionRef.collection('participants').doc(r.id),
+            {
+              'status': 'eliminated',
+              'eliminated': true,
+              'isEliminated': true,
+              'eliminationConfirmed': true,
+              'eliminatedLevel': elimLevel,
+            },
             SetOptions(merge: true),
           );
         }
@@ -1098,19 +1197,10 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
         }
 
         final sessionData = sessionSnap.data?.data();
-        final rawLevelSettings =
-            (sessionData?['levelSettings'] as Map?)?['Level $level'];
-        final int? configuredProceedCount = rawLevelSettings is Map
-            ? (int.tryParse(
-                    rawLevelSettings['proceedCount']?.toString() ?? '',
-                  ) ??
-                  int.tryParse(
-                    rawLevelSettings['participantsToProceed']?.toString() ?? '',
-                  ) ??
-                  int.tryParse(
-                    rawLevelSettings['eliminateCount']?.toString() ?? '',
-                  ))
-            : null;
+        final int? configuredProceedCount = _resolveConfiguredProceedCount(
+          sessionData,
+          level,
+        );
         final String sessionStatus =
             sessionData?['status']?.toString().trim().toLowerCase() ?? '';
         final bool effectiveIsFinal =
@@ -1493,29 +1583,57 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                           ),
                                         ],
                                         // Split rankings into qualified and eliminated
+                                        // strictly respecting the Admin-configured
+                                        // proceedCount for THIS level (Level 1, Level 2, etc.)
+                                        // while always honoring explicit REJOIN overrides.
                                         () {
                                           final List<int> qualifiedIndices = [];
                                           final List<int> eliminatedIndices =
                                               [];
+                                          final Map<int, int> activeSlotByIndex =
+                                              {};
+                                          _lockedActiveSlotOrder.clear();
+
+                                          int activeSlotCounter = 0;
                                           for (
                                             int i = 0;
                                             i < rankings.length;
                                             i++
                                           ) {
                                             final pData = rankings[i].data();
-                                            final pRank = ranks[i];
                                             final bool pExplicitElim =
                                                 _isEliminated(pData);
                                             final bool pExplicitProceed =
                                                 _isProceededForCurrentLevel(
                                                   pData,
                                                 );
+                                            final int? pElimLevel =
+                                                _eliminatedLevelOf(pData);
+                                            final bool eliminatedInEarlierLevel =
+                                                pExplicitElim &&
+                                                !pExplicitProceed &&
+                                                pElimLevel != null &&
+                                                pElimLevel < level;
+
+                                            if (!eliminatedInEarlierLevel &&
+                                                !pExplicitElim) {
+                                              activeSlotCounter++;
+                                              activeSlotByIndex[i] =
+                                                  activeSlotCounter;
+                                              _lockedActiveSlotOrder[rankings[i]
+                                                      .id] =
+                                                  activeSlotCounter;
+                                            }
+
+                                            final int? pSlot =
+                                                activeSlotByIndex[i];
                                             final bool pWithinCutoff =
                                                 (configuredProceedCount !=
                                                         null &&
                                                     configuredProceedCount > 0)
-                                                ? pRank <=
-                                                      configuredProceedCount
+                                                ? (pSlot != null &&
+                                                      pSlot <=
+                                                          configuredProceedCount)
                                                 : true;
                                             final bool pIsQualified =
                                                 pExplicitProceed
@@ -1779,6 +1897,8 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                             }
                                                           }
 
+                                                          final int? pSlot =
+                                                              activeSlotByIndex[index];
                                                           final bool isRejoined =
                                                               (data['rejoined'] ==
                                                                       true &&
@@ -1789,8 +1909,10 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                                       null &&
                                                                   configuredProceedCount >
                                                                       0 &&
-                                                                  ranks[index] >
-                                                                      configuredProceedCount);
+                                                                  (pSlot ==
+                                                                          null ||
+                                                                      pSlot >
+                                                                          configuredProceedCount));
 
                                                           return _buildQualifiedCard(
                                                             context: context,
@@ -2055,10 +2177,24 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                             }
                                                           }
 
+                                                          final int? pElimLevel =
+                                                              _eliminatedLevelOf(
+                                                                data,
+                                                              );
+                                                          final bool
+                                                          isConfirmedFromEarlier =
+                                                              _isEliminated(
+                                                                data,
+                                                              ) &&
+                                                              pElimLevel !=
+                                                                  null &&
+                                                              pElimLevel <
+                                                                  level;
                                                           final bool
                                                           isConfirmed =
+                                                              isConfirmedFromEarlier ||
                                                               data['eliminationConfirmed'] ==
-                                                              true;
+                                                                  true;
 
                                                           return _buildEliminatedCard(
                                                             context: context,
@@ -2082,6 +2218,10 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                                                             ),
                                                             isConfirmed:
                                                                 isConfirmed,
+                                                            eliminatedInLevel:
+                                                                isConfirmedFromEarlier
+                                                                ? pElimLevel
+                                                                : null,
                                                             configuredProceedCount:
                                                                 configuredProceedCount,
                                                           );
@@ -2836,6 +2976,7 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
     required List<String> members,
     required int score,
     required bool isConfirmed,
+    int? eliminatedInLevel,
     int? configuredProceedCount,
   }) {
     return Container(
@@ -2897,11 +3038,12 @@ class _FinalRankingScreenState extends State<FinalRankingScreen> {
                 ],
                 const SizedBox(height: 3),
                 Text(
-                  isConfirmed
+                  eliminatedInLevel != null
+                      ? 'ELIMINATED IN LEVEL $eliminatedInLevel'
+                      : isConfirmed
                       ? 'ELIMINATION CONFIRMED'
                       : (configuredProceedCount != null &&
-                            configuredProceedCount > 0 &&
-                            rank > configuredProceedCount)
+                            configuredProceedCount > 0)
                       ? 'BELOW TOP $configuredProceedCount CUTOFF'
                       : 'ELIMINATED',
                   maxLines: 1,
