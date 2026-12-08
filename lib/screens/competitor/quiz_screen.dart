@@ -13294,8 +13294,38 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
+                                            // Top Horizontal Final Tally Nav Button
+                                            Align(
+                                              alignment: Alignment.centerRight,
+                                              child: FinalTallySideNavButton(
+                                                onTap: () {
+                                                  showFinalTallyModalBox(
+                                                    context,
+                                                    entries: tallyList
+                                                        .map(
+                                                          (row) => FinalTallyEntry(
+                                                            uid: row.uid,
+                                                            name: row.name,
+                                                            isTeam: row.isTeam,
+                                                            teamMembers: row.teamMembers,
+                                                            levelScores: row.levelScores,
+                                                            tieBreakerScore:
+                                                                row.tieBreakerScore,
+                                                            totalScore: row.totalScore,
+                                                            rank: row.rank,
+                                                            isMe: row.isMe,
+                                                          ),
+                                                        )
+                                                        .toList(),
+                                                    sortedLevels: sortedLevels,
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+
                                             // ==========================================
-                                            // MY RESULT CARD (Final Tally opens via side nav modal)
+                                            // MY RESULT CARD (Final Tally opens via top nav modal)
                                             // ==========================================
                                               Container(
                                                 padding:
@@ -13737,34 +13767,6 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              Positioned(
-                                right: 0,
-                                top: MediaQuery.sizeOf(context).height * 0.36,
-                                child: FinalTallySideNavButton(
-                                  onTap: () {
-                                    showFinalTallyModalBox(
-                                      context,
-                                      entries: tallyList
-                                          .map(
-                                            (row) => FinalTallyEntry(
-                                              uid: row.uid,
-                                              name: row.name,
-                                              isTeam: row.isTeam,
-                                              teamMembers: row.teamMembers,
-                                              levelScores: row.levelScores,
-                                              tieBreakerScore:
-                                                  row.tieBreakerScore,
-                                              totalScore: row.totalScore,
-                                              rank: row.rank,
-                                              isMe: row.isMe,
-                                            ),
-                                          )
-                                          .toList(),
-                                      sortedLevels: sortedLevels,
-                                    );
-                                  },
                                 ),
                               ),
                               if (!_hasCelebrationPopperPlayed &&

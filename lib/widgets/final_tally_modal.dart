@@ -26,8 +26,8 @@ class FinalTallyEntry {
   });
 }
 
-/// Sleek side-mounted navigation handle ("FINAL TALLY") anchored to the right
-/// edge of the Published Winners / Quiz Completed screen.
+/// Sleek horizontal pill navigation button ("FINAL TALLY") placed at the top
+/// of the Published Winners / Quiz Completed screen.
 class FinalTallySideNavButton extends StatelessWidget {
   final VoidCallback onTap;
 
@@ -42,61 +42,48 @@ class FinalTallySideNavButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(18),
-          bottomLeft: Radius.circular(18),
-        ),
+        borderRadius: BorderRadius.circular(22),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 12, 8, 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               colors: [Color(0xFF16A34A), Color(0xFF15803D)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
             ),
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(18),
-              bottomLeft: Radius.circular(18),
-            ),
-            border: const Border(
-              top: BorderSide(color: Color(0xFFBBF7D0), width: 1.2),
-              left: BorderSide(color: Color(0xFFBBF7D0), width: 1.2),
-              bottom: BorderSide(color: Color(0xFFBBF7D0), width: 1.2),
-            ),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFFBBF7D0), width: 1.2),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF15803D).withValues(alpha: 0.30),
-                blurRadius: 14,
-                offset: const Offset(-2, 4),
+                color: const Color(0xFF15803D).withValues(alpha: 0.28),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
-          child: const Column(
+          child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 Icons.bar_chart_rounded,
                 color: Colors.white,
-                size: 20,
+                size: 18,
               ),
-              SizedBox(height: 6),
-              RotatedBox(
-                quarterTurns: 3,
-                child: Text(
-                  'FINAL TALLY',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.1,
-                  ),
+              SizedBox(width: 7),
+              Text(
+                'FINAL TALLY',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.9,
                 ),
               ),
-              SizedBox(height: 4),
+              SizedBox(width: 3),
               Icon(
-                Icons.chevron_left_rounded,
+                Icons.chevron_right_rounded,
                 color: Colors.white70,
-                size: 16,
+                size: 17,
               ),
             ],
           ),
