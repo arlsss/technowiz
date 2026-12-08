@@ -26,6 +26,7 @@ import '../../navigation_persistence.dart';
 
 import 'admin_sidebar.dart';
 import 'admin_theme.dart';
+import '../quizmaster/quizmaster_theme.dart' show QuizMasterCircuitBackground;
 import '../../services/user_presence_service.dart';
 import '../../services/quiz_cleanup_service.dart';
 
@@ -2555,11 +2556,16 @@ class _AdminFinishedQuizResultsScreenState
   }
   Color get _accent =>
       widget.isQuizMaster ? const Color(0xFF1565C0) : AdminThemeColors.primary;
-  static const Color _purple = AdminThemeColors.primary;
+  Color get _purple =>
+      widget.isQuizMaster ? const Color(0xFF1565C0) : AdminThemeColors.primary;
+  Color get _pill =>
+      widget.isQuizMaster ? const Color(0xFFE5F4FF) : AdminThemeColors.pillBg;
+  Color get _border =>
+      widget.isQuizMaster ? const Color(0xFFBFDBFE) : AdminThemeColors.border;
+  Color get _bgColor =>
+      widget.isQuizMaster ? const Color(0xFFF0F7FF) : AdminThemeColors.background;
   static const Color _dark = AdminThemeColors.textPrimary;
   static const Color _muted = AdminThemeColors.textMuted;
-  static const Color _pill = AdminThemeColors.pillBg;
-  static const Color _border = AdminThemeColors.border;
   static const Color _green = Color(0xFF16A34A);
   static const Color _red = Color(0xFFDC2626);
 
@@ -3243,7 +3249,7 @@ class _AdminFinishedQuizResultsScreenState
     ]);
 
     return Scaffold(
-      backgroundColor: AdminThemeColors.background,
+      backgroundColor: _bgColor,
       appBar: AppBar(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -3293,13 +3299,15 @@ class _AdminFinishedQuizResultsScreenState
           ],
         ),
       ),
-      body: AdminCircuitBackground(child: _buildBody(title)),
+      body: widget.isQuizMaster
+          ? QuizMasterCircuitBackground(child: _buildBody(title))
+          : AdminCircuitBackground(child: _buildBody(title)),
     );
   }
 
   Widget _buildBody(String title) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: _purple));
+      return Center(child: CircularProgressIndicator(color: _purple));
     }
     if (_error != null) {
       return Center(
@@ -3528,7 +3536,7 @@ class _AdminFinishedQuizResultsScreenState
             ),
           ),
           const SizedBox(height: 14),
-          const Divider(height: 1, color: _border),
+          Divider(height: 1, color: _border),
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -3893,7 +3901,7 @@ class _AdminFinishedQuizResultsScreenState
             ),
             child: Text(
               'L${level.number}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: _purple,
                 fontWeight: FontWeight.w900,
                 fontSize: 15,
@@ -4040,7 +4048,7 @@ class _AdminFinishedQuizResultsScreenState
             ),
             const SizedBox(height: 10),
           ],
-          const Divider(height: 1, color: _border),
+          Divider(height: 1, color: _border),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -4351,7 +4359,7 @@ class _AdminFinishedQuizResultsScreenState
                   children: [
                     Text(
                       '$points',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: _purple,
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
@@ -4377,10 +4385,18 @@ class _AdminFinishedQuizResultsScreenState
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
-            decoration: const BoxDecoration(
-              color: Color(0xFFFAF8FF),
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(16)),
-              border: Border(top: BorderSide(color: Color(0xFFF1EEFF))),
+            decoration: BoxDecoration(
+              color: widget.isQuizMaster
+                  ? const Color(0xFFF5F9FF)
+                  : const Color(0xFFFAF8FF),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              border: Border(
+                top: BorderSide(
+                  color: widget.isQuizMaster
+                      ? const Color(0xFFE0EEFF)
+                      : const Color(0xFFF1EEFF),
+                ),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4411,7 +4427,7 @@ class _AdminFinishedQuizResultsScreenState
                             children: [
                               Text(
                                 expanded ? 'Hide answers' : 'View answers',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: _purple,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -5031,7 +5047,12 @@ class AdminQuizHistoryScreen extends StatefulWidget {
 class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
   Color get _accent =>
       widget.isQuizMaster ? const Color(0xFF1565C0) : AdminThemeColors.primary;
-  static const Color _purple = AdminThemeColors.primary;
+  Color get _purple =>
+      widget.isQuizMaster ? const Color(0xFF1565C0) : AdminThemeColors.primary;
+  Color get _pillBg =>
+      widget.isQuizMaster ? const Color(0xFFE5F4FF) : AdminThemeColors.pillBg;
+  Color get _bgColor =>
+      widget.isQuizMaster ? const Color(0xFFF0F7FF) : AdminThemeColors.background;
   static const Color _textDark = AdminThemeColors.textPrimary;
   static const Color _textMuted = AdminThemeColors.textMuted;
 
@@ -5142,7 +5163,7 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AdminThemeColors.background,
+      backgroundColor: _bgColor,
       appBar: AppBar(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -5218,8 +5239,19 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
             });
           }
         },
-        child: AdminCircuitBackground(
-          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        child: widget.isQuizMaster
+            ? QuizMasterCircuitBackground(
+                child: _buildHistoryStreamBody(context),
+              )
+            : AdminCircuitBackground(
+                child: _buildHistoryStreamBody(context),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryStreamBody(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: FirebaseFirestore.instance
                 .collection('quiz_sessions')
                 .snapshots(),
@@ -5228,7 +5260,7 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                 return const Center(child: Text('Unable to load quiz history.'));
               }
               if (!snapshot.hasData) {
-                return const Center(
+                return Center(
                   child: CircularProgressIndicator(color: _purple),
                 );
               }
@@ -5242,15 +5274,15 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                       (a, b) => _dateOf(b.data()).compareTo(_dateOf(a.data())),
                     );
               if (sessions.isEmpty) {
-                return const Center(
+                return Center(
                   child: Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.history_rounded, size: 48, color: _purple),
-                        SizedBox(height: 12),
-                        Text(
+                        const SizedBox(height: 12),
+                        const Text(
                           'No quiz history yet',
                           style: TextStyle(
                             fontSize: 16,
@@ -5258,8 +5290,8 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                             color: _textDark,
                           ),
                         ),
-                        SizedBox(height: 5),
-                        Text(
+                        const SizedBox(height: 5),
+                        const Text(
                           'Finished quiz sessions will appear here.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: _textMuted),
@@ -5341,7 +5373,7 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                               _selectedDocIds.length == sessions.length
                                   ? 'Deselect All'
                                   : 'Select All',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: _purple,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
@@ -5514,10 +5546,10 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                     width: 40,
                                     height: 40,
                                     decoration: BoxDecoration(
-                                      color: AdminThemeColors.pillBg,
+                                      color: _pillBg,
                                       borderRadius: BorderRadius.circular(11),
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.history_rounded,
                                       color: _purple,
                                     ),
@@ -5565,17 +5597,17 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AdminThemeColors.pillBg,
+                                      color: _pillBg,
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
-                                        color: AdminThemeColors.primary.withValues(alpha: 0.25),
+                                        color: _purple.withValues(alpha: 0.25),
                                         width: 1,
                                       ),
                                     ),
-                                    child: const Text(
+                                    child: Text(
                                       'FINISHED',
                                       style: TextStyle(
-                                        color: AdminThemeColors.primary,
+                                        color: _purple,
                                         fontSize: 9,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 0.3,
@@ -5593,10 +5625,7 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                 ],
               );
             },
-          ),
-        ),
-      ),
-    );
+          );
   }
 
   String _monthName(int month) {
