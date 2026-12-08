@@ -113,10 +113,15 @@ class MainActivity : FlutterActivity() {
     private fun clearImmersiveSticky() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(true)
-            window.insetsController?.show(WindowInsets.Type.systemBars())
+            window.insetsController?.let { controller ->
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_DEFAULT
+                controller.show(WindowInsets.Type.systemBars())
+            }
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
         }
+        window.decorView.requestApplyInsets()
     }
 }

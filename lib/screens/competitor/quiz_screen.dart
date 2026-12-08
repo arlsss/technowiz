@@ -112,15 +112,98 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   }
 
   bool _leftAppDuringLockedQuiz = false;
+  bool _androidLockSyncedState = false;
+
+  bool _shouldEnableAndroidQuizLock(Map<String, dynamic> quizData) {
+    if (_hasExitedToDashboard ||
+        _isExitingDueToDeletion ||
+        _quizFinishedForContestant) {
+      return false;
+    }
+
+    final bool publishedWinners = quizData['publishedWinners'] == true;
+    final rawStatus = (quizData['status'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final eventStatus = (quizData['eventStatus'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final bool isFinished =
+        publishedWinners ||
+        rawStatus == 'finished' ||
+        rawStatus == 'completed' ||
+        quizData['isFinished'] == true ||
+        quizData['isCompleted'] == true;
+    if (isFinished) return false;
+
+    if (_contestantDecision == 'eliminated') return false;
+
+    final bool isTieBreakerActive = quizData['tieBreakerActive'] == true;
+    final bool isTieBreakerEnded =
+        (quizData['tieBreakerEnded'] == true ||
+            rawStatus == 'tie_breaker_ended') &&
+        (rawStatus.startsWith('tie_breaker') || isTieBreakerActive);
+    if (isTieBreakerEnded) return false;
+
+    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final rawTieUids = quizData['tieBreakerContestantUids'];
+    final tieUids = rawTieUids is List
+        ? rawTieUids.map((e) => e.toString()).toList()
+        : const <String>[];
+    final bool isTiedContestant = tieUids.contains(currentUid);
+
+    if (isTieBreakerActive) {
+      if (!isTiedContestant || _showTieBreakerOverallTally) return false;
+      final committedResolvedRanks = TieBreakerEngine.parseResolvedRanks(
+        quizData['tieBreakerResolvedRanks'],
+      );
+      if (committedResolvedRanks.containsKey(currentUid)) return false;
+      return true;
+    }
+
+    if (rawStatus == 'waiting' &&
+        quizData['readyCheckActive'] != true &&
+        quizData['countdownActive'] != true &&
+        eventStatus != 'preparing_to_begin') {
+      return false;
+    }
+
+    return rawStatus == 'active' ||
+        rawStatus == 'countdown' ||
+        rawStatus == 'paused' ||
+        quizData['readyCheckActive'] == true ||
+        quizData['countdownActive'] == true ||
+        eventStatus == 'preparing_to_begin' ||
+        quizData['startedAt'] != null;
+  }
+
+  void _syncAndroidQuizLock(bool shouldLock) {
+    if (shouldLock == _androidLockSyncedState &&
+        QuizScreenLockService.instance.isActive == shouldLock) {
+      return;
+    }
+    _androidLockSyncedState = shouldLock;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_androidLockSyncedState) {
+        QuizScreenLockService.instance.startLock();
+      } else {
+        QuizScreenLockService.instance.stopLock(force: true);
+      }
+      setState(() {});
+    });
+  }
 
   void _startQuizLocks() {
     RefreshBlocker.block(onBlockedAttempt: _onBlockedQuizNavigation);
-    QuizScreenLockService.instance.startLock();
   }
 
   void _stopQuizLocks() {
     RefreshBlocker.unblock();
-    QuizScreenLockService.instance.stopLock();
+    _androidLockSyncedState = false;
+    QuizScreenLockService.instance.stopLock(force: true);
   }
 
   @override
@@ -10821,7 +10904,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     // Browser refresh is controlled by the browser itself; quiz progress must
     // therefore be restored from the existing Firestore session after reload.
     return PopScope<Object?>(
-      canPop: false,
+      canPop: !_androidLockSyncedState,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop || !mounted) return;
         showTopSnackBar(
@@ -10865,6 +10948,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
           final quizData =
               quizSnapshot.data!.data() as Map<String, dynamic>? ?? {};
           _latestQuizData = quizData;
+          _syncAndroidQuizLock(_shouldEnableAndroidQuizLock(quizData));
 
           final rawQuestionIds = quizData['questionIds'];
           final expectedQuestionCount = rawQuestionIds is List

@@ -21,6 +21,7 @@ import '../login_screen.dart';
 import '../../navigation_persistence.dart';
 import '../../utils/quiz_expiry_helper.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../services/quiz_screen_lock_service.dart';
 import '../../services/user_presence_service.dart';
 
 class CompetitorDashboard extends StatefulWidget {
@@ -7338,6 +7339,7 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
   @override
   void initState() {
     super.initState();
+    QuizScreenLockService.instance.stopLock(force: true);
     UserPresenceService.instance.setOnline();
     if (widget.initialPage != null) {
       _applyTabSelection(widget.initialPage!);

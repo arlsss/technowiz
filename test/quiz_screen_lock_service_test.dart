@@ -60,4 +60,23 @@ void main() {
     expect(QuizScreenLockService.instance.isActive, isFalse);
     expect(calls, isEmpty);
   });
+
+  test('stopLock(force: true) cancels an in-flight startLock cleanly', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final calls = <MethodCall>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return true;
+        });
+
+    final startFuture = QuizScreenLockService.instance.startLock();
+    await QuizScreenLockService.instance.stopLock(force: true);
+    final locked = await startFuture;
+
+    expect(locked, isFalse);
+    expect(QuizScreenLockService.instance.isActive, isFalse);
+    expect(calls.map((c) => c.method).toList(), equals(['stopQuizLock']));
+  });
 }

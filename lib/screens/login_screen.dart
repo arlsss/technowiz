@@ -14,6 +14,7 @@ import 'admin/admin_dashboard.dart';
 import 'quizmaster/quizmaster_dashboard.dart';
 import 'competitor/competitor_dashboard.dart';
 import '../navigation_persistence.dart';
+import '../services/quiz_screen_lock_service.dart';
 import '../services/user_presence_service.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -71,6 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    QuizScreenLockService.instance.stopLock(force: true);
     AuthNavPersistence.saveUnauthPage('login');
     emailFocusNode.addListener(() => setState(() {}));
     passwordFocusNode.addListener(() => setState(() {}));
