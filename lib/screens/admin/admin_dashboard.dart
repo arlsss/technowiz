@@ -29,6 +29,7 @@ import 'admin_theme.dart';
 import '../quizmaster/quizmaster_theme.dart' show QuizMasterCircuitBackground;
 import '../../services/user_presence_service.dart';
 import '../../services/quiz_cleanup_service.dart';
+import '../../utils/quiz_expiry_helper.dart';
 
 import '../login_screen.dart';
 
@@ -2076,11 +2077,16 @@ class _AdminDashboardState extends State<AdminDashboard> {
         rawStatus == 'completed' ||
         rawStatus == 'complete' ||
         rawStatus == 'done';
+    final bool isExpired = !isFinished && QuizExpiryHelper.isExpiredUnusedQuiz(data);
 
     if (isFinished) {
       statusText = 'Finished';
       statusColor = AdminThemeColors.primary;
       icon = Icons.task_alt_rounded;
+    } else if (isExpired) {
+      statusText = 'Expired';
+      statusColor = const Color(0xFFDC2626);
+      icon = Icons.event_busy_rounded;
     } else if (rawStatus == 'ongoing' ||
         rawStatus == 'active' ||
         rawStatus == 'live' ||
@@ -2110,7 +2116,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () async {
-          if (isFinished) {
+          if (isFinished || isExpired) {
             AdminNavPersistence.savePage(
               'quiz_history_results',
               historyQuizCode: quizCode,
@@ -5266,9 +5272,12 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
               }
               final sessions =
                   snapshot.data!.docs
-                      .where((doc) =>
-                          !_locallyDeletedDocIds.contains(doc.id) &&
-                          _isFinished(doc.data()))
+                      .where((doc) {
+                        if (_locallyDeletedDocIds.contains(doc.id)) return false;
+                        final d = doc.data();
+                        return _isFinished(d) ||
+                            QuizExpiryHelper.isExpiredUnusedQuiz(d);
+                      })
                       .toList()
                     ..sort(
                       (a, b) => _dateOf(b.data()).compareTo(_dateOf(a.data())),
@@ -5292,7 +5301,7 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                         ),
                         const SizedBox(height: 5),
                         const Text(
-                          'Finished quiz sessions will appear here.',
+                          'Finished and expired quiz sessions will appear here.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: _textMuted),
                         ),
@@ -5301,6 +5310,9 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                   ),
                 );
               }
+              final expiredCount = sessions
+                  .where((s) => QuizExpiryHelper.isExpiredUnusedQuiz(s.data()))
+                  .length;
               return Column(
                 children: [
                   Container(
@@ -5310,7 +5322,9 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                       children: [
                         if (!_selectionMode) ...[
                           Text(
-                            '${sessions.length} Completed Quiz${sessions.length == 1 ? '' : 'zes'}',
+                            expiredCount > 0
+                                ? '${sessions.length} Quiz${sessions.length == 1 ? '' : 'zes'} ($expiredCount Expired)'
+                                : '${sessions.length} Completed Quiz${sessions.length == 1 ? '' : 'zes'}',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -5458,6 +5472,8 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                         final dateText = date.millisecondsSinceEpoch == 0
                             ? 'Date not set'
                             : '${date.day} ${_monthName(date.month)} ${date.year} • ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+                        final isExpired =
+                            QuizExpiryHelper.isExpiredUnusedQuiz(data);
                         final isSelected = _selectedDocIds.contains(doc.id);
                         return Material(
                           color: Colors.transparent,
@@ -5546,12 +5562,18 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                     width: 40,
                                     height: 40,
                                     decoration: BoxDecoration(
-                                      color: _pillBg,
+                                      color: isExpired
+                                          ? const Color(0xFFFEF2F2)
+                                          : _pillBg,
                                       borderRadius: BorderRadius.circular(11),
                                     ),
                                     child: Icon(
-                                      Icons.history_rounded,
-                                      color: _purple,
+                                      isExpired
+                                          ? Icons.event_busy_rounded
+                                          : Icons.history_rounded,
+                                      color: isExpired
+                                          ? const Color(0xFFDC2626)
+                                          : _purple,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -5581,10 +5603,17 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
-                                          dateText,
-                                          style: const TextStyle(
-                                            color: _textMuted,
+                                          isExpired
+                                              ? 'Expired (Unused) • $dateText'
+                                              : dateText,
+                                          style: TextStyle(
+                                            color: isExpired
+                                                ? const Color(0xFFB91C1C)
+                                                : _textMuted,
                                             fontSize: 11,
+                                            fontWeight: isExpired
+                                                ? FontWeight.w600
+                                                : FontWeight.normal,
                                           ),
                                         ),
                                       ],
@@ -5597,17 +5626,23 @@ class _AdminQuizHistoryScreenState extends State<AdminQuizHistoryScreen> {
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: _pillBg,
+                                      color: isExpired
+                                          ? const Color(0xFFFEF2F2)
+                                          : _pillBg,
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
-                                        color: _purple.withValues(alpha: 0.25),
+                                        color: isExpired
+                                            ? const Color(0xFFFCA5A5)
+                                            : _purple.withValues(alpha: 0.25),
                                         width: 1,
                                       ),
                                     ),
                                     child: Text(
-                                      'FINISHED',
+                                      isExpired ? 'EXPIRED' : 'FINISHED',
                                       style: TextStyle(
-                                        color: _purple,
+                                        color: isExpired
+                                            ? const Color(0xFFDC2626)
+                                            : _purple,
                                         fontSize: 9,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 0.3,

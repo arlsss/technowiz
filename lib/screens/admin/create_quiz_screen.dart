@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'manage_quiz_sessions_screen.dart';
 import 'admin_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../utils/quiz_expiry_helper.dart';
 
 class CreateQuizScreen extends StatefulWidget {
   final String? editQuizCode;
@@ -430,22 +431,61 @@ class _CreateQuizScreenState extends State<CreateQuizScreen> {
                         itemBuilder: (context, index) {
                           final doc = visibleQuizzes[index];
                           final data = doc.data();
+                          final isExpired =
+                              QuizExpiryHelper.isExpiredUnusedQuiz(data);
                           return ListTile(
                             leading: Icon(
                               editMode
                                   ? Icons.edit_outlined
-                                  : Icons.copy_rounded,
-                              color: primaryPurple,
+                                  : (isExpired
+                                      ? Icons.event_busy_rounded
+                                      : Icons.copy_rounded),
+                              color: isExpired
+                                  ? const Color(0xFFDC2626)
+                                  : primaryPurple,
                             ),
-                            title: Text(
-                              (data['title'] ?? 'Untitled Quiz').toString(),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    (data['title'] ?? 'Untitled Quiz')
+                                        .toString(),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isExpired) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF2F2),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: const Color(0xFFFCA5A5),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'EXPIRED',
+                                      style: TextStyle(
+                                        color: Color(0xFFDC2626),
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                             subtitle: Text(
                               editMode
-                                  ? 'Code: ${(data['quizCode'] ?? doc.id).toString()} • Status: ${(data['status'] ?? 'unknown').toString()}'
-                                  : 'Code: ${(data['quizCode'] ?? doc.id).toString()} • Tap to use questions & settings',
+                                  ? 'Code: ${(data['quizCode'] ?? doc.id).toString()} • Status: ${isExpired ? 'expired' : (data['status'] ?? 'unknown').toString()}'
+                                  : (isExpired
+                                      ? 'Code: ${(data['quizCode'] ?? doc.id).toString()} • Expired — tap to reuse with a new schedule'
+                                      : 'Code: ${(data['quizCode'] ?? doc.id).toString()} • Tap to use questions & settings'),
                             ),
                             onTap: () => Navigator.of(
                               dialogContext,

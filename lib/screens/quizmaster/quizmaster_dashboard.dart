@@ -22,6 +22,7 @@ import '../admin/admin_dashboard.dart' show AdminQuizHistoryScreen;
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
 import '../../services/user_presence_service.dart';
+import '../../utils/quiz_expiry_helper.dart';
 
 class QuizMasterDashboard extends StatefulWidget {
   const QuizMasterDashboard({super.key, this.restoreLastPage = true});
@@ -1975,9 +1976,10 @@ class _QuizMasterDashboardState extends State<QuizMasterDashboard> {
               data['completed'] == true ||
               data['finished'] == true;
 
-          // Finished quizzes belong in Quiz History, not Recent Quizzes.
-          // Keep unfinished quizzes visible regardless of creation date.
-          if (isFinished) return false;
+          // Finished and expired unused quizzes belong in Quiz History, not Recent Quizzes.
+          if (isFinished || QuizExpiryHelper.isExpiredUnusedQuiz(data)) {
+            return false;
+          }
 
           return true;
         }).toList()..sort((a, b) {

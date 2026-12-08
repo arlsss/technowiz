@@ -16,6 +16,7 @@ import 'admin_theme.dart';
 import '../../navigation_persistence.dart';
 import '../../services/quiz_cleanup_service.dart';
 import '../../utils/question_answer_resolver.dart';
+import '../../utils/quiz_expiry_helper.dart';
 
 // ============================================================================
 // RESPONSIVE UI HELPERS
@@ -854,16 +855,16 @@ class _ManageQuizSessionsScreenState extends State<ManageQuizSessionsScreen> {
             final allQuizzes = snapshot.data?.docs ?? [];
             final activeQuizzes = allQuizzes.where((quiz) {
               final data = quiz.data();
-              if (data['deleted'] == true ||
-                  data['isDeleted'] == true ||
-                  data['status'] == 'deleted') {
+              if (QuizExpiryHelper.isDeleted(data)) {
                 return false;
               }
-              final status = textValue(
-                data['status'],
-                'waiting',
-              ).trim().toLowerCase();
-              return status != 'finished';
+              if (QuizExpiryHelper.isFinished(data)) {
+                return false;
+              }
+              if (QuizExpiryHelper.isExpiredUnusedQuiz(data)) {
+                return false;
+              }
+              return true;
             }).toList();
 
             int waitingCount = 0;
@@ -1463,7 +1464,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   void _showTopNotification(
     String message, {
     bool error = false,
-    Duration duration = const Duration(seconds: 5),
+    Duration duration = const Duration(seconds: 2),
   }) {
     if (!mounted) return;
     AdminNotification.show(
@@ -1479,7 +1480,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   void showMessage(
     String message, {
     bool error = false,
-    Duration duration = const Duration(seconds: 5),
+    Duration duration = const Duration(seconds: 2),
   }) {
     _showTopNotification(message, error: error, duration: duration);
   }
@@ -1600,6 +1601,105 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   // TOGGLE PUBLISHED
   // =========================================================
 
+  Future<String?> _validateReadyToPublish() async {
+    final snapshot = await quizRef.get();
+    final data = snapshot.data() ?? _latestQuizData;
+    final questionsSnapshot = await quizRef.collection('questions').get();
+
+    final configuredLevels = <String>[];
+    final seenLevels = <String>{};
+
+    void addConfiguredLevel(String raw) {
+      final cleaned = raw.trim();
+      if (cleaned.isEmpty) return;
+      if (cleaned.toLowerCase() == 'tie breaker') return;
+      if (seenLevels.add(cleaned.toLowerCase())) {
+        configuredLevels.add(cleaned);
+      }
+    }
+
+    final rawLevels = data['levels'];
+    if (rawLevels is List) {
+      for (final item in rawLevels) {
+        addConfiguredLevel(item.toString());
+      }
+    }
+
+    if (configuredLevels.isEmpty) {
+      final rawSettings = data['levelSettings'];
+      if (rawSettings is Map) {
+        for (final key in rawSettings.keys) {
+          addConfiguredLevel(key.toString());
+        }
+      }
+    }
+
+    if (configuredLevels.isEmpty) {
+      return 'This quiz cannot be published yet because the Admin has not set up any levels or questions.\n\nPlease add at least one level with questions first.';
+    }
+
+    final Set<String> availableQuestionIds = questionsSnapshot.docs
+        .where((doc) {
+          final d = doc.data();
+          final sLevel = (d['sessionLevel'] ?? '').toString().trim().toLowerCase();
+          return d['isTieBreaker'] != true && sLevel != 'tie breaker';
+        })
+        .map((doc) => doc.id)
+        .toSet();
+
+    final Map<String, int> levelQuestionCounts = {};
+    final rawLevelQuestions = data['levelQuestions'];
+    if (rawLevelQuestions is Map) {
+      rawLevelQuestions.forEach((key, value) {
+        final levelName = key.toString().trim();
+        if (levelName.isEmpty || levelName.toLowerCase() == 'tie breaker') {
+          return;
+        }
+        if (value is List) {
+          final validCount = value
+              .map((e) => e.toString())
+              .where(availableQuestionIds.contains)
+              .toSet()
+              .length;
+          levelQuestionCounts[levelName.toLowerCase()] = validCount;
+        }
+      });
+    }
+
+    for (final doc in questionsSnapshot.docs) {
+      final d = doc.data();
+      final sLevel = (d['sessionLevel'] ?? d['level'] ?? '').toString().trim();
+      if (d['isTieBreaker'] == true || sLevel.toLowerCase() == 'tie breaker') {
+        continue;
+      }
+      if (sLevel.isEmpty) continue;
+      final normalized =
+          sLevel.toLowerCase().startsWith('level ') ? sLevel : 'Level $sLevel';
+      final key = normalized.toLowerCase();
+      if (!levelQuestionCounts.containsKey(key) ||
+          levelQuestionCounts[key] == 0) {
+        levelQuestionCounts[key] = (levelQuestionCounts[key] ?? 0) + 1;
+      }
+    }
+
+    final totalQuestions = levelQuestionCounts.values.fold<int>(
+      0,
+      (total, questionCount) => total + questionCount,
+    );
+    if (totalQuestions == 0 && availableQuestionIds.isEmpty) {
+      return 'This quiz cannot be published yet because the Admin has not added any questions.\n\nPlease add questions to the configured level(s) first.';
+    }
+
+    final missingLevels = configuredLevels
+        .where((lvl) => (levelQuestionCounts[lvl.toLowerCase()] ?? 0) <= 0)
+        .toList();
+    if (missingLevels.isNotEmpty) {
+      return 'This quiz cannot be published yet because the Admin has not set questions for: ${missingLevels.join(', ')}.\n\nPlease add at least one question to each level before publishing.';
+    }
+
+    return null;
+  }
+
   Future<void> togglePublished(bool value) async {
     final liveOngoing = _isLiveOngoing(_latestQuizData);
     if (liveOngoing) {
@@ -1608,6 +1708,60 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
         error: true,
       );
       return;
+    }
+
+    if (value) {
+      try {
+        final blockingReason = await _validateReadyToPublish();
+        if (!mounted) return;
+        if (blockingReason != null) {
+          await showDialog<void>(
+            context: context,
+            builder: (dialogContext) {
+              return AlertDialog(
+                backgroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                title: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      color: Colors.orange.shade700,
+                      size: 26,
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Cannot Publish Quiz',
+                        style: TextStyle(
+                          color: textDark,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                content: Text(
+                  blockingReason,
+                  style: const TextStyle(color: Colors.grey, height: 1.45),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('CANCEL'),
+                  ),
+                ],
+              );
+            },
+          );
+          return;
+        }
+      } catch (e) {
+        if (!mounted) return;
+        showMessage('Failed to verify quiz setup: $e', error: true);
+        return;
+      }
     }
 
     final action = value ? 'publish' : 'unpublish';
@@ -2228,6 +2382,14 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
   }
 
   Future<void> confirmSaveLevel() async {
+    if (_pendingLevelQuestionIds.isEmpty) {
+      showMessage(
+        'Please add at least one question before saving this level.',
+        error: true,
+      );
+      return;
+    }
+
     final isEditing = editingLevelName != null;
     final levelLabel =
         editingLevelName ??
@@ -2288,6 +2450,14 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
     if (_isQuizStartedOrOngoing(_latestQuizData)) {
       showMessage(
         'This quiz has already started. Level changes cannot be saved.',
+        error: true,
+      );
+      return;
+    }
+
+    if (_pendingLevelQuestionIds.isEmpty) {
+      showMessage(
+        'Please add at least one question before saving this level.',
         error: true,
       );
       return;
@@ -2557,9 +2727,7 @@ class _QuizSessionDetailScreenState extends State<QuizSessionDetailScreen> {
 
       showMessage(
         notificationMessage,
-        duration: (isEditingExisting && changes.isNotEmpty)
-            ? const Duration(seconds: 5)
-            : const Duration(seconds: 3),
+        duration: const Duration(seconds: 2),
       );
     } catch (e) {
       showMessage(

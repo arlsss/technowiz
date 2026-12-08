@@ -19,6 +19,7 @@ import 'contestant_overall_tally_screen.dart';
 import 'published_winners_dialog.dart';
 import '../login_screen.dart';
 import '../../navigation_persistence.dart';
+import '../../utils/quiz_expiry_helper.dart';
 import '../../services/canonical_ranking_service.dart';
 import '../../services/user_presence_service.dart';
 
@@ -2254,7 +2255,8 @@ class _CompetitorDashboardState extends State<CompetitorDashboard> {
               status == 'closed' ||
               status == 'archived';
 
-          if (!isTieBreakerActive && isFinished) {
+          if (!isTieBreakerActive &&
+              (isFinished || QuizExpiryHelper.isExpiredUnusedQuiz(data))) {
             return false;
           }
 

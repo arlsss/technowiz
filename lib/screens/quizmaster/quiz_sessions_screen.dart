@@ -16,6 +16,7 @@ import 'manage_participants_screen.dart';
 import 'profile_screen.dart';
 import 'quizmaster_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../utils/quiz_expiry_helper.dart';
 import '../../services/quiz_cleanup_service.dart';
 
 class QuizSessionsScreen extends StatefulWidget {
@@ -596,6 +597,11 @@ class _QuizSessionsScreenState extends State<QuizSessionsScreen> {
 
                   // Only show quizzes that have actually been published by the Admin!
                   if (!isPublished) {
+                    return false;
+                  }
+
+                  // Exclude expired unused quizzes (they belong in Quiz History).
+                  if (QuizExpiryHelper.isExpiredUnusedQuiz(data)) {
                     return false;
                   }
 
