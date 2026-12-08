@@ -10,6 +10,7 @@ import 'profile_screen.dart';
 import 'quizmaster_theme.dart';
 import '../../navigation_persistence.dart';
 import '../../services/canonical_ranking_service.dart';
+import '../../widgets/quiz_session_history_dropdown.dart';
 
 class LeaderboardScreen extends StatefulWidget {
   final String quizCode;
@@ -59,8 +60,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   // ================================================================
 
   late String selectedLevel = widget.initialLevel;
-  late bool showHistory = widget.initialShowHistory;
-  bool _isViewingFromHistory = false;
   final Set<int> _hoveredMenuItems = <int>{};
   static const int _selectedNavigationIndex = 2;
 
@@ -85,7 +84,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       page,
       quizCode: quizCode ?? _activeQuizCode,
       leaderboardLevel: selectedLevel,
-      leaderboardShowHistory: page == 'leaderboard_history',
+      leaderboardShowHistory: false,
     );
   }
 
@@ -98,10 +97,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     super.initState();
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
-    _savePage(
-      showHistory ? 'leaderboard_history' : 'leaderboard',
-      quizCode: widget.quizCode,
-    );
+    _savePage('leaderboard', quizCode: widget.quizCode);
     _resolveQuizCode();
   }
 
@@ -183,10 +179,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             setState(() {
               _selectedQuizCode = code;
             });
-            _savePage(
-              showHistory ? 'leaderboard_history' : 'leaderboard',
-              quizCode: code,
-            );
+            _savePage('leaderboard', quizCode: code);
           }
         }
       }
@@ -215,31 +208,23 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       // APP BAR
 
       // ============================================================
-      appBar: showHistory
-          ? null
-          : AppBar(
-              backgroundColor: Colors.white,
-
-              elevation: 0,
-
-              scrolledUnderElevation: 0,
-
-              surfaceTintColor: Colors.white,
-
-              automaticallyImplyLeading: false,
-
-              centerTitle: false,
-
-              leading: const SizedBox.shrink(),
-              leadingWidth: 0,
-              toolbarHeight: 62,
-              titleSpacing: 16,
-              title: const QuizMasterBrandTitle(subtitle: 'Leaderboard'),
-              bottom: const PreferredSize(
-                preferredSize: Size.fromHeight(1),
-                child: Divider(height: 1, thickness: 1, color: borderColor),
-              ),
-            ),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.white,
+        automaticallyImplyLeading: false,
+        centerTitle: false,
+        leading: const SizedBox.shrink(),
+        leadingWidth: 0,
+        toolbarHeight: 62,
+        titleSpacing: 16,
+        title: const QuizMasterBrandTitle(subtitle: 'Leaderboard'),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: borderColor),
+        ),
+      ),
 
       // ============================================================
 
@@ -248,210 +233,134 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       // ============================================================
       bottomNavigationBar: _buildBottomNavigation(),
       body: QuizMasterCircuitBackground(
-        child: showHistory
-            ? LeaderboardHistoryScreen(
-                onBack: () async {
-                  if (mounted) setState(() => showHistory = false);
-                  await _savePage('leaderboard', quizCode: _activeQuizCode);
-                },
+        child: SafeArea(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance
+                .collection('quiz_sessions')
+                .orderBy('createdAt', descending: true)
+                .limit(50)
+                .snapshots(),
+            builder: (context, sessionListSnapshot) {
+              if (sessionListSnapshot.connectionState ==
+                      ConnectionState.waiting &&
+                  !sessionListSnapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(color: primaryPurple),
+                );
+              }
 
-                onOpenNavigation: () async {
-                  if (mounted) setState(() => showHistory = false);
-                  await _savePage('leaderboard', quizCode: _activeQuizCode);
-                },
+              if (sessionListSnapshot.hasError) {
+                return _errorState(sessionListSnapshot.error);
+              }
 
-                onOverview: (quizCode) async {
-                  if (mounted) {
-                    setState(() {
-                      _selectedQuizCode = quizCode;
-                      _isViewingFromHistory = true;
-                      selectedLevel = 'Overall';
-                      showHistory = false;
-                    });
-                  }
-                  await _savePage('leaderboard', quizCode: quizCode);
-                },
-              )
-            : SafeArea(
-                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('quiz_sessions')
-                      .orderBy('createdAt', descending: true)
-                      .limit(30)
-                      .snapshots(),
-                  builder: (context, sessionListSnapshot) {
-                    if (sessionListSnapshot.connectionState ==
-                            ConnectionState.waiting &&
-                        !sessionListSnapshot.hasData) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: primaryPurple),
-                      );
-                    }
+              final allSessions = sessionListSnapshot.data?.docs ?? [];
+              final selectableSessions =
+                  QuizSessionHistoryDropdown.filterAndSortSessions(allSessions);
+              final chosenDoc = QuizSessionHistoryDropdown.resolveSelected(
+                selectableSessions,
+                _selectedQuizCode ?? widget.quizCode,
+              );
 
-                    if (sessionListSnapshot.hasError) {
-                      return _errorState(sessionListSnapshot.error);
-                    }
+              if (chosenDoc == null) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 860),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildLiveRankingHeroCard(
+                            context: context,
+                            quizTitle: 'No Active Quiz',
+                            quizCode: '------',
+                            status: 'WAITING',
+                            entries: const [],
+                            allSessions: const [],
+                          ),
+                          const SizedBox(height: 16),
+                          _buildLevelSelectorTabs(const {
+                            'levels': ['Level 1', 'Level 2', 'Level 3'],
+                          }),
+                          const SizedBox(height: 16),
+                          _noActiveQuizCard(),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
 
-                    final allSessions = (sessionListSnapshot.data?.docs ?? [])
-                        .where((doc) {
-                          final data = doc.data();
-                          return data['deleted'] != true &&
-                              data['isDeleted'] != true &&
-                              data['status'] != 'deleted';
-                        })
-                        .toList();
+              final effectiveCode = QuizSessionHistoryDropdown.codeFor(
+                chosenDoc,
+              );
+              final quizData = chosenDoc.data();
+              final isViewingHistoryQuiz =
+                  QuizSessionHistoryDropdown.isFinishedSession(quizData);
+              final quizTitle = QuizSessionHistoryDropdown.titleFor(quizData);
+              final rawStatus = (quizData['status'] ?? 'waiting')
+                  .toString()
+                  .trim()
+                  .toLowerCase()
+                  .replaceAll('_', ' ');
 
-                    const activeStatuses = {
-                      'waiting',
-                      'countdown',
-                      'active',
-                      'live',
-                      'started',
-                      'ongoing',
-                      'paused',
-                      'level_pause',
-                      'contest_review',
-                      'in_progress',
-                      'inprogress',
-                      'tie_breaker_invite',
-                      'tie_breaker_preparation',
-                      'tie_breaker',
-                      'tie_breaker_ended',
-                      'tiebreaker',
-                    };
-
-                    const finishedStatuses = {
-                      'finished',
-                      'finish',
-                      'completed',
-                      'complete',
-                      'ended',
-                      'end',
-                      'archived',
-                      'cancelled',
-                      'canceled',
-                    };
-
-                    final activeSessions = allSessions.where((doc) {
-                      final data = doc.data();
-                      final status = (data['status'] ?? '')
-                          .toString()
-                          .trim()
-                          .toLowerCase()
-                          .replaceAll('-', '_')
-                          .replaceAll(' ', '_');
-
-                      final isTieBreakerActive =
-                          data['tieBreakerActive'] == true ||
-                          status.contains('tie_breaker') ||
-                          status.contains('tiebreaker') ||
-                          status.contains('tie');
-
-                      final isFinished =
-                          data['isFinished'] == true ||
-                          data['isCompleted'] == true ||
-                          data['completed'] == true ||
-                          data['finished'] == true ||
-                          finishedStatuses.contains(status);
-
-                      if (!isTieBreakerActive && isFinished) {
-                        return false;
-                      }
-
-                      // If tie breaker is active, it MUST be in live ranking
-                      if (isTieBreakerActive) {
-                        return true;
-                      }
-
-                      final isPub =
-                          data['published'] == true ||
-                          data['isPublished'] == true ||
-                          data['is_published'] == true ||
-                          data['published'] == 1 ||
-                          data['isPublished'] == 1 ||
-                          data['published']?.toString().toLowerCase() ==
-                              'true' ||
-                          data['isPublished']?.toString().toLowerCase() ==
-                              'true' ||
-                          status == 'published' ||
-                          status == 'active' ||
-                          status == 'waiting' ||
-                          status == 'level_pause' ||
-                          status.contains('tie');
-                      if (!isPub) return false;
-
-                      return activeStatuses.contains(status) ||
-                          !finishedStatuses.contains(status);
-                    }).toList();
-
-                    bool isViewingHistoryQuiz = false;
-                    QueryDocumentSnapshot<Map<String, dynamic>>? chosenDoc;
-
-                    if (_isViewingFromHistory &&
-                        _selectedQuizCode != null &&
-                        _selectedQuizCode!.trim().isNotEmpty) {
-                      final target = _selectedQuizCode!.trim();
-                      for (final d in allSessions) {
-                        final code = (d.data()['quizCode'] ?? d.id)
-                            .toString()
-                            .trim();
-                        if (code == target || d.id.trim() == target) {
-                          chosenDoc = d;
-                          isViewingHistoryQuiz = true;
-                          break;
-                        }
-                      }
-                    }
-
-                    if (!isViewingHistoryQuiz) {
-                      if (activeSessions.isEmpty) {
-                        return SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 860),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _buildLiveRankingHeroCard(
-                                    context: context,
-                                    quizTitle: 'No Active Quiz',
-                                    quizCode: '------',
-                                    status: 'WAITING',
-                                    entries: const [],
-                                    allSessions: const [],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _buildLevelSelectorTabs(const {
-                                    'levels': ['Level 1', 'Level 2', 'Level 3'],
-                                  }),
-                                  const SizedBox(height: 16),
-                                  _noActiveQuizCard(),
-                                ],
-                              ),
-                            ),
+              return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance
+                    .collection('quiz_sessions')
+                    .doc(effectiveCode)
+                    .collection('join_requests')
+                    .snapshots(),
+                builder: (context, requestSnap) {
+                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: FirebaseFirestore.instance
+                        .collection('quiz_sessions')
+                        .doc(effectiveCode)
+                        .collection('scores')
+                        .snapshots(),
+                    builder: (context, scoreSnap) {
+                      if ((requestSnap.connectionState ==
+                                  ConnectionState.waiting &&
+                              !requestSnap.hasData) ||
+                          (scoreSnap.connectionState ==
+                                  ConnectionState.waiting &&
+                              !scoreSnap.hasData)) {
+                        return const Center(
+                          child: CircularProgressIndicator(
+                            color: primaryPurple,
                           ),
                         );
                       }
 
-                      chosenDoc = activeSessions.first;
-
-                      if (_selectedQuizCode != null &&
-                          _selectedQuizCode!.trim().isNotEmpty) {
-                        final target = _selectedQuizCode!.trim();
-                        for (final d in activeSessions) {
-                          final code = (d.data()['quizCode'] ?? d.id)
-                              .toString()
-                              .trim();
-                          if (code == target || d.id.trim() == target) {
-                            chosenDoc = d;
-                            break;
-                          }
-                        }
+                      if (requestSnap.hasError || scoreSnap.hasError) {
+                        return _errorState(
+                          requestSnap.error ?? scoreSnap.error,
+                        );
                       }
-                    }
 
-                    if (chosenDoc == null) {
+                      final requests = requestSnap.data?.docs ?? [];
+                      final scores = scoreSnap.data?.docs ?? [];
+                      _syncOrFetchLevelScores(
+                        effectiveCode,
+                        scores,
+                        quizData: quizData,
+                      );
+                      final configuredLevels = _extractConfiguredLevels(
+                        quizData,
+                      );
+                      final entries = _buildLeaderboard(
+                        requests: requests,
+                        scores: scores,
+                        selectedLevel: selectedLevel,
+                        configuredLevels: configuredLevels,
+                        quizData: quizData,
+                      );
+
+                      final rankingsDeclared = _canDeclareRankings(
+                        quizData: quizData,
+                        entries: entries,
+                        isViewingHistory: isViewingHistoryQuiz,
+                      );
+
                       return SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
                         child: Center(
@@ -462,241 +371,68 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                               children: [
                                 _buildLiveRankingHeroCard(
                                   context: context,
-                                  quizTitle: 'No Active Quiz',
-                                  quizCode: '------',
-                                  status: 'WAITING',
-                                  entries: const [],
-                                  allSessions: const [],
+                                  quizTitle: quizTitle,
+                                  quizCode: effectiveCode,
+                                  status: rawStatus,
+                                  entries: entries,
+                                  allSessions: selectableSessions,
+                                  rankingsDeclared: rankingsDeclared,
+                                ),
+                                const SizedBox(height: 12),
+                                QuizSessionHistoryDropdown(
+                                  sessions: selectableSessions,
+                                  selectedCode: effectiveCode,
+                                  accentColor: primaryPurple,
+                                  lightBgColor: lightPurple,
+                                  borderColor: borderColor,
+                                  onSelected: (newCode) {
+                                    setState(() {
+                                      _selectedQuizCode = newCode;
+                                      selectedLevel = 'Overall';
+                                    });
+                                    _savePage('leaderboard', quizCode: newCode);
+                                  },
                                 ),
                                 const SizedBox(height: 16),
-                                _buildLevelSelectorTabs(const {
-                                  'levels': ['Level 1', 'Level 2', 'Level 3'],
-                                }),
+                                _levelSelector(quizData: quizData),
                                 const SizedBox(height: 16),
-                                _noActiveQuizCard(),
+                                if (entries.isEmpty)
+                                  _waitingLiveStandingsCard()
+                                else ...[
+                                  _sectionHeader(
+                                    'Top Performers',
+                                    'Leading contestants in this competition.',
+                                    Icons.emoji_events_rounded,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  _podium(
+                                    entries,
+                                    rankingsDeclared: rankingsDeclared,
+                                  ),
+                                  const SizedBox(height: 20),
+                                  _sectionHeader(
+                                    'Contestant Standings',
+                                    'Scores and ranking of all contestants.',
+                                    Icons.format_list_numbered_rounded,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  _rankingList(
+                                    entries,
+                                    rankingsDeclared: rankingsDeclared,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
                         ),
                       );
-                    }
-
-                    final effectiveCode =
-                        (chosenDoc.data()['quizCode'] ?? chosenDoc.id)
-                            .toString()
-                            .trim();
-                    final quizData = chosenDoc.data();
-                    final quizTitle =
-                        (quizData['title'] ??
-                                quizData['quizName'] ??
-                                quizData['name'] ??
-                                'Untitled Quiz')
-                            .toString()
-                            .trim();
-                    final rawStatus = (quizData['status'] ?? 'waiting')
-                        .toString()
-                        .trim()
-                        .toLowerCase()
-                        .replaceAll('_', ' ');
-
-                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: FirebaseFirestore.instance
-                          .collection('quiz_sessions')
-                          .doc(effectiveCode)
-                          .collection('join_requests')
-                          .snapshots(),
-                      builder: (context, requestSnap) {
-                        return StreamBuilder<
-                          QuerySnapshot<Map<String, dynamic>>
-                        >(
-                          stream: FirebaseFirestore.instance
-                              .collection('quiz_sessions')
-                              .doc(effectiveCode)
-                              .collection('scores')
-                              .snapshots(),
-                          builder: (context, scoreSnap) {
-                            if ((requestSnap.connectionState ==
-                                        ConnectionState.waiting &&
-                                    !requestSnap.hasData) ||
-                                (scoreSnap.connectionState ==
-                                        ConnectionState.waiting &&
-                                    !scoreSnap.hasData)) {
-                              return const Center(
-                                child: CircularProgressIndicator(
-                                  color: primaryPurple,
-                                ),
-                              );
-                            }
-
-                            if (requestSnap.hasError || scoreSnap.hasError) {
-                              return _errorState(
-                                requestSnap.error ?? scoreSnap.error,
-                              );
-                            }
-
-                            final requests = requestSnap.data?.docs ?? [];
-                            final scores = scoreSnap.data?.docs ?? [];
-                            _syncOrFetchLevelScores(
-                              effectiveCode,
-                              scores,
-                              quizData: quizData,
-                            );
-                            final configuredLevels = _extractConfiguredLevels(
-                              quizData,
-                            );
-                            final entries = _buildLeaderboard(
-                              requests: requests,
-                              scores: scores,
-                              selectedLevel: selectedLevel,
-                              configuredLevels: configuredLevels,
-                              quizData: quizData,
-                            );
-
-                            return SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                14,
-                                16,
-                                30,
-                              ),
-                              child: Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 860,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (isViewingHistoryQuiz) ...[
-                                        Container(
-                                          margin: const EdgeInsets.only(
-                                            bottom: 12,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 8,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFFF7ED),
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(0xFFFED7AA),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              const Icon(
-                                                Icons.history_rounded,
-                                                size: 18,
-                                                color: Color(0xFFEA580C),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              const Expanded(
-                                                child: Text(
-                                                  'Viewing History Results',
-                                                  style: TextStyle(
-                                                    color: Color(0xFFC2410C),
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ),
-                                              InkWell(
-                                                onTap: () {
-                                                  setState(() {
-                                                    _isViewingFromHistory =
-                                                        false;
-                                                    _selectedQuizCode = null;
-                                                  });
-                                                },
-                                                child: const Padding(
-                                                  padding: EdgeInsets.symmetric(
-                                                    horizontal: 4,
-                                                    vertical: 2,
-                                                  ),
-                                                  child: Text(
-                                                    'Back to Live',
-                                                    style: TextStyle(
-                                                      color: primaryPurple,
-                                                      fontSize: 12,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                      ...() {
-                                        final rankingsDeclared =
-                                            _canDeclareRankings(
-                                              quizData: quizData,
-                                              entries: entries,
-                                              isViewingHistory:
-                                                  isViewingHistoryQuiz,
-                                            );
-                                        return [
-                                          _buildLiveRankingHeroCard(
-                                            context: context,
-                                            quizTitle: quizTitle,
-                                            quizCode: effectiveCode,
-                                            status: rawStatus,
-                                            entries: entries,
-                                            allSessions: isViewingHistoryQuiz
-                                                ? [chosenDoc!]
-                                                : activeSessions,
-                                            rankingsDeclared: rankingsDeclared,
-                                          ),
-                                          const SizedBox(height: 16),
-                                          _levelSelector(quizData: quizData),
-                                          const SizedBox(height: 16),
-                                          if (entries.isEmpty)
-                                            _waitingLiveStandingsCard()
-                                          else ...[
-                                            _sectionHeader(
-                                              'Top Performers',
-                                              'Leading contestants in this competition.',
-                                              Icons.emoji_events_rounded,
-                                            ),
-                                            const SizedBox(height: 10),
-                                            _podium(
-                                              entries,
-                                              rankingsDeclared:
-                                                  rankingsDeclared,
-                                            ),
-                                            const SizedBox(height: 20),
-                                            _sectionHeader(
-                                              'Contestant Standings',
-                                              'Scores and ranking of all contestants.',
-                                              Icons
-                                                  .format_list_numbered_rounded,
-                                            ),
-                                            const SizedBox(height: 10),
-                                            _rankingList(
-                                              entries,
-                                              rankingsDeclared:
-                                                  rankingsDeclared,
-                                            ),
-                                          ],
-                                        ];
-                                      }(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -1043,46 +779,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                       ),
                     ],
                   ),
-                  // History button inside hero card to select from history
-                  InkWell(
-                    onTap: () {
-                      setState(() => showHistory = true);
-                      _savePage('leaderboard_history');
-                    },
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.history_rounded,
-                            color: Colors.white,
-                            size: 14,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            'History',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -1111,79 +807,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-
-            // Switch Quiz Dropdown if multiple quizzes
-            if (allSessions.length > 1) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.20),
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    dropdownColor: const Color(0xFF0F4C81),
-                    icon: const Icon(
-                      Icons.arrow_drop_down_rounded,
-                      color: Colors.white,
-                    ),
-                    value:
-                        allSessions.any(
-                          (d) =>
-                              (d.data()['quizCode'] ?? d.id)
-                                  .toString()
-                                  .trim() ==
-                              quizCode,
-                        )
-                        ? quizCode
-                        : (allSessions.first.data()['quizCode'] ??
-                                  allSessions.first.id)
-                              .toString()
-                              .trim(),
-                    items: allSessions.map((doc) {
-                      final code = (doc.data()['quizCode'] ?? doc.id)
-                          .toString()
-                          .trim();
-                      final title =
-                          (doc.data()['title'] ??
-                                  doc.data()['quizName'] ??
-                                  'Quiz')
-                              .toString()
-                              .trim();
-                      return DropdownMenuItem<String>(
-                        value: code,
-                        child: Text(
-                          '$title ($code)',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (newCode) {
-                      if (newCode != null && newCode.isNotEmpty) {
-                        setState(() {
-                          _selectedQuizCode = newCode;
-                        });
-                        _savePage('leaderboard', quizCode: newCode);
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ],
 
             const SizedBox(height: 12),
 
@@ -1760,7 +1383,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         onTap: () {
           if (selectedLevel != level) {
             setState(() => selectedLevel = level);
-            _savePage(showHistory ? 'leaderboard_history' : 'leaderboard');
+            _savePage('leaderboard');
           }
         },
 

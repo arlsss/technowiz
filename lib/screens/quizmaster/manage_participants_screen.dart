@@ -9,6 +9,7 @@ import 'leaderboard_screen.dart';
 import 'profile_screen.dart';
 import 'quizmaster_theme.dart';
 import '../../navigation_persistence.dart';
+import '../../widgets/quiz_session_history_dropdown.dart';
 
 class ManageParticipantsScreen extends StatefulWidget {
   final String quizCode;
@@ -29,28 +30,22 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
   final Set<int> _hoveredBottomItems = <int>{};
 
   String? _selectedQuizCode;
-  bool _showHistory = false;
-  bool _isViewingFromHistory = false;
 
   @override
   void initState() {
     super.initState();
-    _showHistory = widget.initialShowHistory;
     final initialCode = widget.quizCode.trim();
     if (initialCode.isNotEmpty) {
       _selectedQuizCode = initialCode;
     }
-    _saveLastPage(
-      _showHistory ? 'participants_history' : 'participants',
-      savedQuizCode: _selectedQuizCode,
-    );
+    _saveLastPage('participants', savedQuizCode: _selectedQuizCode);
   }
 
   Future<void> _saveLastPage(String page, {String? savedQuizCode}) async {
     await QuizMasterNavPersistence.savePage(
       page,
       quizCode: savedQuizCode ?? _selectedQuizCode ?? widget.quizCode,
-      participantsShowHistory: page == 'participants_history',
+      participantsShowHistory: false,
     );
   }
 
@@ -284,45 +279,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                       ),
                     ],
                   ),
-                  InkWell(
-                    onTap: () {
-                      setState(() => _showHistory = true);
-                      _saveLastPage('participants_history');
-                    },
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.history_rounded,
-                            color: Colors.white,
-                            size: 14,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            'History',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -351,69 +307,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-
-            // Switch Quiz Dropdown if multiple quizzes exist
-            if (allSessions.length > 1) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.22),
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    dropdownColor: const Color(0xFF0F4C81),
-                    icon: const Icon(
-                      Icons.arrow_drop_down_rounded,
-                      color: Colors.white,
-                    ),
-                    value: allSessions.any((d) =>
-                            (d.data()['quizCode'] ?? d.id).toString().trim() ==
-                            quizCode)
-                        ? quizCode
-                        : (allSessions.first.data()['quizCode'] ??
-                                allSessions.first.id)
-                            .toString()
-                            .trim(),
-                    items: allSessions.map((doc) {
-                      final code =
-                          (doc.data()['quizCode'] ?? doc.id).toString().trim();
-                      final title = (doc.data()['title'] ??
-                              doc.data()['quizName'] ??
-                              'Quiz')
-                          .toString()
-                          .trim();
-                      return DropdownMenuItem<String>(
-                        value: code,
-                        child: Text(
-                          '$title ($code)',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (newCode) {
-                      if (newCode != null && newCode.isNotEmpty) {
-                        setState(() {
-                          _selectedQuizCode = newCode;
-                        });
-                        _saveLastPage('participants', savedQuizCode: newCode);
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ],
 
             const SizedBox(height: 14),
 
@@ -557,50 +450,28 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
   // ============================================================
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_showHistory && !_isViewingFromHistory,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        if (_showHistory) {
-          setState(() => _showHistory = false);
-          _saveLastPage('participants');
-          return;
-        }
-        if (_isViewingFromHistory) {
-          setState(() {
-            _isViewingFromHistory = false;
-            _selectedQuizCode = null;
-          });
-          _saveLastPage('participants', savedQuizCode: widget.quizCode);
-          return;
-        }
-      },
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        bottomNavigationBar: _buildBottomNavigation(),
-        appBar: _showHistory
-            ? null
-            : AppBar(
-                automaticallyImplyLeading: false,
-                backgroundColor: Colors.white,
-                foregroundColor: darkBlue,
-                elevation: 0,
-                scrolledUnderElevation: 0,
-                surfaceTintColor: Colors.white,
-                centerTitle: false,
-                leading: const SizedBox.shrink(),
-                leadingWidth: 12,
-                toolbarHeight: 62,
-                titleSpacing: 0,
-                bottom: const PreferredSize(
-                  preferredSize: Size.fromHeight(1),
-                  child: Divider(height: 1, thickness: 1, color: Color(0xFFDCEAF5)),
-                ),
-                title: const QuizMasterBrandTitle(subtitle: 'Manage Participants'),
-              ),
-        drawer: _showHistory
-            ? null
-            : Drawer(
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      bottomNavigationBar: _buildBottomNavigation(),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        backgroundColor: Colors.white,
+        foregroundColor: darkBlue,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.white,
+        centerTitle: false,
+        leading: const SizedBox.shrink(),
+        leadingWidth: 12,
+        toolbarHeight: 62,
+        titleSpacing: 0,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: Color(0xFFDCEAF5)),
+        ),
+        title: const QuizMasterBrandTitle(subtitle: 'Manage Participants'),
+      ),
+      drawer: Drawer(
                 backgroundColor: Colors.white,
                 child: SafeArea(
                   child: Column(
@@ -706,25 +577,7 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                 ),
               ),
         body: QuizMasterCircuitBackground(
-          child: _showHistory
-              ? ParticipantsHistoryScreen(
-                  onBack: () {
-                    if (mounted) {
-                      setState(() => _showHistory = false);
-                      _saveLastPage('participants');
-                    }
-                  },
-                  onSelectQuiz: (quizCode) {
-                    if (!mounted) return;
-                    setState(() {
-                      _selectedQuizCode = quizCode;
-                      _isViewingFromHistory = true;
-                      _showHistory = false;
-                    });
-                    _saveLastPage('participants', savedQuizCode: quizCode);
-                  },
-                )
-              : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('quiz_sessions')
               .snapshots(),
@@ -761,148 +614,12 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
             }
 
             final allSessions = sessionListSnapshot.data?.docs ?? [];
-
-            const activeStatuses = {
-              'waiting',
-              'countdown',
-              'active',
-              'live',
-              'started',
-              'ongoing',
-              'paused',
-              'level_pause',
-              'contest_review',
-              'in_progress',
-              'inprogress',
-              'tie_breaker_invite',
-              'tie_breaker_preparation',
-              'tie_breaker',
-              'tie_breaker_ended',
-              'tiebreaker',
-            };
-
-            const finishedStatuses = {
-              'finished',
-              'finish',
-              'completed',
-              'complete',
-              'ended',
-              'end',
-              'archived',
-              'cancelled',
-              'canceled',
-            };
-
-            final activeSessions = allSessions.where((doc) {
-              final data = doc.data();
-              if (data['deleted'] == true ||
-                  data['isDeleted'] == true ||
-                  data['status'] == 'deleted') {
-                return false;
-              }
-
-              final status = (data['status'] ?? '')
-                  .toString()
-                  .trim()
-                  .toLowerCase()
-                  .replaceAll('-', '_')
-                  .replaceAll(' ', '_');
-
-              final isTieBreakerActive = data['tieBreakerActive'] == true ||
-                  status.contains('tie_breaker') ||
-                  status.contains('tiebreaker') ||
-                  status.contains('tie');
-
-              final isFinished = data['isFinished'] == true ||
-                  data['isCompleted'] == true ||
-                  data['completed'] == true ||
-                  data['finished'] == true ||
-                  finishedStatuses.contains(status);
-
-              if (!isTieBreakerActive && isFinished) {
-                return false;
-              }
-
-              if (isTieBreakerActive) {
-                return true;
-              }
-
-              final isPub = data['published'] == true ||
-                  data['isPublished'] == true ||
-                  data['is_published'] == true ||
-                  data['published'] == 1 ||
-                  data['isPublished'] == 1 ||
-                  data['published']?.toString().toLowerCase() == 'true' ||
-                  data['isPublished']?.toString().toLowerCase() == 'true' ||
-                  status == 'published' ||
-                  status == 'active' ||
-                  status == 'waiting' ||
-                  status == 'level_pause' ||
-                  status.contains('tie');
-              if (!isPub) return false;
-
-              return activeStatuses.contains(status) ||
-                  !finishedStatuses.contains(status);
-            }).toList();
-
-            final isViewingHistoryQuiz = _isViewingFromHistory &&
-                _selectedQuizCode != null &&
-                _selectedQuizCode!.trim().isNotEmpty;
-
-            QueryDocumentSnapshot<Map<String, dynamic>>? chosenDoc;
-
-            if (isViewingHistoryQuiz) {
-              for (final d in allSessions) {
-                final code = (d.data()['quizCode'] ?? d.id).toString().trim();
-                if (code == _selectedQuizCode!.trim() ||
-                    d.id.trim() == _selectedQuizCode!.trim()) {
-                  chosenDoc = d;
-                  break;
-                }
-              }
-            } else {
-              if (activeSessions.isEmpty) {
-                return SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 860),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildHeroCard(
-                            context: context,
-                            quizTitle: 'No Active Quiz',
-                            quizCode: '------',
-                            status: 'WAITING',
-                            totalParticipants: 0,
-                            readyCount: 0,
-                            allSessions: const [],
-                          ),
-                          const SizedBox(height: 14),
-                          _buildNoActiveQuizCard(),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }
-
-              chosenDoc = activeSessions.first;
-
-              if (_selectedQuizCode != null &&
-                  _selectedQuizCode!.trim().isNotEmpty) {
-                final target = _selectedQuizCode!.trim();
-                for (final d in activeSessions) {
-                  final code = (d.data()['quizCode'] ?? d.id).toString().trim();
-                  if (code == target || d.id.trim() == target) {
-                    chosenDoc = d;
-                    break;
-                  }
-                }
-              }
-            }
+            final selectableSessions =
+                QuizSessionHistoryDropdown.filterAndSortSessions(allSessions);
+            final chosenDoc = QuizSessionHistoryDropdown.resolveSelected(
+              selectableSessions,
+              _selectedQuizCode,
+            );
 
             if (chosenDoc == null) {
               return SingleChildScrollView(
@@ -932,15 +649,11 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
               );
             }
 
-            final effectiveCode =
-                (chosenDoc.data()['quizCode'] ?? chosenDoc.id).toString().trim();
+            final effectiveCode = QuizSessionHistoryDropdown.codeFor(chosenDoc);
             final quizData = chosenDoc.data();
-            final quizTitle = (quizData['title'] ??
-                    quizData['quizName'] ??
-                    quizData['name'] ??
-                    'Untitled Quiz')
-                .toString()
-                .trim();
+            final isViewingHistoryQuiz =
+                QuizSessionHistoryDropdown.isFinishedSession(quizData);
+            final quizTitle = QuizSessionHistoryDropdown.titleFor(quizData);
             final rawStatus = (quizData['status'] ?? 'waiting')
                 .toString()
                 .trim()
@@ -1026,10 +739,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (isViewingHistoryQuiz) ...[
-                                  _buildHistoryBanner(),
-                                  const SizedBox(height: 10),
-                                ],
                                 _buildHeroCard(
                                   context: context,
                                   quizTitle: quizTitle,
@@ -1037,9 +746,24 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                                   status: rawStatus,
                                   totalParticipants: participantsList.length,
                                   readyCount: readyCount,
-                                  allSessions: isViewingHistoryQuiz
-                                      ? [chosenDoc!]
-                                      : activeSessions,
+                                  allSessions: selectableSessions,
+                                ),
+                                const SizedBox(height: 12),
+                                QuizSessionHistoryDropdown(
+                                  sessions: selectableSessions,
+                                  selectedCode: effectiveCode,
+                                  accentColor: primaryBlue,
+                                  lightBgColor: const Color(0xFFE5F4FF),
+                                  borderColor: const Color(0xFFDCEAF5),
+                                  onSelected: (newCode) {
+                                    setState(() {
+                                      _selectedQuizCode = newCode;
+                                    });
+                                    _saveLastPage(
+                                      'participants',
+                                      savedQuizCode: newCode,
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 14),
                                 _buildAwaitingParticipantsCard(
@@ -1065,10 +789,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    if (isViewingHistoryQuiz) ...[
-                                      _buildHistoryBanner(),
-                                      const SizedBox(height: 10),
-                                    ],
                                     _buildHeroCard(
                                       context: context,
                                       quizTitle: quizTitle,
@@ -1076,9 +796,24 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
                                       status: rawStatus,
                                       totalParticipants: participantsList.length,
                                       readyCount: readyCount,
-                                      allSessions: isViewingHistoryQuiz
-                                          ? [chosenDoc!]
-                                          : activeSessions,
+                                      allSessions: selectableSessions,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    QuizSessionHistoryDropdown(
+                                      sessions: selectableSessions,
+                                      selectedCode: effectiveCode,
+                                      accentColor: primaryBlue,
+                                      lightBgColor: const Color(0xFFE5F4FF),
+                                      borderColor: const Color(0xFFDCEAF5),
+                                      onSelected: (newCode) {
+                                        setState(() {
+                                          _selectedQuizCode = newCode;
+                                        });
+                                        _saveLastPage(
+                                          'participants',
+                                          savedQuizCode: newCode,
+                                        );
+                                      },
                                     ),
                                   ],
                                 ),
@@ -1113,60 +848,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
             );
           },
         ),
-      ),
-    ),
-  );
-}
-
-  // ============================================================
-  // HISTORY BANNER
-  // ============================================================
-  Widget _buildHistoryBanner() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFED7AA)),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.history_rounded,
-            size: 18,
-            color: Color(0xFFEA580C),
-          ),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              'Viewing History Participants',
-              style: TextStyle(
-                color: Color(0xFFC2410C),
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: () {
-              setState(() {
-                _isViewingFromHistory = false;
-                _selectedQuizCode = null;
-              });
-            },
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Text(
-                'Back to Live',
-                style: TextStyle(
-                  color: primaryBlue,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2382,10 +2063,6 @@ class _ManageParticipantsScreenState extends State<ManageParticipantsScreen> {
 
   Future<void> _handleBottomNavigation(int index) async {
     if (index == 3) {
-      if (_showHistory) {
-        setState(() => _showHistory = false);
-        _saveLastPage('participants');
-      }
       return; // Already on Participants.
     }
     if (index == 4) {
