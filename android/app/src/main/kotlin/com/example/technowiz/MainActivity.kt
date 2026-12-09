@@ -1,6 +1,7 @@
 package com.example.technowiz
 
 import android.app.ActivityManager
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.os.Build
 import android.view.View
@@ -64,15 +65,20 @@ class MainActivity : FlutterActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyImmersiveSticky()
 
-        if (requestPin && !isInLockTaskMode()) {
+        // Only invoke startLockTask() when this app is explicitly whitelisted
+        // via DevicePolicyManager (Device Owner / Kiosk mode), so Android does
+        // not pop up the system "App is pinned" prompt on standard phones.
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+        val lockTaskPermitted = dpm?.isLockTaskPermitted(packageName) == true
+
+        if (requestPin && lockTaskPermitted && !isInLockTaskMode()) {
             try {
                 startLockTask()
             } catch (_: Throwable) {
-                // Device or user may restrict screen pinning; immersive sticky +
-                // FLAG_SECURE + Flutter PopScope remain active.
+                // Immersive sticky + FLAG_SECURE + Flutter PopScope remain active.
             }
         }
-        return isInLockTaskMode()
+        return isInLockTaskMode() || quizLockActive
     }
 
     private fun disableQuizLock() {

@@ -164,6 +164,9 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
     }
 
     if (rawStatus == 'waiting' &&
+        quizData['startedAt'] == null &&
+        quizData['isStarted'] != true &&
+        quizData['quizStarted'] != true &&
         quizData['readyCheckActive'] != true &&
         quizData['countdownActive'] != true &&
         eventStatus != 'preparing_to_begin') {
@@ -221,7 +224,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
         final bool returnedFromBackground = _leftAppDuringLockedQuiz;
         _leftAppDuringLockedQuiz = false;
         QuizScreenLockService.instance.reapplyLockIfActive(
-          requestPin: returnedFromBackground,
+          requestPin: false,
         );
         if (returnedFromBackground && mounted) {
           _onBlockedQuizNavigation('app_switch');

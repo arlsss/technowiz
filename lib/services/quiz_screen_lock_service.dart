@@ -19,6 +19,7 @@ class QuizScreenLockService {
 
   bool _isActive = false;
   bool _hasCalledNativeStart = false;
+  bool _pinRequestedThisSession = false;
   int _operationToken = 0;
 
   bool get isActive => _isActive;
@@ -39,8 +40,12 @@ class QuizScreenLockService {
 
     try {
       _hasCalledNativeStart = true;
+      final bool shouldRequestPin = requestPin && !_pinRequestedThisSession;
+      if (shouldRequestPin) {
+        _pinRequestedThisSession = true;
+      }
       final locked = await _channel.invokeMethod<bool>('startQuizLock', {
-        'requestPin': requestPin,
+        'requestPin': shouldRequestPin,
       });
       if (!_isActive || token != _operationToken) {
         await stopLock(force: true);
@@ -87,6 +92,7 @@ class QuizScreenLockService {
     if (!shouldNotifyNative || !_isAndroidApp) return;
 
     _hasCalledNativeStart = false;
+    _pinRequestedThisSession = false;
 
     try {
       await _channel.invokeMethod<bool>('stopQuizLock');
